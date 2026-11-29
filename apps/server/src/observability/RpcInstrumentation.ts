@@ -42,6 +42,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverRefreshProviders]: "server",
   [WS_METHODS.serverRegisterMobilePushDevice]: "server",
   [WS_METHODS.serverUnregisterMobilePushDevice]: "server",
+  [WS_METHODS.toolsList]: "server",
   [WS_METHODS.serverUpdateProvider]: "server",
   [WS_METHODS.providerAuthStart]: "provider",
   [WS_METHODS.providerConsumeResetCredit]: "provider",
