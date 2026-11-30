@@ -1384,17 +1384,20 @@ function ThreadSettingsReasoningItem(props: {
   return (
     <View>
       <Pressable
-        accessibilityLabel={
-          currentLabel ? `${descriptor.label}, ${currentLabel}` : descriptor.label
-        }
+        accessibilityLabel={currentLabel ? `Effort, ${currentLabel}` : "Effort"}
         accessibilityRole="button"
         accessibilityState={{ expanded: !props.item.collapsed }}
         className="mx-4 mt-1 flex-row items-center gap-2 rounded-xl px-1 pt-2 active:opacity-60"
         style={{ minHeight: ROW_MIN_HEIGHT.control }}
         onPress={() => session.toggleProvider(REASONING_SECTION_KEY)}
       >
-        <SymbolView name="brain" size={15} tintColorClassName="accent-icon" type="monochrome" />
-        <Text className="text-sm font-t3-medium text-foreground-muted">{descriptor.label}</Text>
+        <SymbolView
+          name="gauge.medium"
+          size={15}
+          tintColorClassName="accent-icon"
+          type="monochrome"
+        />
+        <Text className="text-sm font-t3-medium text-foreground-muted">Effort</Text>
         <View className="flex-1" />
         {props.item.collapsed && currentLabel ? (
           <Text className="text-2xs font-t3-medium text-foreground-muted">{currentLabel}</Text>
