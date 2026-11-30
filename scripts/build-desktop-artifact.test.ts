@@ -8,6 +8,7 @@ import { DESKTOP_EXTRA_RESOURCES } from "./build-desktop-artifact.ts";
 import { LINUX_CAPTURE_EXTRA_RESOURCES } from "./build-desktop-artifact.ts";
 import { LINUX_BROWSER_SECRET_EXTRA_RESOURCES } from "./build-desktop-artifact.ts";
 import { LINUX_FILE_EXCLUSIONS } from "./build-desktop-artifact.ts";
+import { MAC_APPLE_SPEECH_EXTRA_RESOURCES } from "./build-desktop-artifact.ts";
 import { MAC_FILE_EXCLUSIONS } from "./build-desktop-artifact.ts";
 import { WINDOWS_NATIVE_ASAR_UNPACK_GLOB } from "./build-desktop-artifact.ts";
 import { WINDOWS_SERVER_EXTRA_RESOURCES } from "./build-desktop-artifact.ts";
@@ -571,6 +572,37 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect("unpacks web fonts and device models for macOS differential updates", () =>
+    Effect.gen(function* () {
+      for (const [platform, target] of [
+        ["mac", "zip"],
+        ["linux", "AppImage"],
+        ["win", "nsis"],
+      ] as const) {
+        const config = yield* createBuildConfig(
+          platform,
+          target,
+          "1.2.3",
+          false,
+          false,
+          undefined,
+          undefined,
+        );
+        const unpacked = (file: string) =>
+          (config.asarUnpack as string[]).some((glob) => NodePath.matchesGlob(file, glob));
+        for (const ext of ["otf", "ttf", "woff", "woff2", "glb"]) {
+          assert.equal(
+            unpacked(`apps/server/dist/client/assets/example.${ext}`),
+            platform === "mac",
+          );
+        }
+        assert.isFalse(unpacked("apps/server/dist/client/assets/parser.wasm"));
+        assert.isFalse(unpacked("apps/server/dist/client/assets/main.js"));
+        assert.isFalse(unpacked("node_modules/example/font.ttf"));
+      }
+    }),
+  );
+
   it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>
     Effect.gen(function* () {
       const fuses = (platform: "mac" | "linux" | "win", target: string, signed: boolean) =>
@@ -748,6 +780,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "!apps/desktop/resources/browser-secret/**/*",
       "!apps/desktop/prod-resources/browser-secret",
       "!apps/desktop/prod-resources/browser-secret/**/*",
+      "!apps/desktop/prod-resources/apple-speech",
+      "!apps/desktop/prod-resources/apple-speech/**/*",
       "!apps/desktop/prod-resources/windows-server",
       "!apps/desktop/prod-resources/windows-server/**/*",
       "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
@@ -823,15 +857,17 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
       assert.notProperty(mac, "asar");
       assert.notProperty(linux, "asar");
-      assert.deepStrictEqual(mac.asarUnpack, [
+      assert.deepStrictEqual(linux.asarUnpack, [
         "**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}",
       ]);
-      assert.deepStrictEqual(linux.asarUnpack, mac.asarUnpack);
       assert.deepStrictEqual(win.asar, { smartUnpack: false });
       assert.deepStrictEqual(win.asarUnpack, [WINDOWS_NATIVE_ASAR_UNPACK_GLOB]);
       assert.deepStrictEqual(winWithoutWslRuntime.asar, win.asar);
       assert.deepStrictEqual(winWithoutWslRuntime.asarUnpack, win.asarUnpack);
-      assert.deepStrictEqual(mac.extraResources, DESKTOP_EXTRA_RESOURCES);
+      assert.deepStrictEqual(mac.extraResources, [
+        ...DESKTOP_EXTRA_RESOURCES,
+        ...MAC_APPLE_SPEECH_EXTRA_RESOURCES,
+      ]);
       assert.deepStrictEqual(linux.extraResources, [
         ...DESKTOP_EXTRA_RESOURCES,
         ...LINUX_CAPTURE_EXTRA_RESOURCES,

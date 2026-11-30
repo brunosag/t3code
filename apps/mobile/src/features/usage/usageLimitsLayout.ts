@@ -33,7 +33,7 @@ export function useUsageLimitsLayout() {
 /** Environments where this client may change each hub control, keyed like `environmentIdsKey`. */
 export const hubPermissionsAtom = Atom.family((key: string) =>
   Atom.make((get) => {
-    const ids = key === "" ? [] : (key.split("\n") as EnvironmentId[]);
+    const ids = key === "" ? [] : (JSON.parse(key) as EnvironmentId[]);
     const allowed = (permission: (id: EnvironmentId) => Atom.Atom<boolean>) =>
       new Set(ids.filter((id) => get(permission(id))));
     return {

@@ -34,7 +34,7 @@ import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { AccountChip } from "./AccountChip";
 import { hubPermissionsAtom } from "./usageLimitsLayout";
-import { environmentIdsKey } from "./usageLimitsRefresh";
+import { environmentIdsKey } from "@t3tools/client-runtime/state/usage";
 
 type HubScreenProps = StaticScreenProps<{
   driver: string;

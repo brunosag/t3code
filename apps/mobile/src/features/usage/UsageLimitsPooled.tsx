@@ -4,6 +4,7 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import { EnvironmentId, type UsageProviderKind } from "@t3tools/contracts";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { environmentIdsKey } from "@t3tools/client-runtime/state/usage";
 import {
   hubLimitPools,
   moveProvider,
@@ -33,7 +34,7 @@ import {
   cursorUsageWindowDetails,
   formatDuration,
 } from "@t3tools/shared/usageLimitsCopy";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, use, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useNowMinuteMs } from "../../lib/clock";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -50,13 +51,14 @@ import { m as resolveNow } from "../../i18n/messages";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
+import { useAtomValueWhileVisible } from "../home/home-route-visibility";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { AccountChip, emailInitials } from "./AccountChip";
 import { BankedResetButton } from "./BankedResets";
 import { PoolFigures, RunwayChart } from "./UsageLimitRunway";
 import { ResetCredits, resetLabels } from "./UsageLimitsSection";
 import { hubPermissionsAtom, useUsageLimitsLayout } from "./usageLimitsLayout";
-import { environmentIdsKey } from "./usageLimitsRefresh";
 import { PROVIDER_LABEL, usageProviderKind, useProviderColors } from "./usageProviders";
 
 function accountName(account: LimitAccount) {
@@ -327,7 +329,10 @@ export function UsageLimitsSection({
   readonly wide?: boolean;
 }) {
   const navigation = useNavigation();
-  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const presentations = useAtomValueWhileVisible(
+    environmentPresentations.presentationsWithProvidersAtom,
+    use(NativeWorkspaceTabActivityContext)?.active ?? true,
+  );
   const layout = useUsageLimitsLayout();
   const { providerOrder, hiddenProviders, hiddenLimits, hiddenAccountRows } = layout;
   const selected =
