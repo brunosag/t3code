@@ -147,6 +147,7 @@ const EMPTY_MODEL_FAVORITES: ReadonlyArray<{
   readonly model: string;
 }> = [];
 const FAVORITES_SECTION_KEY = "section:favorites";
+const REASONING_SECTION_KEY = "section:reasoning";
 // Servers that predate `migrateModelPreferences` drop it and keep reporting null favorites.
 const attemptedMigrationGenerations = new Map<EnvironmentId, number>();
 function ProviderHeader(props: {
@@ -744,6 +745,12 @@ type ThreadSettingsCatalogItem =
       readonly modelCount: number;
     }
   | {
+      readonly kind: "reasoning";
+      readonly key: typeof REASONING_SECTION_KEY;
+      readonly descriptorId: string;
+      readonly collapsed: boolean;
+    }
+  | {
       readonly kind: "provider";
       readonly key: string;
       readonly provider: ThreadSettingsProviderCatalog;
@@ -938,6 +945,15 @@ function subProviderCatalogItems(
   ];
 }
 
+/** The reasoning level sits open under Favorites while the catalog is unfiltered, and in Options otherwise. */
+function inlineReasoningDescriptorId(session: ThreadSettingsSessionValue): string | null {
+  const isUnfiltered =
+    !session.favoritesOnly &&
+    session.providerFilter === null &&
+    session.searchQuery.trim().length === 0;
+  return isUnfiltered ? (session.promptTraits.primarySelectDescriptor?.id ?? null) : null;
+}
+
 function buildThreadSettingsCatalogItems(
   session: ThreadSettingsSessionValue,
   resolve: MessageResolver,
@@ -971,8 +987,22 @@ function buildThreadSettingsCatalogItems(
             : modelItems(favoriteModels, { keyPrefix: "favorite-model", showProvider: true })),
         ];
 
+  const reasoningDescriptorId = inlineReasoningDescriptorId(session);
+  const reasoningItems: ReadonlyArray<ThreadSettingsCatalogItem> =
+    reasoningDescriptorId === null
+      ? []
+      : [
+          {
+            kind: "reasoning" as const,
+            key: REASONING_SECTION_KEY,
+            descriptorId: reasoningDescriptorId,
+            collapsed: session.providerExpansionOverrides.has(REASONING_SECTION_KEY),
+          },
+        ];
+
   return [
     ...favoritesItems,
+    ...reasoningItems,
     ...session.providerGroups.flatMap((group) => {
       if (session.providerFilter !== null && group.providerKey !== session.providerFilter) {
         return [];
@@ -1070,6 +1100,7 @@ function ThreadSettingsOptionsItem(props: {
         layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
       >
         {session.displayedDescriptors.map((descriptor) => {
+          if (descriptor.id === inlineReasoningDescriptorId(session)) return null;
           if (descriptor.type === "select") {
             return (
               <Animated.View
@@ -1212,6 +1243,9 @@ function ThreadSettingsMainContent(props: {
     if (item.kind === "favorites") {
       return <ThreadSettingsFavoritesListHeader item={item} />;
     }
+    if (item.kind === "reasoning") {
+      return <ThreadSettingsReasoningItem item={item} />;
+    }
     if (item.kind === "provider") {
       return <ThreadSettingsProviderListHeader provider={item.provider} />;
     }
@@ -1288,6 +1322,109 @@ function ThreadSettingsMainContent(props: {
   );
 }
 
+function descriptorChoiceRows(
+  session: ThreadSettingsSessionValue,
+  descriptor: Extract<ProviderOptionDescriptor, { type: "select" }>,
+  copy: {
+    readonly promptControlledTitle: string;
+    readonly promptControlledMessage: string;
+    readonly onSelected?: () => void;
+  },
+) {
+  const isPrimary = descriptor.id === session.promptTraits.primarySelectDescriptor?.id;
+  const currentValue =
+    session.promptTraits.ultrathinkPromptControlled && isPrimary
+      ? "ultrathink"
+      : getProviderOptionCurrentValue(
+          descriptor,
+          session.displayedModelSelection,
+          session.reportedModelSelection,
+        );
+  return selectableChoices(descriptor).map((choice) => ({
+    id: choice.id,
+    label: choice.label,
+    description: choice.description,
+    disabled: false,
+    selected: choice.id === currentValue,
+    onPress: () => {
+      void Haptics.selectionAsync();
+      if (session.promptTraits.ultrathinkInBodyText && isPrimary) {
+        Dialog.alert(copy.promptControlledTitle, copy.promptControlledMessage);
+        return;
+      }
+      session.applyOptionChange(descriptor.id, choice.id);
+      copy.onSelected?.();
+    },
+  }));
+}
+
+function ThreadSettingsReasoningItem(props: {
+  readonly item: Extract<ThreadSettingsCatalogItem, { kind: "reasoning" }>;
+}) {
+  const gt = useGT();
+  const session = useThreadSettingsSession();
+  const descriptor = session.displayedDescriptors.find(
+    (entry) => entry.id === props.item.descriptorId,
+  );
+  if (descriptor?.type !== "select") return null;
+  const rows = descriptorChoiceRows(session, descriptor, {
+    promptControlledTitle: gt("Reasoning controlled by prompt"),
+    promptControlledMessage: gt(
+      'Your prompt contains "ultrathink" in the text. Remove it to change this option.',
+    ),
+  });
+  const currentLabel = session.promptTraits.ultrathinkPromptControlled
+    ? "Ultrathink"
+    : getProviderOptionCurrentLabel(
+        descriptor,
+        session.displayedModelSelection,
+        session.reportedModelSelection,
+      );
+
+  return (
+    <View>
+      <Pressable
+        accessibilityLabel={
+          currentLabel ? `${descriptor.label}, ${currentLabel}` : descriptor.label
+        }
+        accessibilityRole="button"
+        accessibilityState={{ expanded: !props.item.collapsed }}
+        className="mx-4 mt-1 flex-row items-center gap-2 rounded-xl px-1 pt-2 active:opacity-60"
+        style={{ minHeight: ROW_MIN_HEIGHT.control }}
+        onPress={() => session.toggleProvider(REASONING_SECTION_KEY)}
+      >
+        <SymbolView name="brain" size={15} tintColorClassName="accent-icon" type="monochrome" />
+        <Text className="text-sm font-t3-medium text-foreground-muted">{descriptor.label}</Text>
+        <View className="flex-1" />
+        {props.item.collapsed && currentLabel ? (
+          <Text className="text-2xs font-t3-medium text-foreground-muted">{currentLabel}</Text>
+        ) : null}
+        <SymbolView
+          name={props.item.collapsed ? "chevron.down" : "chevron.up"}
+          size={12}
+          tintColorClassName="accent-icon-subtle"
+          type="monochrome"
+        />
+      </Pressable>
+      {props.item.collapsed ? null : (
+        <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
+          {rows.map((row, index) => (
+            <ChoiceRow
+              key={row.id}
+              description={row.description}
+              isLast={index === rows.length - 1}
+              label={row.label}
+              selected={row.selected}
+              disabled={row.disabled}
+              onPress={row.onPress}
+            />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
 function ThreadSettingsChoiceContent(props: {
   readonly submenu: ThreadSettingsSubmenuPage;
   readonly onSelected: () => void;
@@ -1323,39 +1460,13 @@ function ThreadSettingsChoiceContent(props: {
         }
       : activeDescriptor?.type === "select"
         ? {
-            rows: selectableChoices(activeDescriptor).map((choice) => ({
-              id: choice.id,
-              label: choice.label,
-              description: choice.description,
-              disabled: false,
-              selected:
-                choice.id ===
-                (session.promptTraits.ultrathinkPromptControlled &&
-                activeDescriptor.id === session.promptTraits.primarySelectDescriptor?.id
-                  ? "ultrathink"
-                  : getProviderOptionCurrentValue(
-                      activeDescriptor,
-                      session.displayedModelSelection,
-                      session.reportedModelSelection,
-                    )),
-              onPress: () => {
-                void Haptics.selectionAsync();
-                if (
-                  session.promptTraits.ultrathinkInBodyText &&
-                  activeDescriptor.id === session.promptTraits.primarySelectDescriptor?.id
-                ) {
-                  Dialog.alert(
-                    gt("Reasoning controlled by prompt"),
-                    gt(
-                      'Your prompt contains "ultrathink" in the text. Remove it to change this option.',
-                    ),
-                  );
-                  return;
-                }
-                session.applyOptionChange(activeDescriptor.id, choice.id);
-                props.onSelected();
-              },
-            })),
+            rows: descriptorChoiceRows(session, activeDescriptor, {
+              promptControlledTitle: gt("Reasoning controlled by prompt"),
+              promptControlledMessage: gt(
+                'Your prompt contains "ultrathink" in the text. Remove it to change this option.',
+              ),
+              onSelected: props.onSelected,
+            }),
           }
         : null;
 
