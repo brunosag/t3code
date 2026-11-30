@@ -105,10 +105,20 @@ import {
   rankProvidersByMetric,
 } from "./usageProviders";
 import {
+  type LimitsView,
   readUsagePagePreferences,
   saveUsagePagePreferences,
   type UsagePagePreferences,
 } from "./usagePagePreferences";
+
+const LIMITS_VIEW_OPTIONS: readonly { readonly value: LimitsView; readonly label: string }[] = [
+  { value: "fork", label: "Fork" },
+  { value: "upstream", label: "Upstream" },
+];
+
+function isLimitsView(value: string | null | undefined): value is LimitsView {
+  return LIMITS_VIEW_OPTIONS.some((option) => option.value === value);
+}
 
 function isUsageMetric(value: string | null | undefined): value is UsageMetric {
   return METRIC_OPTIONS.some((option) => option.value === value);
@@ -204,6 +214,7 @@ export function UsagePage() {
   }));
   const metric = preferences.metric;
   const showingLimits = metric === "limits";
+  const limitsView = preferences.limitsView ?? "fork";
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
   const refreshingRef = useRef(false);
@@ -429,9 +440,25 @@ export function UsagePage() {
         </span>
       ) : null}
       <div className="ms-auto hidden shrink-0 items-center justify-end gap-2 @4xl/usage-header:flex">
-        {/* Limits are always current, so they have no period. The period sits before the metric
-            tabs so dropping it never moves them. */}
-        {showingLimits ? null : (
+        {/* Limits are always current, so they have no period; the limits view takes its place
+            before the metric tabs so switching never moves them. */}
+        {showingLimits ? (
+          <ToggleGroup
+            aria-label="Limits view"
+            variant="segmented"
+            value={[limitsView]}
+            onValueChange={(next) => {
+              const value = next[0];
+              if (isLimitsView(value)) updatePreferences({ limitsView: value });
+            }}
+          >
+            {LIMITS_VIEW_OPTIONS.map((option) => (
+              <Toggle key={option.value} value={option.value}>
+                {option.label}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+        ) : (
           <ToggleGroup
             aria-label={gt("Usage period")}
             variant="segmented"
@@ -475,7 +502,32 @@ export function UsagePage() {
         </Button>
       </div>
       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
-        {showingLimits ? null : (
+        {showingLimits ? (
+          <Select
+            value={limitsView}
+            onValueChange={(value) => {
+              if (isLimitsView(value)) updatePreferences({ limitsView: value });
+            }}
+          >
+            <SelectTrigger
+              aria-label="Limits view"
+              size="compact"
+              variant="ghost"
+              className="w-auto min-w-0"
+            >
+              <SelectValue>
+                {LIMITS_VIEW_OPTIONS.find((option) => option.value === limitsView)?.label}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {LIMITS_VIEW_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        ) : (
           <Select value={String(windowDays)} onValueChange={(value) => selectWindow(Number(value))}>
             <SelectTrigger
               aria-label={gt("Usage period")}
@@ -561,6 +613,7 @@ export function UsagePage() {
                 selectedEnvironmentIds={selectedEnvironmentIds}
                 hiddenProviders={hiddenProviders}
                 now={limitsNow}
+                view={limitsView}
                 providerOrder={providerOrder}
                 onProviderOrderChange={(order) => updatePreferences({ providerOrder: order })}
                 onHideProvider={(provider) =>

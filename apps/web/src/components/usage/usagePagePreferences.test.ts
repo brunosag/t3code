@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 describe("Usage page preferences", () => {
-  it("round-trips hidden providers, order, limits and account rows, and reads older saves without them", () => {
+  it("round-trips hidden providers, order, limits, account rows and limits view, and reads older saves without them", () => {
     const saved = {
       metric: "cost",
       windowDays: 7,
@@ -32,6 +32,7 @@ describe("Usage page preferences", () => {
       providerOrder: ["antigravity", "claude"],
       hiddenLimits: ["claudeAgent:seven_day_fable"],
       hiddenAccountRows: ["claude"],
+      limitsView: "upstream",
     } as const;
     saveUsagePagePreferences(saved);
     expect(readUsagePagePreferences()).toEqual(saved);

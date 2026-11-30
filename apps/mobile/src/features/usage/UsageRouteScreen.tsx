@@ -47,6 +47,8 @@ import { UsageDailyChart } from "./UsageDailyChart";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
 import { UsageLimitsSection, useUsageLimitsProviderMenu } from "./UsageLimitsPooled";
+import { useUsageLimitsLayout } from "./usageLimitsLayout";
+import { UpstreamUsageLimitsSection } from "./UpstreamUsageLimitsPooled";
 import type { UsageChartMetric } from "./usageChartData";
 import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
 
@@ -56,6 +58,11 @@ const VIEW_OPTIONS = [
   { value: "tokens", label: msg("Tokens", { $context: "usage view tab" }) },
   { value: "limits", label: msg("Limits", { $context: "usage view tab, subscription limits" }) },
 ] as const satisfies readonly { value: UsageView; label: string }[];
+
+const LIMITS_VIEW_OPTIONS = [
+  { value: "fork", label: "Fork" },
+  { value: "upstream", label: "Upstream" },
+] as const;
 
 const WINDOW_OPTIONS = [
   {
@@ -252,6 +259,18 @@ function UsageScreen(props: {
   };
 
   const providerMenu = useUsageLimitsProviderMenu();
+  const limitsLayout = useUsageLimitsLayout();
+  const limitsViewControl = (className?: string) => (
+    <SegmentedControl
+      options={LIMITS_VIEW_OPTIONS}
+      selected={limitsLayout.view}
+      onSelect={(next) => limitsLayout.update({ view: next })}
+      size="compact"
+      className={className}
+    />
+  );
+  const LimitsSection =
+    limitsLayout.view === "upstream" ? UpstreamUsageLimitsSection : UsageLimitsSection;
   const menus = [
     ...(showingLimits ? [providerMenu] : []),
     ...(showEnvironmentFilter ? [environmentMenu] : []),
@@ -284,7 +303,7 @@ function UsageScreen(props: {
             {wide ? (
               <View className="flex-row items-center gap-3">
                 {showingLimits ? (
-                  <View className="flex-1" />
+                  limitsViewControl("flex-1")
                 ) : (
                   <SegmentedControl
                     options={windowOptions}
@@ -319,12 +338,15 @@ function UsageScreen(props: {
               {accessPrompts.length > 0 ? (
                 <UsageAccessCard prompts={accessPrompts} />
               ) : showingLimits ? (
-                <UsageLimitsSection
-                  now={limits.now}
-                  failedLabels={limits.failedLabels}
-                  selectedEnvironmentIds={selectedEnvironmentIds}
-                  wide={wide}
-                />
+                <>
+                  {wide ? null : limitsViewControl()}
+                  <LimitsSection
+                    now={limits.now}
+                    failedLabels={limits.failedLabels}
+                    selectedEnvironmentIds={selectedEnvironmentIds}
+                    wide={wide}
+                  />
+                </>
               ) : (
                 <>
                   {wide ? null : (

@@ -137,6 +137,8 @@ const UsageLimitsLayout = Schema.Struct({
   /** `<driver>:<window id>` keys. */
   hiddenLimits: Schema.optional(Schema.Array(Schema.String)),
   hiddenAccountRows: Schema.optional(Schema.Array(UsageProviderKind)),
+  /** The fork's pooled view or upstream's. */
+  view: Schema.optional(Schema.Literals(["fork", "upstream"])),
 });
 export type UsageLimitsLayout = typeof UsageLimitsLayout.Type;
 const isUsageLimitsLayout = Schema.is(UsageLimitsLayout);
