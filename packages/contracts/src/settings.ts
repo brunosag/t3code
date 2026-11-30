@@ -244,7 +244,7 @@ export type SnapShotSound = typeof SnapShotSound.Type;
 const DEFAULT_SNAP_SHOT_SOUND: SnapShotSound = "soft-pop";
 
 // Phonon 31M English voices: the checkpoint's own voice, then gradium/phonon-voices by name.
-export const READ_ALOUD_VOICES = [
+export const PHONON_VOICES = [
   "default",
   "zoey",
   "juniper",
@@ -272,8 +272,49 @@ export const READ_ALOUD_VOICES = [
   "toby",
   "teddy",
 ] as const;
+export type PhononVoice = (typeof PHONON_VOICES)[number];
+// Gemini's prebuilt voices, spoken through the host's Gemini API key.
+export const GEMINI_VOICES = [
+  "gemini-zephyr",
+  "gemini-puck",
+  "gemini-charon",
+  "gemini-kore",
+  "gemini-fenrir",
+  "gemini-leda",
+  "gemini-orus",
+  "gemini-aoede",
+  "gemini-callirrhoe",
+  "gemini-autonoe",
+  "gemini-enceladus",
+  "gemini-iapetus",
+  "gemini-umbriel",
+  "gemini-algieba",
+  "gemini-despina",
+  "gemini-erinome",
+  "gemini-algenib",
+  "gemini-rasalgethi",
+  "gemini-laomedeia",
+  "gemini-achernar",
+  "gemini-alnilam",
+  "gemini-schedar",
+  "gemini-gacrux",
+  "gemini-pulcherrima",
+  "gemini-achird",
+  "gemini-zubenelgenubi",
+  "gemini-vindemiatrix",
+  "gemini-sadachbia",
+  "gemini-sadaltager",
+  "gemini-sulafat",
+] as const;
+export type GeminiVoice = (typeof GEMINI_VOICES)[number];
+export const READ_ALOUD_VOICES = [...PHONON_VOICES, ...GEMINI_VOICES] as const;
 export const ReadAloudVoice = Schema.Literals(READ_ALOUD_VOICES);
 export type ReadAloudVoice = typeof ReadAloudVoice.Type;
+export const isGeminiVoice = (voice: ReadAloudVoice): voice is GeminiVoice =>
+  voice.startsWith("gemini-");
+export const GEMINI_SPEECH_MODELS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"] as const;
+export const GeminiSpeechModel = Schema.Literals(GEMINI_SPEECH_MODELS);
+export type GeminiSpeechModel = typeof GeminiSpeechModel.Type;
 const DEFAULT_READ_ALOUD_VOICE: ReadAloudVoice = "default";
 
 // Kokoro voice ids saved before read aloud moved to Phonon, and still sent by older clients.
@@ -1480,6 +1521,8 @@ export const CloudSpeechCredentials = Schema.Struct({
   openai: CloudSpeechCredential,
   xai: CloudSpeechCredential,
   openrouter: CloudSpeechCredential,
+  /** Speaks read aloud's Gemini voices; not a transcription provider. */
+  gemini: CloudSpeechCredential,
 });
 
 export const ServerSettings = Schema.Struct({
@@ -1526,7 +1569,7 @@ export const ServerSettings = Schema.Struct({
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
-    Schema.withDecodingDefault(Effect.succeed({ openai: "", xai: "", openrouter: "" })),
+    Schema.withDecodingDefault(Effect.succeed({ openai: "", xai: "", openrouter: "", gemini: "" })),
   ),
   speechModelId: Schema.String.pipe(
     Schema.withDecodingDefault(Effect.succeed("handy-computer/parakeet-unified-en-0.6b-gguf")),
@@ -1544,6 +1587,9 @@ export const ServerSettings = Schema.Struct({
   // Null reads replies with the client's rule-based text; a selection rewrites each reply for speech first.
   readAloudModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  readAloudGeminiModel: GeminiSpeechModel.pipe(
+    Schema.withDecodingDefault(Effect.succeed("gemini-3.8-flash-tts" as const)),
   ),
   projectAgentBrowserAccessOverrides: Schema.Record(ProjectId, Schema.Boolean).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
@@ -2011,6 +2057,7 @@ export const ServerSettingsPatch = Schema.Struct({
       openai: Schema.optionalKey(SettingsSecretValue),
       xai: Schema.optionalKey(SettingsSecretValue),
       openrouter: Schema.optionalKey(SettingsSecretValue),
+      gemini: Schema.optionalKey(SettingsSecretValue),
     }),
   ),
   speechModelId: Schema.optionalKey(Schema.String),
@@ -2019,6 +2066,7 @@ export const ServerSettingsPatch = Schema.Struct({
   speechProjectCustomWords: Schema.optionalKey(SpeechCustomWords),
   speechPostProcessingModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   readAloudModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  readAloudGeminiModel: Schema.optionalKey(GeminiSpeechModel),
   projectAgentBrowserAccessOverrides: Schema.optionalKey(
     Schema.Record(ProjectId, Schema.NullOr(Schema.Boolean)),
   ),

@@ -99,7 +99,18 @@ export function estimateRemainingSeconds(
 
 /** Encodes mono samples as a 16-bit PCM WAV file, half the size of the model's float output. */
 export function encodeWav(samples: Float32Array): Uint8Array {
-  const bytes = new Uint8Array(44 + samples.length * 2);
+  const pcm = new Uint8Array(samples.length * 2);
+  const view = new DataView(pcm.buffer);
+  for (let index = 0; index < samples.length; index++) {
+    const sample = Math.max(-1, Math.min(1, samples[index]!));
+    view.setInt16(index * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+  }
+  return wavFromPcm16(pcm);
+}
+
+/** Wraps mono 16-bit little-endian PCM at the speech sample rate in a WAV header. */
+export function wavFromPcm16(pcm: Uint8Array): Uint8Array {
+  const bytes = new Uint8Array(44 + pcm.byteLength);
   const view = new DataView(bytes.buffer);
   const writeAscii = (offset: number, value: string) => {
     for (let index = 0; index < value.length; index++) {
@@ -107,7 +118,7 @@ export function encodeWav(samples: Float32Array): Uint8Array {
     }
   };
   writeAscii(0, "RIFF");
-  view.setUint32(4, 36 + samples.length * 2, true);
+  view.setUint32(4, 36 + pcm.byteLength, true);
   writeAscii(8, "WAVE");
   writeAscii(12, "fmt ");
   view.setUint32(16, 16, true);
@@ -118,11 +129,8 @@ export function encodeWav(samples: Float32Array): Uint8Array {
   view.setUint16(32, 2, true);
   view.setUint16(34, 16, true);
   writeAscii(36, "data");
-  view.setUint32(40, samples.length * 2, true);
-  for (let index = 0; index < samples.length; index++) {
-    const sample = Math.max(-1, Math.min(1, samples[index]!));
-    view.setInt16(44 + index * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
-  }
+  view.setUint32(40, pcm.byteLength, true);
+  bytes.set(pcm, 44);
   return bytes;
 }
 

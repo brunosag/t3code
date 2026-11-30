@@ -75,11 +75,12 @@ function setup(generate: ReadAloudBackend["generate"] = oneChunk) {
 
 /** A generation whose chunks and completion the test releases one at a time. */
 function streamed() {
-  let emit!: (duration: number) => void;
+  let emit!: (duration: number, notice?: string) => void;
   let finish!: () => void;
   let fail!: (error: Error) => void;
   const generate: ReadAloudBackend["generate"] = (_request, _signal, _progress, onChunk) => {
-    emit = (duration) => onChunk({ audio: new Uint8Array(), duration });
+    emit = (duration, notice) =>
+      onChunk({ audio: new Uint8Array(), duration, ...(notice === undefined ? {} : { notice }) });
     return new Promise((resolve, reject) => {
       finish = resolve;
       fail = reject;
@@ -87,7 +88,7 @@ function streamed() {
   };
   return {
     generate,
-    emit: (duration: number) => emit(duration),
+    emit: (duration: number, notice?: string) => emit(duration, notice),
     finish: () => finish(),
     fail: (error: Error) => fail(error),
   };
@@ -376,6 +377,28 @@ describe("ReadAloudController", () => {
     });
     audios[0]!.finish();
     expect(player.getSnapshot("response")?.status).toBe("ended");
+  });
+
+  it("keeps playing when the host switches to its local voice, and says why", async () => {
+    const generation = streamed();
+    const { player, audios } = setup(generation.generate);
+    const pending = player.start("response", {
+      environmentId,
+      text: "One. Two.",
+      voice: "gemini-kore",
+    });
+    generation.emit(4);
+    expect(player.getSnapshot("response")?.notice).toBeNull();
+    generation.emit(6, "Gemini couldn't be reached. Using the local voice instead.");
+    generation.finish();
+    await pending;
+    expect(player.getSnapshot("response")).toMatchObject({
+      status: "playing",
+      duration: 10,
+      error: null,
+      notice: "Gemini couldn't be reached. Using the local voice instead.",
+    });
+    expect(audios).toHaveLength(2);
   });
 
   it("keeps prepared audio when autoplay is blocked, then plays on another gesture", async () => {

@@ -54,6 +54,7 @@ vp test run \
   apps/mobile/src/features/read-aloud/backgroundPlayback.test.ts \
   apps/server/src/speech/speechText.test.ts \
   apps/server/src/speech/SpeechSynthesis.test.ts \
+  apps/server/src/speech/GeminiSpeech.test.ts \
   apps/server/src/speech/readAloudScript.test.ts \
   apps/server/src/speech/SpeechCache.test.ts \
   scripts/lib/cli-external-packages.test.ts \

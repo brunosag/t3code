@@ -19,6 +19,7 @@ function setup() {
             speed: 1,
             progress: null,
             error: null,
+            notice: null,
           };
     for (const listener of listeners) listener();
   };

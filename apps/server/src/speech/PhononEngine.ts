@@ -2,7 +2,7 @@ import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
 
 import { sha256 } from "@noble/hashes/sha2";
-import type { ReadAloudVoice } from "@t3tools/contracts";
+import type { PhononVoice } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -65,7 +65,7 @@ export class PhononEngine extends Context.Service<
      * a running one. The process exits once no scope has used it for five minutes.
      */
     readonly acquire: (input: {
-      readonly voice: ReadAloudVoice;
+      readonly voice: PhononVoice;
       readonly onDownloadProgress: (completed: number, total: number | null) => Effect.Effect<void>;
     }) => Effect.Effect<PhononSession, SpeechModelDownloadError | SpeechEngineError, Scope.Scope>;
   }
@@ -111,7 +111,7 @@ const VOICE_REVISION = "da6c9ec0d47be8df5c87c730a3aa97187f3229c3";
 /** Changes whenever the same text and voice could sound different. */
 export const SPEECH_ENGINE_REVISION = `${MODEL_REVISION}/${VOICE_REVISION}`;
 // Catalog ids of the voices offered by name, from the catalog's voices.jsonl.
-const CATALOG_VOICE_IDS: Record<Exclude<ReadAloudVoice, "default">, string> = {
+const CATALOG_VOICE_IDS: Record<Exclude<PhononVoice, "default">, string> = {
   zoey: "NbpkqMVS3CJeq2j8",
   juniper: "NIWIOv5vTi5eRMj8",
   everly: "vjFyp2BcCyTlUmYb",
@@ -138,7 +138,7 @@ const CATALOG_VOICE_IDS: Record<Exclude<ReadAloudVoice, "default">, string> = {
   toby: "dME3IWyZBvmh1n1q",
   teddy: "Zn7g6NxLqXlJb7Qi",
 };
-const voiceFile = (voice: ReadAloudVoice): RemoteFile =>
+const voiceFile = (voice: PhononVoice): RemoteFile =>
   voice === "default"
     ? DEFAULT_VOICE
     : {

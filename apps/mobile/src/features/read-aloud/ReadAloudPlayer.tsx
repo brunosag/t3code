@@ -141,6 +141,11 @@ export function ReadAloudPlayer(props: { readonly threadRef: ScopedThreadRef }) 
           onSeek={(position) => readAloud.seek(position)}
         />
       ) : null}
+      {state.notice && !state.error ? (
+        <Text className="text-xs text-warning-foreground" numberOfLines={2}>
+          {state.notice}
+        </Text>
+      ) : null}
     </View>
   );
 }

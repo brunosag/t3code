@@ -230,6 +230,7 @@ import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as PhononEngine from "./speech/PhononEngine.ts";
 import * as ReadAloudScript from "./speech/readAloudScript.ts";
 import * as SpeechCache from "./speech/SpeechCache.ts";
+import * as GeminiSpeech from "./speech/GeminiSpeech.ts";
 import * as SpeechSynthesis from "./speech/SpeechSynthesis.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as DesktopTelemetryReceiver from "./resourceTelemetry/DesktopTelemetryReceiver.ts";
@@ -765,6 +766,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Here rather than with the other runtime layers: the read aloud rewrite needs text generation.
   SpeechSynthesis.layer.pipe(
     Layer.provide(PhononEngine.layer),
+    Layer.provide(GeminiSpeech.layer.pipe(Layer.provide(SecretResolver.layer))),
     Layer.provide(ReadAloudScript.layer),
     Layer.provide(SpeechCache.layer),
   ),

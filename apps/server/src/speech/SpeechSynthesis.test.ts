@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import type { SpeechSynthesisEvent } from "@t3tools/contracts";
+import type { GeminiSpeechModel, ReadAloudVoice, SpeechSynthesisEvent } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -8,6 +8,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import * as ServerSettings from "../serverSettings.ts";
+import * as GeminiSpeech from "./GeminiSpeech.ts";
 import * as PhononEngine from "./PhononEngine.ts";
 import * as ReadAloudScript from "./readAloudScript.ts";
 import * as SpeechCache from "./SpeechCache.ts";
@@ -19,6 +21,9 @@ interface FakeEngineOptions {
   readonly onSpeak?: (text: string) => Effect.Effect<void, PhononEngine.SpeechEngineError>;
   readonly downloadProgress?: ReadonlyArray<readonly [number, number]>;
   readonly write?: ReadAloudScript.ReadAloudScript["Service"]["write"];
+  /** Without it, the host has no Gemini API key. */
+  readonly gemini?: GeminiSpeech.GeminiSpeech["Service"]["speak"];
+  readonly geminiModel?: GeminiSpeechModel;
 }
 
 /**
@@ -56,14 +61,34 @@ function layerFakes(options: FakeEngineOptions = {}) {
       Effect.flatMap((directory) => SpeechCache.makeAt(directory)),
     ),
   ).pipe(Layer.provide(NodeServices.layer));
-  return Layer.mergeAll(engine, script, cache);
+  const gemini = Layer.succeed(
+    GeminiSpeech.GeminiSpeech,
+    GeminiSpeech.GeminiSpeech.of({
+      speak:
+        options.gemini ??
+        (() => Effect.fail(new GeminiSpeech.GeminiSpeechError({ reason: "missing-key" }))),
+    }),
+  );
+  const settings = ServerSettings.ServerSettingsService.layerTest(
+    options.geminiModel === undefined ? {} : { readAloudGeminiModel: options.geminiModel },
+  );
+  return Layer.mergeAll(engine, script, cache, gemini, settings);
 }
 
-const synthesize = (text: string, markdown?: string) =>
+/** Speaks 16-bit samples, 200 per letter or sentence mark, so Gemini audio stands apart. */
+const fakeGemini =
+  (spoken: string[] = []): GeminiSpeech.GeminiSpeech["Service"]["speak"] =>
+  ({ text }) =>
+    Effect.sync(() => {
+      spoken.push(text);
+      return new Uint8Array((text.match(/[\p{L}.!?]/gu)?.length ?? 0) * 400);
+    });
+
+const synthesize = (text: string, markdown?: string, voice: ReadAloudVoice = "default") =>
   Effect.gen(function* () {
     const speech = yield* SpeechSynthesis.SpeechSynthesis;
     return yield* speech
-      .synthesize({ text, ...(markdown === undefined ? {} : { markdown }), voice: "default" })
+      .synthesize({ text, ...(markdown === undefined ? {} : { markdown }), voice })
       .pipe(Stream.runCollect);
   });
 
@@ -285,5 +310,109 @@ describe("SpeechSynthesis", () => {
         ),
       ),
     );
+  });
+
+  describe("with a Gemini voice", () => {
+    it.effect("speaks every chunk with Gemini, without the local engine", () => {
+      const spoken: string[] = [];
+      return Effect.gen(function* () {
+        const events = yield* synthesize("Hi you. Bye!", undefined, "gemini-kore");
+        expect(summarize(events)).toEqual([
+          "generating 0/2",
+          "chunk 1200",
+          "generating 1/2",
+          "chunk 800",
+        ]);
+        expect(spoken).toEqual(["Hi you.", "Bye!"]);
+      }).pipe(
+        Effect.provide(
+          SpeechSynthesis.layer.pipe(
+            Layer.provide(
+              layerFakes({
+                gemini: fakeGemini(spoken),
+                onAcquire: Effect.die("the local engine started"),
+              }),
+            ),
+          ),
+        ),
+      );
+    });
+
+    it.effect("never asks Gemini to speak a chunk with nothing to say", () => {
+      const spoken: string[] = [];
+      return Effect.gen(function* () {
+        const events = yield* synthesize("Hello.\n---", undefined, "gemini-kore");
+        expect(summarize(events).filter((line) => line.startsWith("chunk"))).toEqual([
+          "chunk 1200",
+        ]);
+        expect(spoken).toEqual(["Hello."]);
+      }).pipe(
+        Effect.provide(
+          SpeechSynthesis.layer.pipe(Layer.provide(layerFakes({ gemini: fakeGemini(spoken) }))),
+        ),
+      );
+    });
+
+    it.effect("reads the rest with the local voice after Gemini fails, saying why once", () =>
+      Effect.gen(function* () {
+        const events = yield* synthesize("Hi you. Bye now. Ok.", undefined, "gemini-kore");
+        const chunks = events.flatMap((event) => (event.type === "chunk" ? [event] : []));
+        expect(chunks.map((chunk) => chunk.durationSeconds * SPEECH_SAMPLE_RATE)).toEqual([
+          1200, 1000,
+        ]);
+        expect(chunks[0]?.notice).toBeUndefined();
+        expect(chunks[1]?.notice).toBe(
+          "Gemini's rate limit or quota was reached. Using the local voice instead.",
+        );
+      }).pipe(
+        Effect.provide(
+          SpeechSynthesis.layer.pipe(
+            Layer.provide(
+              layerFakes({
+                gemini: (input) =>
+                  input.text === "Hi you."
+                    ? fakeGemini()(input)
+                    : Effect.fail(new GeminiSpeech.GeminiSpeechError({ reason: "rate-limit" })),
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    it.effect("falls back from the first chunk when the host has no Gemini key", () =>
+      Effect.gen(function* () {
+        const events = yield* synthesize("Hi.", undefined, "gemini-kore");
+        const chunk = events.find((event) => event.type === "chunk");
+        expect(chunk?.type === "chunk" && chunk.durationSeconds * SPEECH_SAMPLE_RATE).toBe(300);
+        expect(chunk?.type === "chunk" && chunk.notice).toBe(
+          "This environment has no Gemini API key. Using the local voice instead.",
+        );
+      }).pipe(Effect.provide(SpeechSynthesis.layer.pipe(Layer.provide(layerFakes())))),
+    );
+
+    it.effect("replays chunks from the cache, apart for each model", () => {
+      const spoken: string[] = [];
+      const speak = (geminiModel: GeminiSpeechModel) =>
+        Effect.gen(function* () {
+          const speech = yield* SpeechSynthesis.SpeechSynthesis;
+          const settings = yield* ServerSettings.ServerSettingsService;
+          yield* settings.updateSettings({ readAloudGeminiModel: geminiModel });
+          yield* speech.synthesize({ text: "Hi.", voice: "gemini-puck" }).pipe(Stream.runDrain);
+        });
+      return Effect.gen(function* () {
+        yield* speak("gemini-3.8-flash-tts");
+        yield* speak("gemini-3.8-flash-tts");
+        expect(spoken).toEqual(["Hi."]);
+        yield* speak("gemini-3.8-flash-lite-tts");
+        expect(spoken).toEqual(["Hi.", "Hi."]);
+      }).pipe(
+        Effect.provide(
+          SpeechSynthesis.layer.pipe(
+            Layer.provideMerge(layerFakes({ gemini: fakeGemini(spoken) })),
+          ),
+        ),
+      );
+    });
   });
 });

@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
-import { ReadAloudVoiceSettings } from "./ReadAloudVoiceSettings";
+import { ReadAloudGeminiSettings, ReadAloudVoiceSettings } from "./ReadAloudVoiceSettings";
 import { TaskModelRow } from "./TaskModelRow";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
@@ -1427,6 +1427,7 @@ export function ChatSettingsPanel() {
 
       <SettingsSection id="read-aloud" title={gt("Read aloud")}>
         <ReadAloudVoiceSettings />
+        <ReadAloudGeminiSettings />
         <TaskModelRow
           settingKey="readAloudModelSelection"
           searchId="read-aloud-model"

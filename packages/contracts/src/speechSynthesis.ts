@@ -36,6 +36,8 @@ export const SpeechSynthesisEvent = Schema.Union([
     /** A complete 16-bit mono WAV file. */
     audio: Schema.Uint8Array,
     durationSeconds: Schema.Number,
+    /** Why this chunk, and the rest of the response, use the local voice instead of Gemini. */
+    notice: Schema.optionalKey(Schema.String),
   }),
 ]);
 export type SpeechSynthesisEvent = typeof SpeechSynthesisEvent.Type;

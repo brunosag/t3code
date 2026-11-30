@@ -1,7 +1,7 @@
 import { useSyncExternalStore, type CSSProperties, type ReactElement } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
-import { PauseIcon, PlayIcon, SquareIcon, Volume2Icon } from "lucide-react";
+import { PauseIcon, PlayIcon, SquareIcon, TriangleAlertIcon, Volume2Icon } from "lucide-react";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { READ_ALOUD_SPEEDS } from "@t3tools/client-runtime/read-aloud-controller";
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
@@ -206,6 +206,24 @@ export function ReadAloudPlayer({ threadKey }: { threadKey: string }) {
             )}
           </ComposerBanner.Content>
           <ComposerBanner.Actions className="flex-nowrap">
+            {state.notice && !state.error ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <span
+                      role="img"
+                      aria-label={state.notice}
+                      className="inline-flex size-6 items-center justify-center text-warning-foreground"
+                    />
+                  }
+                >
+                  <TriangleAlertIcon className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipPopup side="top" className="max-w-72">
+                  {state.notice}
+                </TooltipPopup>
+              </Tooltip>
+            ) : null}
             <Select
               value={state.speed}
               onValueChange={(value) => {

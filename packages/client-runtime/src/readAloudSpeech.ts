@@ -60,7 +60,11 @@ export function environmentSpeechGenerator(
             Stream.runForEach((event) =>
               Effect.sync(() => {
                 if (event.type === "chunk") {
-                  onChunk({ audio: event.audio, duration: event.durationSeconds });
+                  onChunk({
+                    audio: event.audio,
+                    duration: event.durationSeconds,
+                    ...(event.notice === undefined ? {} : { notice: event.notice }),
+                  });
                 } else {
                   onProgress(describeProgress(event));
                 }

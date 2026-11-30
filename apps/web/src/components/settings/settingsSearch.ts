@@ -867,6 +867,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("speech text to speech tts voice listen narrate phonon preview accent")],
   },
   {
+    id: "read-aloud-gemini",
+    title: msg("Gemini voices"),
+    to: "/settings/chat",
+    scope: "environment",
+    searchTerms: [msg("read aloud speech tts gemini google api key flash lite voice cloud")],
+  },
+  {
     id: "read-aloud-model",
     title: msg("Rewriting model"),
     to: "/settings/chat",

@@ -5,7 +5,7 @@ import {
   readAloudVoiceLabel,
   readAloudVoicePreviewText,
 } from "@t3tools/client-runtime/read-aloud";
-import { DEFAULT_UNIFIED_SETTINGS, READ_ALOUD_VOICES } from "@t3tools/contracts";
+import { DEFAULT_UNIFIED_SETTINGS, isGeminiVoice, READ_ALOUD_VOICES } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useSyncExternalStore } from "react";
 import { View } from "react-native";
@@ -48,7 +48,10 @@ export function ReadAloudVoiceSection() {
               preview.progress?.percent != null ? ` ${preview.progress.percent}%` : ""
             }`
           : (preview?.error ??
-            "Responses are read aloud by the environment that ran them. Each environment downloads its speech model on first use.")
+            preview?.notice ??
+            (isGeminiVoice(voice)
+              ? "Responses are read aloud by the environment that ran them. Gemini speaks this voice with the Gemini API key set in that environment's web or desktop settings; without one, the local voice reads instead."
+              : "Responses are read aloud by the environment that ran them. Each environment downloads its speech model on first use."))
       }
     >
       <Menu

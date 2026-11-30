@@ -24,6 +24,8 @@ export interface SpeechChunk {
   readonly audio: Uint8Array;
   /** Seconds, known from the sample count before the player loads metadata. */
   readonly duration: number;
+  /** Why the host switched from the chosen voice to its local one from this chunk on. */
+  readonly notice?: string;
 }
 
 export interface ReadAloudState {
@@ -36,6 +38,8 @@ export interface ReadAloudState {
   /** Non-null while generation is still running, including during playback. */
   readonly progress: SpeechGenerationProgress | null;
   readonly error: string | null;
+  /** Shown beside playback, which goes on: why the response switched to the local voice. */
+  readonly notice: string | null;
 }
 
 export type PlaybackAudioEvent = "playing" | "pause" | "timeupdate" | "ended" | "error";
@@ -248,8 +252,9 @@ export class ReadAloudController {
       position: 0,
       duration: 0,
       speed: this.speed,
-      progress: { label: "Preparing local speech…", percent: null, estimatedDuration: null },
+      progress: { label: "Preparing speech…", percent: null, estimatedDuration: null },
       error: null,
+      notice: null,
     });
     const plays: Promise<void>[] = [];
     try {
@@ -264,6 +269,7 @@ export class ReadAloudController {
         // Aborted backends can still deliver chunks. Never let them reach newer playback.
         (chunk) => {
           if (generation.signal.aborted) return;
+          if (chunk.notice !== undefined) this.update({ notice: chunk.notice });
           const play = this.append(chunk);
           if (play) plays.push(play);
         },
