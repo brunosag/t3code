@@ -54,8 +54,10 @@ export class SpeechSynthesisError extends Schema.TaggedError<SpeechSynthesisErro
 export const GeminiLibraryVoice = Schema.Struct({
   voice: GeminiVoice,
   name: Schema.String,
-  /** Gemini's regional accent, such as "British". */
+  /** Gemini's regional accent, such as "Glasgow English". */
   accent: Schema.NullOr(Schema.String),
+  /** BCP-47 tag, such as "en-GB". */
+  languageCode: Schema.NullOr(Schema.String),
   gender: Schema.NullOr(Schema.String),
   description: Schema.NullOr(Schema.String),
   /** A voice the key's own project designed or replicated. */

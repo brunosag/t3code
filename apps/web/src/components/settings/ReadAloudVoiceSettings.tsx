@@ -114,22 +114,26 @@ export function ReadAloudVoiceSettings() {
               <SelectValue>{readAloudVoiceLabel(info)}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
-              {readAloudVoiceGroups(options).map((group) => (
-                <SelectGroup key={group.id}>
-                  <SelectGroupLabel>{group.label}</SelectGroupLabel>
-                  {group.voices.map((option) => {
-                    const detail = readAloudVoiceDetail(option);
-                    return (
-                      <SelectItem key={option.voice} value={option.voice}>
-                        {option.name}
-                        {detail ? (
-                          <span className="ms-2 text-muted-foreground text-xs">{detail}</span>
-                        ) : null}
-                      </SelectItem>
-                    );
-                  })}
-                </SelectGroup>
-              ))}
+              {readAloudVoiceGroups(options).flatMap((group) =>
+                group.sections.map((section) => (
+                  <SelectGroup key={`${group.id}:${section.label}`}>
+                    <SelectGroupLabel>
+                      {section.label ? `${group.label} · ${section.label}` : group.label}
+                    </SelectGroupLabel>
+                    {section.voices.map((option) => {
+                      const detail = readAloudVoiceDetail(option);
+                      return (
+                        <SelectItem key={option.voice} value={option.voice}>
+                          {option.name}
+                          {detail ? (
+                            <span className="ms-2 text-muted-foreground text-xs">{detail}</span>
+                          ) : null}
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectGroup>
+                )),
+              )}
             </SelectPopup>
           </Select>
           <Button

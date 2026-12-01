@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  readAloudVoiceDetail,
   readAloudVoiceGroups,
   readAloudVoiceLabel,
   readAloudVoiceOption,
@@ -94,76 +95,66 @@ Finished.
 });
 
 describe("read aloud voices", () => {
+  const voice = (
+    id: `gemini-${string}`,
+    name: string,
+    accent: string | null,
+    languageCode: string | null,
+    gender: string | null,
+    description: string | null = null,
+    custom = false,
+  ) => ({ voice: id, name, accent, languageCode, gender, description, custom });
   const options = readAloudVoiceOptions([
-    {
-      voice: "gemini-kore",
-      name: "Kore",
-      accent: "American",
-      gender: "female",
-      description: null,
-      custom: false,
-    },
-    {
-      voice: "gemini-en-GB-Oliver",
-      name: "Oliver",
-      accent: "British",
-      gender: "male",
-      description: "Calm narrator. Warm and measured.",
-      custom: false,
-    },
-    {
-      voice: "gemini-en-GB-Ada",
-      name: "Ada",
-      accent: "British",
-      gender: "female",
-      description: "A bright, quick voice with a long description that runs on and on",
-      custom: false,
-    },
-    {
-      voice: "gemini-en-AU-Mia",
-      name: "Mia",
-      accent: "Australian",
-      gender: "female",
-      description: null,
-      custom: false,
-    },
-    {
-      voice: "gemini-voice_abc",
-      name: "Mine",
-      accent: null,
-      gender: null,
-      description: null,
-      custom: true,
-    },
+    voice("gemini-kore", "Kore", "General American", "en-US", "female"),
+    voice("gemini-gb-1", "Tutor 10", "Glasgow English", "en-GB", "male", "Calm. Warm."),
+    voice("gemini-gb-2", "Tutor 2", "Glasgow English", "en-GB", "male"),
+    voice("gemini-gb-3", "Podcaster 1", "Bristol English", "en-GB", "female"),
+    voice("gemini-gb-4", "Concierge 4", "Glasgow English", "en-GB", "female"),
+    voice("gemini-au-1", "Tutor 1", "Sydney English", "en-AU", "female"),
+    voice("gemini-voice_abc", "Mine", null, "pt-BR", null, null, true),
   ]);
 
-  it("groups by engine and accent, women before men", () => {
+  it("groups by engine and country, then by regional accent", () => {
     const groups = readAloudVoiceGroups(options);
-    expect(groups.map((group) => [group.label, group.voices.length])).toEqual([
-      ["Default", 1],
-      ["American", 12],
-      ["British", 13],
-      ["Gemini · American", 30],
-      ["Gemini · British", 2],
-      ["Gemini · Australian", 1],
-      ["Gemini · Your voices", 1],
+    expect(
+      groups.map((group) => [
+        group.label,
+        group.sections.map((section) => [section.label, section.voices.length]),
+      ]),
+    ).toEqual([
+      ["Default", [[null, 1]]],
+      ["American", [[null, 12]]],
+      ["British", [[null, 13]]],
+      ["Gemini · American", [[null, 30]]],
+      [
+        "Gemini · British",
+        [
+          ["Bristol", 1],
+          ["Glasgow", 3],
+        ],
+      ],
+      ["Gemini · Australian", [[null, 1]]],
+      ["Gemini · Your voices", [[null, 1]]],
     ]);
-    expect(groups[4]!.voices.map((option) => [option.name, option.style])).toEqual([
-      ["Ada", "A bright"],
-      ["Oliver", "Calm narrator"],
+    expect(
+      groups[4]!.sections[1]!.voices.map((option) => [option.name, readAloudVoiceDetail(option)]),
+    ).toEqual([
+      ["Concierge 4", "Female"],
+      ["Tutor 2", "Male"],
+      ["Tutor 10", "Male · Calm"],
     ]);
-    const studio = groups[3]!.voices;
+    const studio = groups[3]!.sections[0]!.voices;
     expect(studio.findIndex((option) => option.gender === "Male")).toBe(
       studio.filter((option) => option.gender === "Female").length,
     );
   });
 
-  it("labels a voice the host has not listed by its id", () => {
+  it("labels the selected voice, even one the host has not listed", () => {
     expect(readAloudVoiceLabel(readAloudVoiceOption("gemini-zubenelgenubi"))).toBe(
       "Zubenelgenubi · Gemini",
     );
-    expect(readAloudVoiceLabel(readAloudVoiceOption("gemini-en-GB-Oliver", options))).toBe(
-      "Oliver · Gemini British",
+    expect(readAloudVoiceLabel(readAloudVoiceOption("gemini-gb-1", options))).toBe(
+      "Tutor 10 · Gemini Glasgow",
     );
     expect(readAloudVoiceLabel(readAloudVoiceOption("gemini-en-GB-Gone"))).toBe(
       "en-GB-Gone · Gemini",

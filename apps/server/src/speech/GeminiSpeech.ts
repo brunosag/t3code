@@ -102,7 +102,6 @@ const VoicesResponse = Schema.Struct({
         accent: Schema.optional(Schema.String),
         gender: Schema.optional(Schema.String),
         description: Schema.optional(Schema.String),
-        persona: Schema.optional(Schema.String),
         type: Schema.optional(Schema.String),
       }),
     ),
@@ -126,8 +125,9 @@ const libraryVoice = (listed: ListedVoice): GeminiLibraryVoice | null => {
     voice,
     name: nonEmpty(listed.display_name) ?? id,
     accent: nonEmpty(listed.accent),
+    languageCode: language,
     gender: nonEmpty(listed.gender)?.toLowerCase() ?? null,
-    description: nonEmpty(listed.persona) ?? nonEmpty(listed.description),
+    description: nonEmpty(listed.description),
     custom,
   };
 };

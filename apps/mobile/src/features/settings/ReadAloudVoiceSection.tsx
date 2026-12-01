@@ -6,8 +6,9 @@ import {
   readAloudVoiceOption,
   readAloudVoiceOptions,
   readAloudVoicePreviewText,
+  type ReadAloudVoiceOption,
 } from "@t3tools/client-runtime/read-aloud";
-import { DEFAULT_UNIFIED_SETTINGS, isGeminiVoice } from "@t3tools/contracts";
+import { DEFAULT_UNIFIED_SETTINGS, isGeminiVoice, type ReadAloudVoice } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useSyncExternalStore } from "react";
 import { View } from "react-native";
@@ -24,6 +25,29 @@ import { readAloud } from "../read-aloud/readAloud";
 import { SettingsSection } from "./components/SettingsSection";
 
 const PREVIEW_KEY = "settings-voice-preview";
+
+const voiceAction = (
+  option: ReadAloudVoiceOption,
+  selected: ReadAloudVoice,
+  place?: string | null,
+) => ({
+  id: option.voice,
+  title: option.name,
+  subtitle: [place, readAloudVoiceDetail(option)].filter(Boolean).join(" · ") || undefined,
+  state: option.voice === selected ? ("on" as const) : ("off" as const),
+});
+
+/** A submenu row names the selected voice when it holds it, and its size otherwise. */
+const menuOf = (
+  id: string,
+  title: string,
+  voices: ReadonlyArray<ReadAloudVoiceOption>,
+  selected: ReadAloudVoice,
+) => ({
+  id,
+  title,
+  subtitle: voices.find((option) => option.voice === selected)?.name ?? `${voices.length} voices`,
+});
 const getPreview = () => readAloud.getSnapshot(PREVIEW_KEY);
 
 export function ReadAloudVoiceSection() {
@@ -72,20 +96,27 @@ export function ReadAloudVoiceSection() {
       <Menu
         title="Voice"
         actions={readAloudVoiceGroups(options).map((group) => {
-          const voiceAction = (option: (typeof group.voices)[number]) => ({
-            id: option.voice,
-            title: option.name,
-            subtitle: readAloudVoiceDetail(option) ?? undefined,
-            state: option.voice === voice ? ("on" as const) : ("off" as const),
-          });
-          const only = group.voices.length === 1 ? group.voices[0] : undefined;
-          if (only) return { ...voiceAction(only), title: group.label };
-          const selected = group.voices.find((option) => option.voice === voice);
+          const voices = group.sections.flatMap((section) => section.voices);
+          const only = voices.length === 1 ? voices[0] : undefined;
+          if (only) return { ...voiceAction(only, voice), title: group.label };
           return {
-            id: `group:${group.id}`,
-            title: group.label,
-            subtitle: selected?.name ?? `${group.voices.length} voices`,
-            subactions: group.voices.map(voiceAction),
+            ...menuOf(`group:${group.id}`, group.label, voices, voice),
+            subactions:
+              group.sections.length === 1
+                ? voices.map((option) => voiceAction(option, voice))
+                : group.sections.map((section) =>
+                    section.voices.length === 1
+                      ? voiceAction(section.voices[0]!, voice, section.label)
+                      : {
+                          ...menuOf(
+                            `section:${group.id}:${section.label}`,
+                            section.label ?? group.label,
+                            section.voices,
+                            voice,
+                          ),
+                          subactions: section.voices.map((option) => voiceAction(option, voice)),
+                        },
+                  ),
           };
         })}
         onPressAction={({ nativeEvent }) => {
