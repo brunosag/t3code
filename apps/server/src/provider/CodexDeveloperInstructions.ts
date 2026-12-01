@@ -1,8 +1,9 @@
-import type { AgentFeedbackMode } from "@t3tools/contracts";
+import type { AgentFeedbackMode, DisabledAgentFeatures } from "@t3tools/contracts";
 import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import {
+  hasDeviceGuidance,
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   t3CodeOrchestrationSections,
@@ -15,6 +16,8 @@ export interface T3CodeToolAvailability {
   readonly browser: boolean;
   readonly device: boolean;
   readonly nativeSubagents?: boolean;
+  /** Settings → T3 tools switched off; their instructions are left out. */
+  readonly disabledAgentFeatures?: DisabledAgentFeatures | undefined;
 }
 
 const normalizeAvailability = (
@@ -25,8 +28,12 @@ const normalizeAvailability = (
 /** Instructions for unavailable tools would steer the model away from its remaining automation. */
 const toolInstructions = (tools: T3CodeToolAvailability): string =>
   [
-    tools.browser ? T3_CODE_BROWSER_TOOL_INSTRUCTIONS : "",
-    tools.device ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS : "",
+    tools.browser && tools.disabledAgentFeatures?.has("browser") !== true
+      ? T3_CODE_BROWSER_TOOL_INSTRUCTIONS
+      : "",
+    hasDeviceGuidance(tools.device, tools.disabledAgentFeatures)
+      ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
+      : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -45,18 +52,25 @@ export function buildCodexAdditionalContext(
 ): Record<string, V2TurnStartParams__AdditionalContextEntry> {
   const availability = normalizeAvailability(toolsAvailable);
   const tools = toolInstructions(availability);
+  const disabledAgentFeatures = availability.disabledAgentFeatures;
+  const runtimeInstructions = buildRuntimeInstructions({
+    harness: "Codex",
+    ...runtime,
+    disabledAgentFeatures,
+  });
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {
     ...Object.fromEntries(
-      t3CodeOrchestrationSections(availability.nativeSubagents).map((section, index) => [
-        `t3_code_orchestration_${String(index + 1).padStart(2, "0")}`,
-        { kind: "application" as const, value: section },
-      ]),
+      t3CodeOrchestrationSections(availability.nativeSubagents, disabledAgentFeatures).map(
+        (section, index) => [
+          `t3_code_orchestration_${String(index + 1).padStart(2, "0")}`,
+          { kind: "application" as const, value: section },
+        ],
+      ),
     ),
-    t3_code_runtime: {
-      kind: "application",
-      value: buildRuntimeInstructions({ harness: "Codex", ...runtime }),
-    },
+    ...(runtimeInstructions === ""
+      ? {}
+      : { t3_code_runtime: { kind: "application", value: runtimeInstructions } }),
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
   };
 }

@@ -1,6 +1,7 @@
 import type { OrchestrationV2HistoricalMessage } from "@t3tools/contracts";
 import {
   type AgentFeedbackMode,
+  type DisabledAgentFeatures,
   ChatAttachment,
   CheckpointId,
   MessageId,
@@ -588,6 +589,8 @@ export interface ProviderAdapterV2EnsureThreadInput {
 
 export interface ProviderAdapterV2TurnInput {
   readonly agentFeedback?: AgentFeedbackMode;
+  /** Settings → T3 tools switched off, read per turn like `agentFeedback`. */
+  readonly disabledAgentFeatures?: DisabledAgentFeatures;
   readonly appThread: OrchestrationV2AppThread;
   readonly threadId: ThreadId;
   readonly runId: RunId;

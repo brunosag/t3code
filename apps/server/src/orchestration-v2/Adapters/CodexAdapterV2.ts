@@ -928,6 +928,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly modelSelection: ModelSelection;
     readonly hasT3Mcp?: boolean;
     readonly agentFeedback?: AgentFeedbackMode;
+    readonly disabledAgentFeatures?: ProviderAdapter.ProviderAdapterV2TurnInput["disabledAgentFeatures"];
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
     readonly subscriptionSharing?: boolean;
@@ -993,6 +994,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               browser: input.browserToolsAvailable ?? true,
               device: input.deviceToolsAvailable ?? false,
               nativeSubagents: input.subscriptionSharing !== true,
+              disabledAgentFeatures: input.disabledAgentFeatures,
             },
           )
         : undefined;
@@ -8269,6 +8271,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               modelSelection: turnInput.modelSelection,
               hasT3Mcp: mcpSession !== undefined,
               agentFeedback: turnInput.agentFeedback ?? "off",
+              ...(turnInput.disabledAgentFeatures === undefined
+                ? {}
+                : { disabledAgentFeatures: turnInput.disabledAgentFeatures }),
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
               subscriptionSharing: adapterOptions.resolveRuntime !== undefined,

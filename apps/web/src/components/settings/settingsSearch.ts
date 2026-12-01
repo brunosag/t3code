@@ -1,7 +1,14 @@
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
-import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
+import {
+  AGENT_FEATURE_TOOLS,
+  AGENT_FEATURES,
+  STATIC_KEYBINDING_COMMANDS,
+  type AgentFeature,
+  type KeybindingCommand,
+} from "@t3tools/contracts";
+import { AGENT_FEATURE_COPY } from "@t3tools/client-runtime/agent-feature-settings";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import {
@@ -32,6 +39,7 @@ export type SettingsPath =
   | "/settings/browser"
   | "/settings/devices"
   | "/settings/scheduled-tasks"
+  | "/settings/t3-tools"
   | "/settings/source-control"
   | "/settings/worktrees"
   | "/settings/connections"
@@ -110,6 +118,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
+  "/settings/t3-tools": msg("T3 tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
@@ -160,6 +169,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/browser",
       "/settings/devices",
       "/settings/scheduled-tasks",
+      "/settings/t3-tools",
     ],
   },
   {
@@ -251,6 +261,20 @@ const SOURCE_CONTROL_HOST_LABELS = sourceControlClients.definitions
 const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
   .flatMap((definition) => [definition.label, ...(definition.searchKeywords ?? [])])
   .join(" ");
+
+export function agentFeatureSearchId<Feature extends AgentFeature>(feature: Feature) {
+  return `t3-tool-${feature}` as const;
+}
+
+const AGENT_FEATURE_SEARCH_ITEMS = AGENT_FEATURES.map((feature) => ({
+  id: agentFeatureSearchId(feature),
+  title: AGENT_FEATURE_COPY[feature].label,
+  to: "/settings/t3-tools" as const,
+  searchTerms: [
+    AGENT_FEATURE_COPY[feature].description,
+    `mcp tools ${AGENT_FEATURE_TOOLS[feature].join(" ")}`,
+  ],
+}));
 
 export const SETTINGS_SEARCH_ITEMS = [
   {
@@ -1105,6 +1129,13 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   ...KEYBINDING_SEARCH_ITEMS,
   {
+    id: "t3-tools-all",
+    title: msg("All T3 tools"),
+    to: "/settings/t3-tools",
+    searchTerms: [msg("mcp tools agent prompt instructions turn off disable enable withhold")],
+  },
+  ...AGENT_FEATURE_SEARCH_ITEMS,
+  {
     id: "snap-shot-enabled",
     title: msg("SnapShots"),
     searchTerms: [msg("window capture screenshot")],
@@ -1621,6 +1652,8 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/access": "connections",
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
+  // Machine-wide: a project or checkout view has nowhere to keep it.
+  "/settings/t3-tools": "environment-defaults",
   "/settings/maintenance": null,
   "/settings/labs": null,
   "/settings/about": null,

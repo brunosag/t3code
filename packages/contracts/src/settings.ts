@@ -1,3 +1,4 @@
+import { AgentFeature } from "./agentFeatures.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
   AuthOrchestrationOperateScope,
@@ -1558,6 +1559,10 @@ export const ServerSettings = Schema.Struct({
    * clients and agents, and strips it from turns that already selected it.
    */
   disableFastMode: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** What T3 Code withholds from agent sessions: tools and the instructions written for them. */
+  disabledAgentFeatures: Schema.Array(AgentFeature).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   /** Holds an OS sleep inhibitor while any run is active; closing a laptop lid still sleeps it. */
   keepAwakeWhileAgentsWork: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** New T3 Connect device keys wait for approval from someone already trusted here. */
@@ -2106,6 +2111,7 @@ export const ServerSettingsPatch = Schema.Struct({
   compactIdleThreads: Schema.optionalKey(LegacyCompactIdleThreads),
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   disableFastMode: Schema.optionalKey(Schema.Boolean),
+  disabledAgentFeatures: Schema.optionalKey(Schema.Array(AgentFeature)),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),

@@ -20,6 +20,7 @@ import {
   planProjectOverridesClear,
   planScopedSettingsClear,
   planScopedSettingsPatch,
+  planScopedSettingsPatchEach,
   scopedIdleCompaction,
   resolveScopedSettingsTargets,
   scopedSettingsAreMixed,
@@ -988,5 +989,37 @@ describe("model selection patches at project scope", () => {
       optionsPlan.serverWrites[0]?.patch.projectSettingsOverrides?.[projectId]
         ?.textGenerationModelSelection,
     ).toEqual({ ...saved, options });
+  });
+});
+
+describe("planScopedSettingsPatchEach", () => {
+  const withVisuals = environment("Laptop", { settings: { disabledAgentFeatures: ["visuals"] } });
+  const both = [withVisuals, server, offline, loading];
+  const addIssues = (settings: ServerSettings): ServerSettingsPatch => ({
+    disabledAgentFeatures: [...settings.disabledAgentFeatures, "issues"],
+  });
+
+  it("builds each connected environment's patch from its own settings", () => {
+    const plan = planScopedSettingsPatchEach(all, both, addIssues);
+    expect(plan.unavailableReason).toBeNull();
+    expect(plan.serverWrites.map(({ environmentId, patch }) => [environmentId, patch])).toEqual([
+      [withVisuals.environmentId, { disabledAgentFeatures: ["visuals", "issues"] }],
+      [server.environmentId, { disabledAgentFeatures: ["issues"] }],
+    ]);
+  });
+
+  it("writes only the named environment", () => {
+    const plan = planScopedSettingsPatchEach(named, both, addIssues);
+    expect(plan.serverWrites.map(({ environmentId }) => environmentId)).toEqual([
+      server.environmentId,
+    ]);
+  });
+
+  it("refuses a project scope with the shared reason", () => {
+    const plan = planScopedSettingsPatchEach(project, both, addIssues);
+    expect(plan.serverWrites).toEqual([]);
+    expect(plan.unavailableReason).toBe(
+      "This setting is environment-wide and cannot be overridden by a project.",
+    );
   });
 });

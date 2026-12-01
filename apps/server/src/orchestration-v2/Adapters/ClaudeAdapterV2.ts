@@ -97,6 +97,7 @@ import {
 } from "@t3tools/shared/claudeCompaction";
 import {
   type AgentFeedbackMode,
+  type DisabledAgentFeatures,
   type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ClaudeSettings,
@@ -232,8 +233,10 @@ import {
 } from "../../provider/claudeUsageLimits.ts";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
+  hasDeviceGuidance,
+  hasT3Tools,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
-  T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+  t3CodeOrchestrationInstructions,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
@@ -2598,6 +2601,8 @@ export function makeClaudeQueryOptions(input: {
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly agentFeedback?: AgentFeedbackMode;
+  /** Settings → T3 tools switched off; their instructions are left out. */
+  readonly disabledAgentFeatures?: DisabledAgentFeatures | undefined;
   /** The thread's T3 MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
@@ -2702,7 +2707,11 @@ export function makeClaudeQueryOptions(input: {
               : { ENABLE_TOOL_SEARCH: input.toolSearchOverride }),
           },
         } as ClaudeSdkSettings);
-  const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
+  const disabled = input.disabledAgentFeatures;
+  const deviceInstructions =
+    input.mcpServers !== undefined &&
+    hasDeviceGuidance(input.deviceToolsAvailable === true, disabled);
+  const t3Tools = hasT3Tools(input.mcpServers?.[CLAUDE_T3_MCP_SERVER] !== undefined, disabled);
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
@@ -2761,12 +2770,15 @@ export function makeClaudeQueryOptions(input: {
           harness: "Claude Code",
           agentFeedback,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
+          disabledAgentFeatures: disabled,
         }) +
-          (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
+          (!t3Tools
             ? ""
-            : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
-              CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
-              CLAUDE_SEND_TO_USER_INSTRUCTIONS +
+            : t3CodeOrchestrationInstructions(disabled) +
+              (disabled?.has("backgroundWait") === true
+                ? ""
+                : CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS) +
+              (disabled?.has("messages") === true ? "" : CLAUDE_SEND_TO_USER_INSTRUCTIONS) +
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
@@ -14419,6 +14431,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           );
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
+            disabledAgentFeatures: turnInput.disabledAgentFeatures,
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
             nativeThreadId,

@@ -32,6 +32,7 @@ export * from "./settings.ts";
 export * from "./speech.ts";
 export * from "./managedPolicy.ts";
 export * from "./agentTools.ts";
+export * from "./agentFeatures.ts";
 export * from "./git.ts";
 export * from "./vcs.ts";
 export * from "./sourceControl.ts";

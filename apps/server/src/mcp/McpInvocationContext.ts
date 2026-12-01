@@ -1,5 +1,6 @@
 import {
   type AgentFeedbackMode,
+  type DisabledAgentFeatures,
   type AuthMcpClientAccess,
   type EnvironmentId,
   McpCapabilityUnavailableError,
@@ -171,6 +172,8 @@ export interface McpInvocationScope {
   readonly forge?: boolean;
   /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
+  /** Settings → T3 tools switched off; `/mcp` reads it per request, for thread callers only. */
+  readonly disabledAgentFeatures?: DisabledAgentFeatures | undefined;
 }
 
 /**

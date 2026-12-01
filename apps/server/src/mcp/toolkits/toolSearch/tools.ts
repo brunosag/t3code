@@ -1,13 +1,38 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import {
+  type AgentFeature,
+  type DisabledAgentFeatures,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolExposure from "../../McpToolExposure.ts";
 
+const SEARCH_HINTS: ReadonlyArray<readonly [AgentFeature, string]> = [
+  ["threads", "threads (t3_thread_*)"],
+  ["projects", "projects (t3_project_*)"],
+  ["worktrees", "worktrees"],
+  ["browser", "preview_* browser"],
+  ["devices", "device_*"],
+  ["visuals", "html_preview/html_render"],
+  ["schedules", "schedule_task"],
+  ["pullRequests", "pull requests and guides"],
+  ["threads", "attachments"],
+  ["secrets", "request_secret"],
+  ["linkedEnvironments", "environment links"],
+];
+
+/** Names only what Settings → T3 tools leaves on, so the hints never point at a hidden tool. */
+export const toolSearchDescription = (disabled?: DisabledAgentFeatures): string => {
+  const hints = SEARCH_HINTS.flatMap(([feature, hint]) =>
+    disabled?.has(feature) === true ? [] : [hint],
+  );
+  return `Find T3 Code tools you do not have yet. If tool_call is available, pass it the returned tool's name and your arguments. Otherwise search loads the tools so you can call them by name.${hints.length === 0 ? "" : ` Search by name or purpose: ${hints.join(", ")}.`} Exact names work too.`;
+};
+
 const ToolSearchTool = Tool.make(McpToolExposure.TOOL_SEARCH, {
-  description:
-    "Find T3 Code tools you do not have yet. If tool_call is available, pass it the returned tool's name and your arguments. Otherwise search loads the tools so you can call them by name. Search by name or purpose: threads (t3_thread_*), projects (t3_project_*), worktrees, preview_* browser, device_*, html_preview/html_render, schedule_task, pull requests and guides, attachments, request_secret, environment links. Exact names work too.",
+  description: toolSearchDescription(),
   parameters: Schema.Struct({ query: Schema.String.check(Schema.isMaxLength(500)) }),
   success: Schema.Struct({
     tools: Schema.Array(

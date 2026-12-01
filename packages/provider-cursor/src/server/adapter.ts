@@ -62,7 +62,10 @@ import {
   rewriteCursorSkillMentions,
 } from "./skills.ts";
 import { cursorWorkspaceMcpServers } from "./workspaceMcpServers.ts";
-import { t3OrchestrationPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  hasDeviceGuidance,
+  t3OrchestrationPrompt,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
@@ -2995,8 +2998,11 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             hasDeviceTools,
             orchestrationDelivered: delivered.orchestration,
             deviceInstructionsDelivered: delivered.device,
-            providerInstructions: CURSOR_BACKGROUND_WAIT_INSTRUCTIONS,
+            ...(turnInput.disabledAgentFeatures?.has("backgroundWait") === true
+              ? {}
+              : { providerInstructions: CURSOR_BACKGROUND_WAIT_INSTRUCTIONS }),
             providerInstructionsDelivered: delivered.backgroundWait,
+            disabledAgentFeatures: turnInput.disabledAgentFeatures,
           });
           const userText =
             interrupted === undefined
@@ -3042,6 +3048,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             harness: "Cursor",
             model: turnInput.modelSelection.model,
             runtimePolicy: turnInput.runtimePolicy,
+            disabledAgentFeatures: turnInput.disabledAgentFeatures,
           });
           // Resend only on a new/compacted/rewound conversation or when the instructions change.
           const sendRuntimeInstructions = delivered.runtime !== runtimeInstructions;
@@ -3124,7 +3131,11 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                 ? undefined
                 : cursorMcpServers(mcpSession);
               const hasDeviceTools =
-                mcpServers !== undefined && mcpSession?.capabilities?.has("device") === true;
+                mcpServers !== undefined &&
+                hasDeviceGuidance(
+                  mcpSession?.capabilities?.has("device") === true,
+                  turnInput.disabledAgentFeatures,
+                );
               // A replay resends the stopped request as written, T3 instructions included.
               const { message, prompt, runtimeInstructions } =
                 resume === "native"

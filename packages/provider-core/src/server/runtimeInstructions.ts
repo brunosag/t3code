@@ -1,4 +1,4 @@
-import type { AgentFeedbackMode } from "@t3tools/contracts";
+import type { AgentFeedbackMode, DisabledAgentFeatures } from "@t3tools/contracts";
 
 import type { ProviderAdapterV2RuntimePolicy } from "./ProviderAdapter.ts";
 
@@ -9,11 +9,24 @@ export const AGENT_FEEDBACK_INSTRUCTIONS = {
   auto: "`t3_feedback` reports are wanted and cheap. Send one, then continue, when a T3 tool or `t3` command fails or gives a wrong result, the user corrects how you use T3 Code, or a T3 capability you looked for is missing. Once per problem; also when the user asks. Only about T3 Code, never the user's code or other tools.",
 } satisfies Record<AgentFeedbackMode, string>;
 
-/** Session-invariant; harnesses with a native system-prompt append can carry it once per session. */
-export const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_request_linking>
-Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch. When pull_request_* tools are listed, use them, not gh or cafe, to read, list, open, edit, review, reply on, close, or merge PRs, and ci_logs and ci_rerun for their checks. pull_request_create links for you.
-If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.
-</pull_request_linking>`;
+const PULL_REQUEST_GUIDANCE =
+  "Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch. When pull_request_* tools are listed, use them, not gh or cafe, to read, list, open, edit, review, reply on, close, or merge PRs, and ci_logs and ci_rerun for their checks. pull_request_create links for you.";
+const ISSUE_GUIDANCE =
+  "If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.";
+
+/** Session-invariant per setting; empty when Settings → T3 tools switched off both PRs and issues. */
+export const pullRequestLinkingInstructions = (disabled?: DisabledAgentFeatures): string => {
+  const lines = [
+    ...(disabled?.has("pullRequests") === true ? [] : [PULL_REQUEST_GUIDANCE]),
+    ...(disabled?.has("issues") === true ? [] : [ISSUE_GUIDANCE]),
+  ];
+  return lines.length === 0
+    ? ""
+    : `<pull_request_linking>\n${lines.join("\n")}\n</pull_request_linking>`;
+};
+
+/** Harnesses with a native system-prompt append can carry it once per session. */
+export const PULL_REQUEST_LINKING_INSTRUCTIONS = pullRequestLinkingInstructions();
 
 /** Omit model and effort when the harness manages them dynamically. */
 export function buildRuntimeInstructions(runtime: {
@@ -26,7 +39,10 @@ export function buildRuntimeInstructions(runtime: {
   readonly pullRequestLinking?: boolean;
   /** Adds the folder list of a multi-folder thread. */
   readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace"> | undefined;
+  /** Settings → T3 tools switched off: drops `runtime_info` and the matching linking guidance. */
+  readonly disabledAgentFeatures?: DisabledAgentFeatures | undefined;
 }): string {
+  const disabled = runtime.disabledAgentFeatures;
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
   const modelName = toSingleLine(runtime.modelName ?? "");
@@ -40,11 +56,15 @@ export function buildRuntimeInstructions(runtime: {
   const feedback = feedbackLine ? `\n${feedbackLine}` : "";
   const workspace =
     runtime.runtimePolicy === undefined ? "" : buildWorkspaceInstructions(runtime.runtimePolicy);
-  const linked =
-    runtime.pullRequestLinking === false
-      ? runtimeInfo
-      : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n");
+  const linking =
+    runtime.pullRequestLinking === false ? "" : pullRequestLinkingInstructions(disabled);
+  const head = [
+    ...(disabled?.has("runtimeInfo") === true ? [] : [runtimeInfo]),
+    ...(linking === "" ? [] : [linking]),
+  ].join("\n\n");
+  // Feedback follows the block before it; with nothing before, it starts the text.
+  const withFeedback = head === "" ? feedbackLine : head + feedback;
+  return [withFeedback, workspace].filter((part) => part !== "").join("\n\n");
 }
 
 function toSingleLine(value: string): string {

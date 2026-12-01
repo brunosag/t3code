@@ -1,4 +1,6 @@
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
+import { AGENT_FEATURE_COPY } from "@t3tools/client-runtime/agent-feature-settings";
+import { AGENT_FEATURE_TOOLS, AGENT_FEATURES } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -127,6 +129,15 @@ const SETTINGS_SEARCH_TERMS = {
     msg("usage limits", { $context: "settings search keyword" }),
     msg("auto-resume", { $context: "settings search keyword" }),
     msg("thread behavior", { $context: "settings search keyword" }),
+  ],
+  SettingsT3Tools: [
+    "mcp",
+    msg("agent tools", { $context: "settings search keyword" }),
+    msg("prompt instructions", { $context: "settings search keyword" }),
+    ...AGENT_FEATURES.flatMap((feature) => [
+      AGENT_FEATURE_COPY[feature].label,
+      ...AGENT_FEATURE_TOOLS[feature],
+    ]),
   ],
   SettingsFollowUp: [
     msg("follow-ups", { $context: "settings search keyword" }),

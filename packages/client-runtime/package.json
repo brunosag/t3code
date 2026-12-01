@@ -47,6 +47,10 @@
       "types": "./src/composerModelMentions.ts",
       "default": "./src/composerModelMentions.ts"
     },
+    "./agent-feature-settings": {
+      "types": "./src/agentFeatureSettings.ts",
+      "default": "./src/agentFeatureSettings.ts"
+    },
     "./contract-labels": {
       "types": "./src/contractLabels.ts",
       "default": "./src/contractLabels.ts"

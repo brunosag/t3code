@@ -20,8 +20,10 @@ import type * as Types from "effect/Types";
 import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
+  type AgentFeature,
   AuthSessionId,
   DeviceToolError,
+  disabledAgentFeatureSet,
   OrchestratorMcpFailure,
   PreviewAutomationError,
   ProviderInteractionMode,
@@ -105,7 +107,7 @@ import { WorktreeToolkit } from "./toolkits/worktree/tools.ts";
 import * as WorktreeMcpService from "./WorktreeMcpService.ts";
 import * as PullRequestsHandlers from "./toolkits/pullRequests/handlers.ts";
 import * as ToolSearchHandlers from "./toolkits/toolSearch/handlers.ts";
-import { ToolSearchToolkit } from "./toolkits/toolSearch/tools.ts";
+import { toolSearchDescription, ToolSearchToolkit } from "./toolkits/toolSearch/tools.ts";
 import { PullRequestsToolkit } from "./toolkits/pullRequests/tools.ts";
 import * as IssuesHandlers from "./toolkits/issues/handlers.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
@@ -310,11 +312,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       linkedEnvironments: settings.linkedEnvironmentsEnabled,
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
+      disabledAgentFeatures: disabledAgentFeatureSet(settings.disabledAgentFeatures),
     })),
     Effect.orElseSucceed(() => ({
       linkedEnvironments: false,
       agentFeedback: "off" as const,
       workflows: false,
+      disabledAgentFeatures: disabledAgentFeatureSet([]),
     })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -390,7 +394,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const asked = withModeLimit(withSenderThread(invocation, request), request);
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { linkedEnvironments, agentFeedback, workflows } = yield* settingsFlags;
+    const { linkedEnvironments, agentFeedback, workflows, disabledAgentFeatures } =
+      yield* settingsFlags;
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     // A hung forge CLI must not hold the request past the client's connect timeout, and an
@@ -413,6 +418,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
+      // Agent sessions only: the `t3` CLI and other outside clients keep every tool.
+      ...(limited.thread === undefined || disabledAgentFeatures.size === 0
+        ? {}
+        : { disabledAgentFeatures }),
     };
   });
   // Untraced: a span here would wrap the tool call; the HTTP server span already covers it.
@@ -1593,6 +1602,29 @@ export const layerInProcessMcpServer = McpServer.middleware<{
   { global: true },
 ).pipe(Layer.provideMerge(McpServer.McpServer.layer));
 
+const allowedByCurrentCaller = (tool: string): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope =
+    fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
+  return McpToolExposure.allowedByAgentFeatures(scope?.disabledAgentFeatures, tool);
+};
+
+/**
+ * Settings → T3 tools, for every list and call, `tool_call`'s included: a switched-off feature's
+ * tools are neither listed nor callable, as if they were not registered.
+ */
+const layerAgentFeatureGate = McpServer.visibility(
+  Effect.fnUntraced(function* ({ method, target }: McpServer.MiddlewareOptions) {
+    if (method !== "tools/list" && method !== "tools/call") return true;
+    const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+    return McpToolExposure.allowedByAgentFeatures(
+      Option.getOrUndefined(scope)?.disabledAgentFeatures,
+      target,
+    );
+  }),
+  { global: true },
+);
+
 export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE, RR>) =>
   McpServer.layerHttp({
     name: "T3 Code",
@@ -1600,7 +1632,7 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
     path: MCP_HTTP_PATH,
     protocols: mcpProtocols,
     allowSessionTermination: true,
-    registrations,
+    registrations: Layer.merge(registrations, layerAgentFeatureGate),
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
@@ -1653,7 +1685,8 @@ const layerToolExposure = Layer.effect(
           name: tool.name,
           description: tool.description ?? "",
           inputSchema: tool.inputSchema,
-          isEnabled: () => isToolRegistrationEnabled(annotations),
+          isEnabled: () =>
+            isToolRegistrationEnabled(annotations) && allowedByCurrentCaller(tool.name),
         })),
       () => server.notifications["notifications/tools/list_changed"]({}),
     );
@@ -1761,7 +1794,11 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
                   const entry = server.tools.find(
                     (candidate) =>
                       candidate.tool.name === name &&
-                      isToolRegistrationEnabled(candidate.annotations, client.initializePayload),
+                      isToolRegistrationEnabled(candidate.annotations, client.initializePayload) &&
+                      McpToolExposure.allowedByAgentFeatures(
+                        invocation.disabledAgentFeatures,
+                        name,
+                      ),
                   );
                   if (entry !== undefined) {
                     return Effect.succeed(
@@ -1813,9 +1850,44 @@ const layerDeferredListing = McpServer.visibility(
   { global: true },
 );
 
+/**
+ * Only agent threads list `tool_search`, and Settings → T3 tools applies to all of them alike, so
+ * its hints follow the setting by registering it again whenever the setting changes.
+ */
+const layerToolSearchHints = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+    if (Option.isNone(settings)) return;
+    const apply = Effect.fn("McpHttpServer.applyToolSearchHints")(function* (
+      disabled: ReadonlyArray<AgentFeature>,
+    ) {
+      const entry = server.tools.find(({ tool }) => tool.name === McpToolExposure.TOOL_SEARCH);
+      const description = toolSearchDescription(disabledAgentFeatureSet(disabled));
+      // The list keeps each registration whole, handler included, though its type shows less.
+      if (!Predicate.hasProperty(entry, "handle") || entry.tool.description === description) return;
+      const registration = entry as Parameters<typeof server.addTool>[0];
+      yield* server.addTool({
+        ...registration,
+        tool: new McpSchema.Tool({ ...registration.tool, description }),
+      });
+    });
+    const changes = yield* settings.value.subscribeChanges;
+    const current = yield* settings.value.getSettings.pipe(Effect.option);
+    if (Option.isSome(current)) yield* apply(current.value.disabledAgentFeatures);
+    yield* changes.pipe(
+      Stream.map((next) => next.disabledAgentFeatures),
+      Stream.runForEach(apply),
+      Effect.forkScoped,
+    );
+  }),
+);
+
 /** Outside layerTools: the clients its budget measures never list `tool_search` or `tool_call`. */
 export const layerToolSearch = Layer.mergeAll(
-  toolkitRegistration(ToolSearchToolkit, ToolSearchHandlers.layer),
+  layerToolSearchHints.pipe(
+    Layer.provide(toolkitRegistration(ToolSearchToolkit, ToolSearchHandlers.layer)),
+  ),
   Layer.effectDiscard(registerToolCall()),
   layerDeferredListing,
 ).pipe(Layer.provide(layerToolExposure));

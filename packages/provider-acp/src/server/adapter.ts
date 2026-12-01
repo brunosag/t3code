@@ -10383,6 +10383,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             hasT3Mcp: mcpSession !== undefined,
             hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
             ...(toolExposure === undefined ? {} : { toolExposure }),
+            ...(turnInput.disabledAgentFeatures === undefined
+              ? {}
+              : { disabledAgentFeatures: turnInput.disabledAgentFeatures }),
           } satisfies T3AcpInstructionState;
           const userText =
             flavor.rewriteUserText === undefined
@@ -10432,6 +10435,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             pullRequestLinking:
               sessionSetup === null ||
               flavor.sessionCarriesPullRequestLinking?.(sessionSetup.initializeResult) !== true,
+            disabledAgentFeatures: turnInput.disabledAgentFeatures,
           });
           // The agent keeps its own history, so resend only after compaction or when the text changes.
           const sendRuntimeInstructions =
@@ -10456,7 +10460,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               })),
             );
           }
-          if (sendRuntimeInstructions) {
+          if (sendRuntimeInstructions && runtimeInstructions !== "") {
             prompt.push({ type: "text", text: runtimeInstructions });
           }
           return {

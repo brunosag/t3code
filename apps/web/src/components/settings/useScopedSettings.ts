@@ -13,6 +13,7 @@ import {
   type EnvironmentId,
   type ProjectScopedServerSettingKey,
   type ServerSettings,
+  type ServerSettingsPatch,
   type UnifiedSettings,
 } from "@t3tools/contracts";
 
@@ -25,11 +26,13 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { toastManager } from "../ui/toast";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import {
+  applyPendingScopedWrites,
   createScopedSettingsWriter,
   pendingScopedWritesAtom,
   planProjectOverridesClear,
   planScopedSettingsClear,
   planScopedSettingsPatch,
+  planScopedSettingsPatchEach,
   scopedSettingsAreMixed,
   scopedSettingsSource,
   settlePendingScopedWrites,
@@ -150,6 +153,20 @@ export function useUpdateScopedSettings() {
       environments,
       (current) => planScopedSettingsPatch(scope, current, patch, { deviceOnly }),
       options?.onFailed,
+    );
+}
+
+/**
+ * Saves a patch built from each selected environment's own settings, with saves still in flight
+ * applied, so quick edits to parts of one value don't undo each other.
+ */
+export function useUpdateEachScopedEnvironment() {
+  const { scope, environments } = useSettingsScope();
+  const run = useRunScopedPlan();
+  return (patchFor: (settings: ServerSettings) => ServerSettingsPatch) =>
+    run(
+      applyPendingScopedWrites(environments, appAtomRegistry.get(pendingScopedWritesAtom)),
+      (current) => planScopedSettingsPatchEach(scope, current, patchFor),
     );
 }
 

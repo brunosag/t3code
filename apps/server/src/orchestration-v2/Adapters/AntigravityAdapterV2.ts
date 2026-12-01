@@ -1,5 +1,7 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  type DisabledAgentFeatures,
+  disabledAgentFeatureSet,
   ProviderDriverKind,
   ProviderInstanceId,
   type OrchestrationV2ProviderCapabilities,
@@ -16,7 +18,8 @@ import * as Scope from "effect/Scope";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import { pullRequestLinkingInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import * as ServerSettings from "../../serverSettings.ts";
 import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {
@@ -149,6 +152,8 @@ interface AntigravityFlavorServices {
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly host: ProviderHost.ProviderHost["Service"];
+  /** Settings → T3 tools switched off, read as each runtime starts. */
+  readonly disabledAgentFeatures?: Effect.Effect<DisabledAgentFeatures>;
 }
 
 export function makeAntigravityAcpAdapterFlavor(
@@ -159,6 +164,11 @@ export function makeAntigravityAcpAdapterFlavor(
     cwd === null ? [options.host.paths.attachmentsDir] : [cwd, options.host.paths.attachmentsDir];
   const makeRuntime = Effect.fn("AntigravityAdapterV2.makeRuntime")(
     function* (input: AcpAdapterV2RuntimeInput) {
+      const pullRequestLinking = pullRequestLinkingInstructions(
+        options.disabledAgentFeatures === undefined
+          ? undefined
+          : yield* options.disabledAgentFeatures,
+      );
       const scope = yield* Scope.fork(yield* Effect.scope);
       const runtime = yield* options
         .withProcess(
@@ -166,7 +176,7 @@ export function makeAntigravityAcpAdapterFlavor(
           options.makeRuntime({
             ...input,
             clientFileReads: true,
-            sessionSystemPromptAppend: PULL_REQUEST_LINKING_INSTRUCTIONS,
+            ...(pullRequestLinking === "" ? {} : { sessionSystemPromptAppend: pullRequestLinking }),
           }),
         )
         .pipe(Effect.provideService(Scope.Scope, scope));
@@ -360,11 +370,20 @@ export function makeAntigravityAcpAdapterFlavor(
 export const makeAntigravityAdapterV2 = Effect.fn("makeAntigravityAdapterV2")(function* (
   options: AntigravityAdapterV2Options,
 ) {
+  // Captured here: runtimes start where the settings service is not provided.
+  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const services: AntigravityFlavorServices = {
     random: yield* SecureRandom.SecureRandom,
     fileSystem: yield* FileSystem.FileSystem,
     path: yield* Path.Path,
     host: yield* ProviderHost.ProviderHost,
+    disabledAgentFeatures:
+      settings._tag === "None"
+        ? Effect.succeed(disabledAgentFeatureSet([]))
+        : settings.value.getSettings.pipe(
+            Effect.map((current) => disabledAgentFeatureSet(current.disabledAgentFeatures)),
+            Effect.orElseSucceed(() => disabledAgentFeatureSet([])),
+          ),
   };
   return yield* makeAcpAdapterV2({
     instanceId: options.instanceId,

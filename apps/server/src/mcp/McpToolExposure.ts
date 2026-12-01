@@ -1,3 +1,8 @@
+import {
+  agentFeatureOfTool,
+  allAgentToolFeaturesDisabled,
+  type DisabledAgentFeatures,
+} from "@t3tools/contracts";
 import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -12,6 +17,20 @@ const DIRECT_TOOLS: ReadonlySet<string> = new Set([
   "task_status",
   TOOL_SEARCH,
 ]);
+
+/**
+ * Whether Settings → T3 tools leaves a tool to the caller. `tool_search` and `tool_call` go once
+ * no feature with tools is left on.
+ */
+export const allowedByAgentFeatures = (
+  disabled: DisabledAgentFeatures | undefined,
+  tool: string,
+): boolean => {
+  if (disabled === undefined || disabled.size === 0) return true;
+  if (tool === TOOL_SEARCH || tool === TOOL_CALL) return !allAgentToolFeaturesDisabled(disabled);
+  const feature = agentFeatureOfTool(tool);
+  return feature === undefined || !disabled.has(feature);
+};
 
 const PROXY_DIRECT_TOOLS: ReadonlySet<string> = new Set([...DIRECT_TOOLS, TOOL_CALL]);
 

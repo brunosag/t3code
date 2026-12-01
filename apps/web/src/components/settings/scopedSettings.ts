@@ -418,6 +418,39 @@ export function planScopedSettingsPatch(
   return { clientPatch, hasClientWrite, serverWrites, unavailableReason };
 }
 
+/**
+ * `planScopedSettingsPatch` with a patch built from each environment's own settings, for a row
+ * that edits part of a value, such as one entry of a list, without copying the rest between
+ * environments.
+ */
+export function planScopedSettingsPatchEach(
+  scope: ResolvedSettingsScope,
+  environments: readonly ScopedSettingsEnvironment[],
+  patchFor: (settings: ServerSettings) => ServerSettingsPatch,
+) {
+  const serverWrites = environments.flatMap((environment) =>
+    environment.serverConfig && isConnectedWithConfig(environment)
+      ? planScopedSettingsPatch(scope, [environment], patchFor(environment.serverConfig.settings))
+          .serverWrites
+      : [],
+  );
+  if (serverWrites.length > 0) {
+    return {
+      clientPatch: {} as ClientSettingsPatch,
+      hasClientWrite: false,
+      serverWrites,
+      unavailableReason: null,
+    };
+  }
+  // Nothing to write; the shared planner says why.
+  const reference = environments.find((environment) => environment.serverConfig)?.serverConfig;
+  return planScopedSettingsPatch(
+    scope,
+    environments,
+    reference ? patchFor(reference.settings) : {},
+  );
+}
+
 export function planScopedSettingsClear(
   scope: ResolvedSettingsScope,
   environments: readonly ScopedSettingsEnvironment[],

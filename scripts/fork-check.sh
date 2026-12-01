@@ -19,6 +19,11 @@ vp test run \
   apps/server/src/scheduledTasks/ScheduledTaskService.test.ts \
   apps/server/src/workflows/Workflows.test.ts \
   apps/server/src/mcp/OrchestratorMcpService.test.ts \
+  apps/server/src/mcp/AgentFeatures.test.ts \
+  packages/provider-core/src/server/agentFeatureInstructions.test.ts \
+  packages/provider-core/src/server/orchestrationInstructions.test.ts \
+  packages/provider-core/src/server/runtimeInstructions.test.ts \
+  packages/client-runtime/src/agentFeatureSettings.test.ts \
   apps/server/src/background/SleepInhibitor.test.ts \
   apps/server/src/background/SleepInhibitor.integration.test.ts \
   apps/server/src/background/IdleRestart.test.ts \
