@@ -2148,13 +2148,6 @@ code {
   margin: 0.65rem 0;
 }
 
-/* Surface borders can blend into dark message bubbles; rules need a readable color. */
-:is(.chat-markdown, .composer-tiptap) hr {
-  @variant dark {
-    border-color: var(--contrast-muted-foreground);
-  }
-}
-
 .composer-tiptap hr {
   margin: 0.65rem 0;
 }
