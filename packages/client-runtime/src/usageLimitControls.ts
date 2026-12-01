@@ -7,6 +7,7 @@ import {
   collectLimitPools,
   type HubLogin,
   type LimitAccount,
+  type LimitPace,
   type LimitPool,
   type LimitPoolWindow,
   type LimitPresentations,
@@ -318,4 +319,33 @@ export function bankedSummary(
     count: resets.reduce((total, { reset }) => total + reset.availableCount, 0),
     soonest: expiries.length > 0 ? Math.min(...expiries) : undefined,
   };
+}
+
+/** How far a limit's bar sits from its even-pace tick; out of the same numbers, so the two agree. */
+export interface PaceStanding {
+  readonly pace: LimitPace;
+  /** Percentage points between the share left and even pace. */
+  readonly by: number;
+  readonly out: boolean;
+}
+
+export function paceStanding(
+  window: Pick<LimitPoolWindow, "remainingPercent" | "paceRemainingPercent">,
+): PaceStanding | null {
+  if (window.paceRemainingPercent === null) return null;
+  const gap = window.remainingPercent - window.paceRemainingPercent;
+  return {
+    pace: gap < -5 ? "ahead" : gap > 5 ? "under" : "on",
+    by: Math.abs(gap),
+    out: window.remainingPercent <= 0,
+  };
+}
+
+/** "On pace", "12% under pace", "8% ahead of pace", or shorter for tight columns. */
+export function paceStandingLabel(standing: PaceStanding, short = false): string {
+  if (standing.out) return "Used up";
+  if (standing.pace === "on") return "On pace";
+  if (standing.pace === "under")
+    return short ? `${standing.by}% under` : `${standing.by}% under pace`;
+  return short ? `${standing.by}% ahead` : `${standing.by}% ahead of pace`;
 }

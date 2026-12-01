@@ -2,6 +2,9 @@ import { AuthProvidersManageScope, type EnvironmentId } from "@t3tools/contracts
 import {
   bankedSummary,
   limitLayout,
+  type PaceStanding,
+  paceStanding,
+  paceStandingLabel,
   poolWindowResets,
   sessionShownInline,
   shortLimitLabel,
@@ -10,6 +13,7 @@ import {
   type BankedReset,
   formatExpiresIn,
   type LimitAccount,
+  type LimitPace,
   type LimitPool,
   type LimitPoolWindow,
   remainingPercent,
@@ -70,7 +74,7 @@ export function UsageLimitsOverview({
   const [confirming, setConfirming] = useState(false);
   return (
     <div className="@container/limits">
-      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 @lg/limits:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto] @lg/limits:gap-x-4">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto] items-center gap-x-3 @lg/limits:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto_auto] @lg/limits:gap-x-4">
         {pools.map((entry) => (
           <OverviewProvider
             key={entry.pool.driver}
@@ -126,6 +130,7 @@ function OverviewProvider({
   }
   const { lead } = layout;
   const leadReset = nextRefill(lead, now);
+  const leadStanding = paceStanding(lead);
   const rows = [
     ...layout.others,
     ...layout.sessions.filter((session) => sessionShownInline(session, lead)),
@@ -140,7 +145,13 @@ function OverviewProvider({
               className="col-span-full -mx-2 grid cursor-pointer grid-cols-subgrid items-center gap-y-2.5 rounded-lg border-t border-border/45 px-2 py-3.5 text-start outline-none first:border-t-0 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/40"
             />
           }
-          aria-label={`${providerLabel}: ${lead.remainingPercent}% left${leadReset ? `, resets in ${formatDuration(leadReset - now)}` : ""}. Show details`}
+          aria-label={`${[
+            `${providerLabel}: ${lead.remainingPercent}% left`,
+            leadStanding ? paceStandingLabel(leadStanding).toLowerCase() : null,
+            leadReset ? `resets in ${formatDuration(leadReset - now)}` : null,
+          ]
+            .filter(Boolean)
+            .join(", ")}. Show details`}
         >
           <Row
             label={icon}
@@ -220,6 +231,7 @@ function Row({
 }) {
   const reset = nextRefill(window, now);
   const banked = bankedSummary(poolWindowResets(window));
+  const standing = paceStanding(window);
   const lead = size === "lead";
   return (
     <span className="col-span-full grid grid-cols-subgrid items-center">
@@ -239,6 +251,7 @@ function Row({
       >
         {window.remainingPercent}%
       </span>
+      {standing ? <PaceTag standing={standing} short size={size} /> : <span />}
       <span
         className={cn(
           "flex items-center justify-end gap-1 whitespace-nowrap tabular-nums",
@@ -269,6 +282,40 @@ function Row({
   );
 }
 
+const PACE_TONE: Record<LimitPace | "out", { readonly text: string; readonly dot: string }> = {
+  ahead: { text: "text-warning", dot: "bg-warning" },
+  out: { text: "text-warning", dot: "bg-warning" },
+  on: { text: "text-muted-foreground", dot: "bg-muted-foreground/70" },
+  under: { text: "text-success", dot: "bg-success" },
+};
+
+/** Whether a limit is being spent faster or slower than its clock runs down; just the dot in narrow grids. */
+function PaceTag({
+  standing,
+  short = false,
+  size,
+}: {
+  readonly standing: PaceStanding;
+  readonly short?: boolean;
+  readonly size: "lead" | "limit";
+}) {
+  const tone = PACE_TONE[standing.out ? "out" : standing.pace];
+  const label = paceStandingLabel(standing, short);
+  return (
+    <span
+      className={cn(
+        "flex items-center gap-1.5 whitespace-nowrap tabular-nums",
+        size === "lead" ? "text-xs" : "text-2xs",
+        tone.text,
+        size === "lead" && standing.pace !== "on" && "font-medium",
+      )}
+    >
+      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", tone.dot)} />
+      <span className={short ? "sr-only @md/limits:not-sr-only" : undefined}>{label}</span>
+    </span>
+  );
+}
+
 function WindowDetails({
   entry,
   window,
@@ -283,6 +330,7 @@ function WindowDetails({
   readonly onRedeem: (redeeming: Redeeming) => void;
 }) {
   const reset = nextRefill(window, now);
+  const standing = paceStanding(window);
   const label = entry.labelOf(window);
   const accounts = [...window.members, ...window.offMembers];
   const several = entry.pool.accounts.length > 1;
@@ -302,9 +350,7 @@ function WindowDetails({
         label={`${label}: ${window.remainingPercent}% left`}
       />
       <div className="flex justify-between gap-3 text-muted-foreground tabular-nums">
-        <span>
-          {window.paceRemainingPercent !== null ? `Even pace ${window.paceRemainingPercent}%` : ""}
-        </span>
+        {standing ? <PaceTag standing={standing} size="lead" /> : <span />}
         <span>{reset !== undefined ? `resets in ${formatDuration(reset - now)}` : "unused"}</span>
       </div>
       {entry.showAccounts && accounts.length > 1 ? (

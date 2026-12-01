@@ -17,6 +17,8 @@ import {
   moveProvider,
   NO_PENDING_HUB_CHANGES,
   orderedProviders,
+  paceStanding,
+  paceStandingLabel,
   pendingRoutingSettled,
   reorderedHubAccounts,
   sessionShownInline,
@@ -81,6 +83,26 @@ describe("limit layout", () => {
       soonest: 300,
     });
     expect(bankedSummary([reset(1, [])])).toEqual({ count: 1, soonest: undefined });
+  });
+});
+
+describe("pace standing", () => {
+  const at = (remainingPercent: number, paceRemainingPercent: number | null) =>
+    paceStanding({ remainingPercent, paceRemainingPercent });
+
+  it("reads the gap between the bar and its even-pace tick", () => {
+    expect(at(98, 95)).toEqual({ pace: "on", by: 3, out: false });
+    expect(at(60, 40)).toEqual({ pace: "under", by: 20, out: false });
+    expect(at(21, 50)).toEqual({ pace: "ahead", by: 29, out: false });
+    expect(at(50, null)).toBeNull();
+  });
+
+  it("labels the standing, shorter for tight columns, and a spent limit as used up", () => {
+    expect(paceStandingLabel(at(98, 95)!)).toBe("On pace");
+    expect(paceStandingLabel(at(60, 40)!)).toBe("20% under pace");
+    expect(paceStandingLabel(at(21, 50)!)).toBe("29% ahead of pace");
+    expect(paceStandingLabel(at(21, 50)!, true)).toBe("29% ahead");
+    expect(paceStandingLabel(at(0, 30)!)).toBe("Used up");
   });
 });
 
