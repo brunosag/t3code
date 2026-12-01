@@ -67,6 +67,7 @@ function layerFakes(options: FakeEngineOptions = {}) {
       speak:
         options.gemini ??
         (() => Effect.fail(new GeminiSpeech.GeminiSpeechError({ reason: "missing-key" }))),
+      voices: Effect.succeed([]),
     }),
   );
   const settings = ServerSettings.ServerSettingsService.layerTest(

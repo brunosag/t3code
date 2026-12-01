@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { NonNegativeInt } from "./baseSchemas.ts";
-import { ReadAloudVoiceSetting } from "./settings.ts";
+import { GeminiVoice, ReadAloudVoiceSetting } from "./settings.ts";
 
 /** Upper bound on one request; a long agent response is a few tens of thousands of characters. */
 const SPEECH_SYNTHESIS_MAX_TEXT_LENGTH = 200_000;
@@ -48,4 +48,25 @@ export class SpeechSynthesisError extends Schema.TaggedError<SpeechSynthesisErro
     reason: Schema.Literals(["wording", "model-download", "engine"]),
     message: Schema.String,
   },
+) {}
+
+/** A voice from Gemini's voice library, as the host's Gemini API key lists it. */
+export const GeminiLibraryVoice = Schema.Struct({
+  voice: GeminiVoice,
+  name: Schema.String,
+  /** Gemini's regional accent, such as "British". */
+  accent: Schema.NullOr(Schema.String),
+  gender: Schema.NullOr(Schema.String),
+  description: Schema.NullOr(Schema.String),
+  /** A voice the key's own project designed or replicated. */
+  custom: Schema.Boolean,
+});
+export type GeminiLibraryVoice = typeof GeminiLibraryVoice.Type;
+
+export const GeminiVoiceLibrary = Schema.Struct({ voices: Schema.Array(GeminiLibraryVoice) });
+export type GeminiVoiceLibrary = typeof GeminiVoiceLibrary.Type;
+
+export class GeminiVoiceLibraryError extends Schema.TaggedError<GeminiVoiceLibraryError>()(
+  "GeminiVoiceLibraryError",
+  { message: Schema.String },
 ) {}

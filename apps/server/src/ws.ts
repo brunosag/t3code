@@ -99,6 +99,7 @@ import {
   RelayClientInstallFailedError,
   type RelayClientInstallProgressEvent,
   SpeechSynthesisError,
+  GeminiVoiceLibraryError,
   type ServerConfig as ClientServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleStreamEvent,
@@ -3100,6 +3101,11 @@ export const layerWsRpc = (
                   }),
                 ),
             }),
+          ),
+        [WS_METHODS.speechGeminiVoices]: (_input) =>
+          speechSynthesis.geminiVoices.pipe(
+            Effect.map((voices) => ({ voices })),
+            Effect.mapError((error) => new GeminiVoiceLibraryError({ message: error.message })),
           ),
         [WS_METHODS.cloudInstallRelayClient]: (_input) =>
           Stream.callback<RelayClientInstallProgressEvent, RelayClientInstallFailedError>((queue) =>

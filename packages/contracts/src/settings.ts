@@ -274,8 +274,8 @@ export const PHONON_VOICES = [
   "teddy",
 ] as const;
 export type PhononVoice = (typeof PHONON_VOICES)[number];
-// Gemini's prebuilt voices, spoken through the host's Gemini API key.
-export const GEMINI_VOICES = [
+// Gemini's 30 studio voices, spoken through the host's Gemini API key; saved by these lowercase ids.
+export const GEMINI_STUDIO_VOICES = [
   "gemini-zephyr",
   "gemini-puck",
   "gemini-charon",
@@ -307,9 +307,14 @@ export const GEMINI_VOICES = [
   "gemini-sadaltager",
   "gemini-sulafat",
 ] as const;
-export type GeminiVoice = (typeof GEMINI_VOICES)[number];
-export const READ_ALOUD_VOICES = [...PHONON_VOICES, ...GEMINI_VOICES] as const;
-export const ReadAloudVoice = Schema.Literals(READ_ALOUD_VOICES);
+export type GeminiStudioVoice = (typeof GEMINI_STUDIO_VOICES)[number];
+/** `gemini-` and the voice's id in Gemini's voice library, for voices beyond the studio ones. */
+export const GeminiVoice = Schema.TemplateLiteral([
+  Schema.Literal("gemini-"),
+  Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][\w.:-]{0,127}$/)),
+]);
+export type GeminiVoice = typeof GeminiVoice.Type;
+export const ReadAloudVoice = Schema.Union([Schema.Literals(PHONON_VOICES), GeminiVoice]);
 export type ReadAloudVoice = typeof ReadAloudVoice.Type;
 export const isGeminiVoice = (voice: ReadAloudVoice): voice is GeminiVoice =>
   voice.startsWith("gemini-");

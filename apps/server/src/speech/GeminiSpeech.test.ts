@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { GeminiVoice } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -8,11 +9,13 @@ import { vi } from "vite-plus/test";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GeminiSpeech from "./GeminiSpeech.ts";
 
-const speakWith = (key: string, upstream: typeof fetch, text = "Hi <you> | there.") =>
+const withGemini = <A, E>(
+  key: string,
+  upstream: typeof fetch,
+  use: (gemini: GeminiSpeech.GeminiSpeech["Service"]) => Effect.Effect<A, E>,
+) =>
   GeminiSpeech.GeminiSpeech.pipe(
-    Effect.flatMap((gemini) =>
-      gemini.speak({ text, voice: "gemini-zubenelgenubi", model: "gemini-3.8-flash-tts" }),
-    ),
+    Effect.flatMap(use),
     Effect.provideService(FetchHttpClient.Fetch, upstream),
     Effect.provide(
       GeminiSpeech.layer.pipe(
@@ -31,6 +34,16 @@ const speakWith = (key: string, upstream: typeof fetch, text = "Hi <you> | there
         ),
       ),
     ),
+  );
+
+const speakWith = (
+  key: string,
+  upstream: typeof fetch,
+  text = "Hi <you> | there.",
+  voice: GeminiVoice = "gemini-zubenelgenubi",
+) =>
+  withGemini(key, upstream, (gemini) =>
+    gemini.speak({ text, voice, model: "gemini-3.8-flash-tts" }),
   );
 
 const audioResponse = (pcm: Uint8Array) =>
@@ -97,6 +110,106 @@ describe("GeminiSpeech", () => {
         Effect.flip,
       );
       expect(error).toMatchObject({ reason: "no-audio" });
+    }),
+  );
+
+  it.effect("speaks a library voice by its own id", () =>
+    Effect.gen(function* () {
+      const upstream = vi.fn<typeof fetch>(async () => audioResponse(new Uint8Array([1, 2])));
+      yield* speakWith("AIza-test", upstream, "Hello.", "gemini-en-GB-Oliver");
+      const [, init] = upstream.mock.calls[0]!;
+      expect(JSON.parse(String(init?.body)).generation_config).toEqual({
+        speech_config: [{ voice: "en-GB-Oliver" }],
+      });
+    }),
+  );
+
+  it.effect("lists English and the project's own voices across pages, once per key", () =>
+    Effect.gen(function* () {
+      const upstream = vi.fn<typeof fetch>(async (input) => {
+        const url = new URL(String(input));
+        return url.searchParams.get("page_token") === "next"
+          ? Response.json({
+              voices: [
+                {
+                  id: "en-GB-Oliver",
+                  display_name: "Oliver",
+                  language_code: "en-GB",
+                  accent: "British",
+                  gender: "MALE",
+                  description: "Calm narrator. Warm and measured.",
+                  type: "prebuilt",
+                },
+                { id: "fr-FR-Lea", language_code: "fr-FR", accent: "French", type: "prebuilt" },
+              ],
+            })
+          : Response.json({
+              voices: [
+                {
+                  id: "voice_abc",
+                  display_name: "My voice",
+                  language_code: "pt-BR",
+                  type: "prompted",
+                },
+                {
+                  id: "Kore",
+                  display_name: "Kore",
+                  language_code: "en-US",
+                  accent: "American",
+                  gender: "female",
+                  type: "prebuilt",
+                },
+              ],
+              next_page_token: "next",
+            });
+      });
+      const [first, second] = yield* withGemini("AIza-test", upstream, (gemini) =>
+        Effect.all([gemini.voices, gemini.voices]),
+      );
+      expect(first).toEqual([
+        {
+          voice: "gemini-voice_abc",
+          name: "My voice",
+          accent: null,
+          gender: null,
+          description: null,
+          custom: true,
+        },
+        {
+          voice: "gemini-kore",
+          name: "Kore",
+          accent: "American",
+          gender: "female",
+          description: null,
+          custom: false,
+        },
+        {
+          voice: "gemini-en-GB-Oliver",
+          name: "Oliver",
+          accent: "British",
+          gender: "male",
+          description: "Calm narrator. Warm and measured.",
+          custom: false,
+        },
+      ]);
+      expect(second).toBe(first);
+      expect(upstream).toHaveBeenCalledTimes(2);
+      const url = new URL(String(upstream.mock.calls[0]![0]));
+      expect(url.origin + url.pathname).toBe(
+        "https://generativelanguage.googleapis.com/v1beta/voices",
+      );
+      expect(new Headers(upstream.mock.calls[0]![1]?.headers).get("x-goog-api-key")).toBe(
+        "AIza-test",
+      );
+    }),
+  );
+
+  it.effect("needs a key to list voices", () =>
+    Effect.gen(function* () {
+      const upstream = vi.fn<typeof fetch>();
+      const error = yield* withGemini("", upstream, (gemini) => gemini.voices).pipe(Effect.flip);
+      expect(error).toMatchObject({ reason: "missing-key" });
+      expect(upstream).not.toHaveBeenCalled();
     }),
   );
 });

@@ -4,17 +4,19 @@ import {
   DEFAULT_UNIFIED_SETTINGS,
   GEMINI_SPEECH_MODELS,
   isGeminiVoice,
-  READ_ALOUD_VOICES,
   type GeminiSpeechModel,
-  type ReadAloudVoice,
 } from "@t3tools/contracts";
 
 import { readAloud } from "~/lib/readAloud";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironmentQuery } from "~/state/query";
+import { serverEnvironment } from "~/state/server";
 import {
-  READ_ALOUD_VOICE_GROUPS,
-  READ_ALOUD_VOICE_INFO,
+  readAloudVoiceDetail,
+  readAloudVoiceGroups,
   readAloudVoiceLabel,
+  readAloudVoiceOption,
+  readAloudVoiceOptions,
   readAloudVoicePreviewText,
 } from "@t3tools/client-runtime/read-aloud";
 import { Button } from "../ui/button";
@@ -35,10 +37,6 @@ import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings"
 
 const PREVIEW_KEY = "settings-voice-preview";
 const getServerSnapshot = () => null;
-
-function isReadAloudVoice(value: unknown): value is ReadAloudVoice {
-  return READ_ALOUD_VOICES.some((voice) => voice === value);
-}
 
 const GEMINI_MODEL_LABELS: Record<GeminiSpeechModel, string> = {
   "gemini-3.8-flash-tts": "Flash",
@@ -66,7 +64,13 @@ export function ReadAloudVoiceSettings() {
   useEffect(() => () => readAloud.stopMessage(PREVIEW_KEY), []);
 
   const previewing = preview !== null && preview.status !== "error" && preview.status !== "ended";
-  const info = READ_ALOUD_VOICE_INFO[voice];
+  const library = useEnvironmentQuery(
+    previewEnvironmentId === null
+      ? null
+      : serverEnvironment.geminiVoices({ environmentId: previewEnvironmentId, input: {} }),
+  );
+  const options = readAloudVoiceOptions(library.data?.voices);
+  const info = readAloudVoiceOption(voice, options);
   const description =
     preview?.status === "preparing"
       ? `${preview.progress?.label ?? "Preparing preview…"}${
@@ -75,7 +79,9 @@ export function ReadAloudVoiceSettings() {
       : (preview?.error ??
         preview?.notice ??
         (isGeminiVoice(voice)
-          ? "Voice used to read responses aloud. Gemini speaks it with the environment's Gemini API key; without one, or when Gemini fails, the local voice reads instead."
+          ? `Voice used to read responses aloud. Gemini speaks it with the environment's Gemini API key; without one, or when Gemini fails, the local voice reads instead.${
+              library.error ? ` Only Gemini's studio voices are listed: ${library.error}` : ""
+            }`
           : "Voice used to read responses aloud. Each environment downloads its speech model on first use."));
 
   return (
@@ -98,23 +104,30 @@ export function ReadAloudVoiceSettings() {
           <Select
             value={voice}
             onValueChange={(value) => {
-              if (!isReadAloudVoice(value)) return;
+              const next = options.find((option) => option.voice === value);
+              if (!next) return;
               readAloud.stopMessage(PREVIEW_KEY);
-              updateSettings({ readAloudVoice: value });
+              updateSettings({ readAloudVoice: next.voice });
             }}
           >
             <SelectTrigger size="sm" className="w-full sm:w-48" aria-label="Read aloud voice">
-              <SelectValue>{readAloudVoiceLabel(voice)}</SelectValue>
+              <SelectValue>{readAloudVoiceLabel(info)}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
-              {READ_ALOUD_VOICE_GROUPS.map((group) => (
-                <SelectGroup key={group.label}>
+              {readAloudVoiceGroups(options).map((group) => (
+                <SelectGroup key={group.id}>
                   <SelectGroupLabel>{group.label}</SelectGroupLabel>
-                  {group.voices.map((option) => (
-                    <SelectItem key={option} value={option}>
-                      {READ_ALOUD_VOICE_INFO[option].name}
-                    </SelectItem>
-                  ))}
+                  {group.voices.map((option) => {
+                    const detail = readAloudVoiceDetail(option);
+                    return (
+                      <SelectItem key={option.voice} value={option.voice}>
+                        {option.name}
+                        {detail ? (
+                          <span className="ms-2 text-muted-foreground text-xs">{detail}</span>
+                        ) : null}
+                      </SelectItem>
+                    );
+                  })}
                 </SelectGroup>
               ))}
             </SelectPopup>
@@ -133,7 +146,7 @@ export function ReadAloudVoiceSettings() {
               if (previewEnvironmentId === null) return;
               void readAloud.start(PREVIEW_KEY, {
                 environmentId: previewEnvironmentId,
-                text: readAloudVoicePreviewText(voice),
+                text: readAloudVoicePreviewText(info),
                 voice,
               });
             }}

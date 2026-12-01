@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { speechTextFromMarkdown } from "./readAloud.ts";
+import {
+  readAloudVoiceGroups,
+  readAloudVoiceLabel,
+  readAloudVoiceOption,
+  readAloudVoiceOptions,
+  speechTextFromMarkdown,
+} from "./readAloud.ts";
 
 describe("speechTextFromMarkdown", () => {
   it("reads prose, headings, lists, and link labels without speaking Markdown or code", () => {
@@ -84,5 +90,84 @@ Finished.
     ).toBe(
       "Edit read Aloud dot ts and Speech Synthesis dot ts, then set dot env from HTTP Server at.",
     );
+  });
+});
+
+describe("read aloud voices", () => {
+  const options = readAloudVoiceOptions([
+    {
+      voice: "gemini-kore",
+      name: "Kore",
+      accent: "American",
+      gender: "female",
+      description: null,
+      custom: false,
+    },
+    {
+      voice: "gemini-en-GB-Oliver",
+      name: "Oliver",
+      accent: "British",
+      gender: "male",
+      description: "Calm narrator. Warm and measured.",
+      custom: false,
+    },
+    {
+      voice: "gemini-en-GB-Ada",
+      name: "Ada",
+      accent: "British",
+      gender: "female",
+      description: "A bright, quick voice with a long description that runs on and on",
+      custom: false,
+    },
+    {
+      voice: "gemini-en-AU-Mia",
+      name: "Mia",
+      accent: "Australian",
+      gender: "female",
+      description: null,
+      custom: false,
+    },
+    {
+      voice: "gemini-voice_abc",
+      name: "Mine",
+      accent: null,
+      gender: null,
+      description: null,
+      custom: true,
+    },
+  ]);
+
+  it("groups by engine and accent, women before men", () => {
+    const groups = readAloudVoiceGroups(options);
+    expect(groups.map((group) => [group.label, group.voices.length])).toEqual([
+      ["Default", 1],
+      ["American", 12],
+      ["British", 13],
+      ["Gemini · American", 30],
+      ["Gemini · British", 2],
+      ["Gemini · Australian", 1],
+      ["Gemini · Your voices", 1],
+    ]);
+    expect(groups[4]!.voices.map((option) => [option.name, option.style])).toEqual([
+      ["Ada", "A bright"],
+      ["Oliver", "Calm narrator"],
+    ]);
+    const studio = groups[3]!.voices;
+    expect(studio.findIndex((option) => option.gender === "Male")).toBe(
+      studio.filter((option) => option.gender === "Female").length,
+    );
+  });
+
+  it("labels a voice the host has not listed by its id", () => {
+    expect(readAloudVoiceLabel(readAloudVoiceOption("gemini-zubenelgenubi"))).toBe(
+      "Zubenelgenubi · Gemini",
+    );
+    expect(readAloudVoiceLabel(readAloudVoiceOption("gemini-en-GB-Oliver", options))).toBe(
+      "Oliver · Gemini British",
+    );
+    expect(readAloudVoiceLabel(readAloudVoiceOption("gemini-en-GB-Gone"))).toBe(
+      "en-GB-Gone · Gemini",
+    );
+    expect(readAloudVoiceLabel(readAloudVoiceOption("hugh"))).toBe("Hugh · British");
   });
 });

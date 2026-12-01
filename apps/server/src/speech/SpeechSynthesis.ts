@@ -1,6 +1,7 @@
 import {
   GEMINI_SPEECH_MODELS,
   isGeminiVoice,
+  type GeminiLibraryVoice,
   type GeminiVoice,
   type SpeechSynthesisEvent,
   type SpeechSynthesisInput,
@@ -48,6 +49,11 @@ export class SpeechSynthesis extends Context.Service<
     readonly synthesize: (
       input: SpeechSynthesisInput,
     ) => Stream.Stream<SpeechSynthesisEvent, SpeechSynthesisFailure>;
+    /** The voices this host's Gemini API key can speak beyond the studio ones. */
+    readonly geminiVoices: Effect.Effect<
+      ReadonlyArray<GeminiLibraryVoice>,
+      GeminiSpeech.GeminiSpeechError
+    >;
   }
 >()("t3/speech/SpeechSynthesis") {}
 
@@ -230,7 +236,7 @@ const make = Effect.gen(function* () {
       },
     );
 
-  return SpeechSynthesis.of({ synthesize });
+  return SpeechSynthesis.of({ synthesize, geminiVoices: gemini.voices });
 });
 
 export const layer = Layer.effect(SpeechSynthesis, make);
