@@ -41,7 +41,6 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import type { LimitsView } from "./usagePagePreferences";
-import { UpstreamUsageLimitsPooled } from "./UpstreamUsageLimitsPooled";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
@@ -66,7 +65,7 @@ export function barColor(driver: ServerProvider["driver"]): string {
   return presentation?.color ?? "var(--foreground)";
 }
 
-export function PaceIcon({ pace }: { readonly pace: LimitPace }) {
+function PaceIcon({ pace }: { readonly pace: LimitPace }) {
   const Icon = PACE[pace].icon;
   const m = useMessages();
   return (
@@ -110,7 +109,7 @@ function paceMarkStyles(timeLeft: number | null) {
  * Pace mark styles for the bar given the returned ref. Below 6px there is no room for the gap
  * and tick, so the bar draws neither, as the mobile bars do.
  */
-export function usePaceMark(timeLeft: number | null) {
+function usePaceMark(timeLeft: number | null) {
   const [bar, setBar] = useState<HTMLElement | null>(null);
   const [roomy, setRoomy] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the bar DOM width before paint and remeasures through a ResizeObserver
@@ -123,7 +122,7 @@ export function usePaceMark(timeLeft: number | null) {
   return [setBar, roomy ? paceMarkStyles(timeLeft) : null] as const;
 }
 
-export function WindowBar({
+function WindowBar({
   color,
   window,
   now,
@@ -289,7 +288,7 @@ export const RESET_OUTCOME_TEXT: Record<ProviderConsumeResetCreditOutcome, strin
   alreadyRedeemed: msg("That credit was already redeemed."),
 };
 
-export function useResetCredit(environmentId: EnvironmentId) {
+function useResetCredit(environmentId: EnvironmentId) {
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const consume = useAtomCommand(serverEnvironment.consumeResetCredit, { reportFailure: false });
   const m = useMessages();
@@ -324,7 +323,7 @@ export function useResetCredit(environmentId: EnvironmentId) {
 
 /** Require confirmation because redemption spends credits. Mount outside popovers, which stack above
  * dialogs and unmount on close. */
-export function ResetCreditDialog({
+function ResetCreditDialog({
   open,
   onOpenChange,
   choice,
@@ -464,6 +463,5 @@ export function UsageLimitsSection({
       ];
     }),
   );
-  if (view === "upstream") return <UpstreamUsageLimitsPooled presentations={selected} now={now} />;
-  return <UsageLimitsPooled presentations={selected} now={now} {...ordering} />;
+  return <UsageLimitsPooled presentations={selected} now={now} view={view} {...ordering} />;
 }

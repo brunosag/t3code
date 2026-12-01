@@ -112,8 +112,8 @@ import {
 } from "./usagePagePreferences";
 
 const LIMITS_VIEW_OPTIONS: readonly { readonly value: LimitsView; readonly label: string }[] = [
-  { value: "fork", label: "Fork" },
-  { value: "upstream", label: "Upstream" },
+  { value: "overview", label: "Overview" },
+  { value: "runway", label: "Runway" },
 ];
 
 function isLimitsView(value: string | null | undefined): value is LimitsView {
@@ -214,7 +214,7 @@ export function UsagePage() {
   }));
   const metric = preferences.metric;
   const showingLimits = metric === "limits";
-  const limitsView = preferences.limitsView ?? "fork";
+  const limitsView = preferences.limitsTab ?? "overview";
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
   const refreshingRef = useRef(false);
@@ -449,7 +449,7 @@ export function UsagePage() {
             value={[limitsView]}
             onValueChange={(next) => {
               const value = next[0];
-              if (isLimitsView(value)) updatePreferences({ limitsView: value });
+              if (isLimitsView(value)) updatePreferences({ limitsTab: value });
             }}
           >
             {LIMITS_VIEW_OPTIONS.map((option) => (
@@ -506,7 +506,7 @@ export function UsagePage() {
           <Select
             value={limitsView}
             onValueChange={(value) => {
-              if (isLimitsView(value)) updatePreferences({ limitsView: value });
+              if (isLimitsView(value)) updatePreferences({ limitsTab: value });
             }}
           >
             <SelectTrigger

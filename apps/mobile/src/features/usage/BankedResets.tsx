@@ -6,7 +6,7 @@ import {
   RESET_EXPIRY_SOON_MS,
 } from "@t3tools/shared/usageLimits";
 import { useState } from "react";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -19,28 +19,15 @@ import { AccountChip } from "./AccountChip";
 import { m } from "../../i18n/messages";
 import { RESET_OUTCOME_TEXT } from "./UsageLimitsSection";
 
-/** One kind of banked reset on an account: its count and soonest expiry; tapping lists every expiry and redeems. */
-export function BankedResetButton({
-  reset,
-  environmentId,
-  accountName,
-  chip,
-  now,
-}: {
-  readonly reset: BankedReset;
-  readonly environmentId: EnvironmentId;
-  readonly accountName: string;
-  /** Shown where the button stands without its account's row. */
-  readonly chip?: { readonly email: string | undefined; readonly image: string | undefined };
-  readonly now: number;
-}) {
+export const expiresSoon = (expiresAt: number | undefined, now: number) =>
+  expiresAt !== undefined && expiresAt - now < RESET_EXPIRY_SOON_MS;
+
+/** Spends one banked reset and reports the outcome in a dialog. */
+export function useRedeemBankedReset(environmentId: EnvironmentId) {
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const consume = useAtomCommand(serverEnvironment.consumeResetCredit, { reportFailure: false });
   const [busy, setBusy] = useState(false);
-  const next = reset.expiries[0];
-  const nextIn = next === undefined ? null : formatExpiresIn(next - now);
-
-  const redeem = async () => {
+  const redeem = async (reset: BankedReset) => {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     setBusy(true);
     const result = await consume({ environmentId, input: reset.input });
@@ -53,6 +40,86 @@ export function BankedResetButton({
           : "Could not use the reset credit.",
     );
   };
+  return { canManage, busy, redeem };
+}
+
+/** A banked count beside its ticket, faint until one of them is about to expire. */
+export function BankedTicket({
+  count,
+  expiresAt,
+  now,
+  showExpiry = false,
+  expiryClassName,
+}: {
+  readonly count: number | string;
+  readonly expiresAt: number | undefined;
+  readonly now: number;
+  /** Whether the countdown to the soonest expiry shows. */
+  readonly showExpiry?: boolean;
+  readonly expiryClassName?: string;
+}) {
+  const urgent = expiresSoon(expiresAt, now);
+  const tone = urgent ? "font-t3-medium text-foreground" : "text-foreground-muted opacity-75";
+  return (
+    <>
+      <View className={cn("flex-row items-center gap-1", !urgent && "opacity-75")}>
+        <SymbolView
+          name="ticket"
+          size={14}
+          tintColorClassName={urgent ? "accent-warning-foreground" : "accent-foreground-muted"}
+        />
+        <Text
+          className={cn(
+            "text-xs tabular-nums",
+            urgent ? "font-t3-medium text-foreground" : "text-foreground-muted",
+          )}
+        >
+          {count}
+        </Text>
+      </View>
+      {showExpiry ? (
+        <Text className={cn("text-xs tabular-nums", tone, expiryClassName)}>
+          {expiresAt === undefined ? "" : formatExpiresIn(expiresAt - now)}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
+/** Asks before spending a banked reset, since a used one can't come back. */
+export function confirmRedeem(
+  reset: BankedReset,
+  accountName: string,
+  redeem: (reset: BankedReset) => Promise<void>,
+) {
+  Dialog.confirm({
+    title: `Use a ${reset.label.toLowerCase()}?`,
+    message: `This spends one banked reset on ${accountName}. It can't be undone.`,
+    confirmText: "Use reset",
+    onConfirm: () => void redeem(reset),
+  });
+}
+
+/** One kind of banked reset on an account: its count and soonest expiry; tapping lists every expiry and redeems. */
+export function BankedResetButton({
+  reset,
+  environmentId,
+  accountName,
+  chip,
+  showExpiry = false,
+  now,
+}: {
+  readonly reset: BankedReset;
+  readonly environmentId: EnvironmentId;
+  readonly accountName: string;
+  /** Shown where the button stands without its account's row. */
+  readonly chip?: { readonly email: string | undefined; readonly image: string | undefined };
+  readonly showExpiry?: boolean;
+  readonly now: number;
+}) {
+  const { canManage, busy, redeem } = useRedeemBankedReset(environmentId);
+  const next = reset.expiries[0];
+  const nextIn = next === undefined ? null : formatExpiresIn(next - now);
 
   const open = () => {
     const lines = [
@@ -70,7 +137,7 @@ export function BankedResetButton({
       canManage
         ? [
             { text: "Cancel", style: "cancel" },
-            { text: "Use reset", onPress: () => void redeem() },
+            { text: "Use reset", onPress: () => void redeem(reset) },
           ]
         : [{ text: "OK", style: "cancel" }],
     );
@@ -83,23 +150,15 @@ export function BankedResetButton({
       disabled={busy}
       onPress={open}
       hitSlop={8}
-      className="flex-row items-center gap-1 rounded-full border border-border bg-subtle-strong px-2 py-0.5 active:opacity-60"
+      className="flex-row items-center gap-1.5 active:opacity-60"
     >
       {chip ? <AccountChip email={chip.email} image={chip.image} /> : null}
-      <SymbolView name="arrow.clockwise" size={11} tintColorClassName="accent-foreground-muted" />
-      <Text className="text-xs font-t3-medium tabular-nums text-foreground">
-        {busy ? "…" : reset.availableCount}
-      </Text>
-      {nextIn ? (
-        <Text
-          className={cn(
-            "text-xs tabular-nums text-foreground-tertiary",
-            next !== undefined && next - now < RESET_EXPIRY_SOON_MS && "text-warning-foreground",
-          )}
-        >
-          {nextIn}
-        </Text>
-      ) : null}
+      <BankedTicket
+        count={busy ? "…" : reset.availableCount}
+        expiresAt={next}
+        now={now}
+        showExpiry={showExpiry}
+      />
     </Pressable>
   );
 }

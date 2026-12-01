@@ -10,13 +10,17 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   accountRowsShown,
+  bankedSummary,
   hubLimitPools,
+  limitLayout,
   listHubs,
   moveProvider,
   NO_PENDING_HUB_CHANGES,
   orderedProviders,
   pendingRoutingSettled,
   reorderedHubAccounts,
+  sessionShownInline,
+  shortLimitLabel,
   withHubLabel,
 } from "./usageLimitControls.ts";
 
@@ -28,6 +32,55 @@ describe("account rows", () => {
     expect(accountRowsShown("claude", new Set(["codex"]))).toBe(true);
     expect(accountRowsShown("claude", new Set(["claude"]))).toBe(false);
     expect(accountRowsShown(null, new Set(["claude"]))).toBe(true);
+  });
+});
+
+describe("limit layout", () => {
+  const session = { id: "five_hour", kind: "session", remainingPercent: 98 };
+  const weekly = { id: "seven_day", kind: "weekly", remainingPercent: 14 };
+  const fable = { id: "seven_day_fable", kind: "weekly", remainingPercent: 3 };
+
+  it("leads with the first limit that isn't a session, and sessions follow the others", () => {
+    expect(limitLayout([session, weekly, fable])).toEqual({
+      lead: weekly,
+      others: [fable],
+      sessions: [session],
+    });
+    expect(limitLayout([session])).toEqual({ lead: session, others: [], sessions: [] });
+    expect(limitLayout([])).toBeNull();
+  });
+
+  it("lists a session inline only while it is under half and tighter than the lead", () => {
+    expect(sessionShownInline(session, weekly)).toBe(false);
+    expect(sessionShownInline({ remainingPercent: 10 }, weekly)).toBe(true);
+    expect(sessionShownInline({ remainingPercent: 60 }, { remainingPercent: 90 })).toBe(false);
+    expect(sessionShownInline(session, session)).toBe(false);
+  });
+
+  it("drops the kind from a limit's label unless nothing else is left", () => {
+    expect(shortLimitLabel("Weekly · Fable")).toBe("Fable");
+    expect(shortLimitLabel("Gemini · 5-hour")).toBe("Gemini");
+    expect(shortLimitLabel("Claude & GPT (shared) · Weekly")).toBe("Claude & GPT (shared)");
+    expect(shortLimitLabel("Weekly")).toBe("Weekly");
+  });
+
+  it("counts banked resets and finds the soonest expiry", () => {
+    const reset = (availableCount: number, expiries: number[]) => ({
+      reset: {
+        key: "full",
+        label: "Full reset",
+        availableCount,
+        expiries,
+        input: {} as never,
+        windowId: "seven_day",
+      },
+    });
+    expect(bankedSummary([])).toBeNull();
+    expect(bankedSummary([reset(2, [500, 900]), reset(1, [300])])).toEqual({
+      count: 3,
+      soonest: 300,
+    });
+    expect(bankedSummary([reset(1, [])])).toEqual({ count: 1, soonest: undefined });
   });
 });
 

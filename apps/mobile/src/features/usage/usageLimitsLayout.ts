@@ -21,7 +21,7 @@ export function useUsageLimitsLayout() {
     hiddenProviders: new Set(layout.hiddenProviders),
     hiddenLimits: new Set(layout.hiddenLimits),
     hiddenAccountRows: new Set(layout.hiddenAccountRows),
-    view: layout.view ?? "fork",
+    view: layout.view === "runway" ? ("runway" as const) : ("overview" as const),
     // A transform, so changes to different fields in quick succession all land.
     update: (patch: Partial<UsageLimitsLayout>) => {
       void save({

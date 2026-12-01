@@ -48,7 +48,6 @@ import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
 import { UsageLimitsSection, useUsageLimitsProviderMenu } from "./UsageLimitsPooled";
 import { useUsageLimitsLayout } from "./usageLimitsLayout";
-import { UpstreamUsageLimitsSection } from "./UpstreamUsageLimitsPooled";
 import type { UsageChartMetric } from "./usageChartData";
 import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
 
@@ -60,8 +59,8 @@ const VIEW_OPTIONS = [
 ] as const satisfies readonly { value: UsageView; label: string }[];
 
 const LIMITS_VIEW_OPTIONS = [
-  { value: "fork", label: "Fork" },
-  { value: "upstream", label: "Upstream" },
+  { value: "overview", label: "Overview" },
+  { value: "runway", label: "Runway" },
 ] as const;
 
 const WINDOW_OPTIONS = [
@@ -269,8 +268,6 @@ function UsageScreen(props: {
       className={className}
     />
   );
-  const LimitsSection =
-    limitsLayout.view === "upstream" ? UpstreamUsageLimitsSection : UsageLimitsSection;
   const menus = [
     ...(showingLimits ? [providerMenu] : []),
     ...(showEnvironmentFilter ? [environmentMenu] : []),
@@ -340,7 +337,7 @@ function UsageScreen(props: {
               ) : showingLimits ? (
                 <>
                   {wide ? null : limitsViewControl()}
-                  <LimitsSection
+                  <UsageLimitsSection
                     now={limits.now}
                     failedLabels={limits.failedLabels}
                     selectedEnvironmentIds={selectedEnvironmentIds}

@@ -26,6 +26,8 @@ import {
   reorderedHubAccounts,
   routeByResetHubs,
   accountRowsShown,
+  limitLayout,
+  shortLimitLabel,
 } from "@t3tools/client-runtime/usage-limit-controls";
 import {
   type BankedReset,
@@ -61,9 +63,10 @@ import {
   ExternalLinkIcon,
   GripVerticalIcon,
   ListChecksIcon,
+  RotateCwIcon,
   UsersIcon,
 } from "lucide-react";
-import { Fragment, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { ensureLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
@@ -90,8 +93,11 @@ import {
 } from "../ui/menu";
 import { AccountChip } from "./AccountChip";
 import { BankedResetButton } from "./BankedResets";
-import { WindowBar, barColor } from "./UsageLimits";
-import { BalanceCard, RunwayCard } from "./UsageLimitRunway";
+import { LimitBar } from "./LimitBar";
+import { barColor } from "./UsageLimits";
+import { UsageLimitsOverview } from "./UsageLimitsOverview";
+import { ProviderRunway, type RunwayLimit } from "./UsageLimitRunway";
+import type { LimitsView } from "./usagePagePreferences";
 import { PROVIDER_ORDER, usageProviderForDriver } from "./usageProviders";
 
 const reorderPermissionsAtom = environmentAtomList(
@@ -171,15 +177,12 @@ function AccountRows({
   const grid = (
     <div
       className={cn(
-        "grid items-center gap-x-3 md:gap-x-6",
+        "grid items-center gap-x-3 gap-y-1.5",
         banked
-          ? "grid-cols-[minmax(0,9rem)_minmax(3rem,1fr)_auto_auto] md:grid-cols-[11rem_minmax(0,1fr)_auto_auto]"
-          : "grid-cols-[minmax(0,9rem)_minmax(3rem,1fr)_auto] md:grid-cols-[11rem_minmax(0,1fr)_auto]",
+          ? "grid-cols-[minmax(0,10rem)_minmax(3rem,1fr)_auto_auto]"
+          : "grid-cols-[minmax(0,10rem)_minmax(3rem,1fr)_auto]",
       )}
     >
-      {banked ? (
-        <span className="col-start-4 px-1.5 text-2xs text-muted-foreground/70">Banked</span>
-      ) : null}
       {pool.members.map((member) => (
         <AccountRow
           key={member.account.key}
@@ -284,9 +287,20 @@ function AccountRow({
         {off ? <span className="shrink-0">· off</span> : null}
         <span className="ms-auto shrink-0 tabular-nums">{remainingPercent(window)}%</span>
       </span>
-      <WindowBar thin color={color} window={window} now={now} label={name} />
-      <span className="text-end text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-        {resetsAt > now ? `in ${formatDuration(resetsAt - now)}` : null}
+      <LimitBar
+        color={color}
+        remaining={remainingPercent(window)}
+        pace={null}
+        size="slim"
+        label={`${name}: ${remainingPercent(window)}% left`}
+      />
+      <span className="flex items-center justify-end gap-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+        {resetsAt > now ? (
+          <>
+            <RotateCwIcon aria-hidden className="size-2.5" />
+            {formatDuration(resetsAt - now)}
+          </>
+        ) : null}
       </span>
       {banked ? (
         <span className="flex items-center gap-1">
@@ -326,75 +340,30 @@ function memberResets(members: ReadonlyArray<Pick<LimitPoolMember, "account" | "
   });
 }
 
-/** With account rows hidden, the window's banked resets stand on their own, each with its account. */
+/** With account rows hidden, the window's banked resets stand on their own, with their account when there are several. */
 function WindowBankedResets({
   resets,
+  several,
   now,
 }: {
   readonly resets: ReturnType<typeof memberResets>;
+  readonly several: boolean;
   readonly now: number;
 }) {
+  if (resets.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      <span className="me-1 text-2xs text-muted-foreground/70">Banked</span>
+    <span className="flex items-center gap-2">
       {resets.map(({ reset, account, environmentId }) => (
         <BankedResetButton
           key={`${account.key}:${reset.key}`}
           reset={reset}
           environmentId={environmentId}
           accountName={accountName(account)}
-          chip={{ email: account.email, image: account.image }}
+          {...(several ? { chip: { email: account.email, image: account.image } } : {})}
           now={now}
         />
       ))}
-    </div>
-  );
-}
-
-function PoolWindowCard({
-  pool,
-  color,
-  now,
-  label,
-  description,
-  showAccounts,
-  routing,
-}: {
-  readonly pool: LimitPoolWindow;
-  readonly color: string;
-  readonly now: number;
-  readonly label: string | null;
-  readonly description?: string | undefined;
-  readonly showAccounts: boolean;
-  readonly routing: RoutingReorder | null;
-}) {
-  const runway = limitRunway(pool, now);
-  const resets = showAccounts ? [] : memberResets([...pool.members, ...pool.offMembers]);
-  const accounts = showAccounts ? (
-    <AccountRows pool={pool} color={color} now={now} routing={routing} />
-  ) : resets.length > 0 ? (
-    <WindowBankedResets resets={resets} now={now} />
-  ) : null;
-  return runway?.paced ? (
-    <RunwayCard
-      pool={pool}
-      runway={runway}
-      label={label}
-      description={description}
-      accounts={accounts}
-      color={color}
-      now={now}
-    />
-  ) : (
-    <BalanceCard
-      pool={pool}
-      runway={runway}
-      label={label}
-      description={description}
-      accounts={accounts}
-      color={color}
-      now={now}
-    />
+    </span>
   );
 }
 
@@ -414,6 +383,11 @@ function StaleReadings({ pool, now }: { readonly pool: LimitPool; readonly now: 
     </div>
   );
 }
+
+const staleNotes = (pool: LimitPool, now: number) =>
+  staleLimitAccounts(pool.accounts, now).length > 0 ? (
+    <StaleReadings pool={pool} now={now} />
+  ) : null;
 
 function windowLabel(pool: LimitPool, window: LimitPoolWindow) {
   return (
@@ -546,6 +520,22 @@ function PoolActions({
   );
 }
 
+function providerIcon(pool: LimitPool) {
+  return (
+    <ProviderInstanceIcon
+      driverKind={pool.driver}
+      displayName={providerClients.get(pool.driver)?.label ?? String(pool.driver)}
+      indicatorBackground="var(--background)"
+      className="size-5"
+      iconClassName="size-4 text-foreground/80"
+    />
+  );
+}
+
+function shownWindows(pool: LimitPool, hiddenLimits: ReadonlySet<string>) {
+  return displayLimitWindows(pool).filter((window) => !hiddenLimits.has(limitKey(pool, window)));
+}
+
 function PoolSection({
   pool,
   now,
@@ -564,52 +554,57 @@ function PoolSection({
   readonly routing: RoutingReorder | null;
 }) {
   const color = barColor(pool.driver);
-  const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
-  const windows = displayLimitWindows(pool).filter(
-    (window) => !hiddenLimits.has(limitKey(pool, window)),
-  );
+  const layout = limitLayout(shownWindows(pool, hiddenLimits));
+  const several = pool.accounts.length > 1;
+  if (layout === null) {
+    return (
+      <section className="flex items-center gap-2.5 border-t border-border/45 pt-5 first:border-t-0 first:pt-0">
+        {providerIcon(pool)}
+        <span className="text-xs text-muted-foreground">
+          {pool.windows.length === 0 && allOff
+            ? "Every hub account is off."
+            : "Every limit is hidden."}
+        </span>
+        <span className="ms-auto">{actions}</span>
+      </section>
+    );
+  }
+  const limit = (window: LimitPoolWindow): RunwayLimit => ({
+    window,
+    // A session keeps its kind, so "Gemini · 5-hour" isn't read as the Gemini weekly limit.
+    label:
+      window.kind === "session"
+        ? windowLabel(pool, window)
+        : shortLimitLabel(windowLabel(pool, window)),
+    runway: limitRunway(window, now),
+    banked: showAccounts ? null : (
+      <WindowBankedResets
+        resets={memberResets([...window.members, ...window.offMembers])}
+        several={several}
+        now={now}
+      />
+    ),
+    accounts: showAccounts ? (
+      <AccountRows pool={window} color={color} now={now} routing={routing} />
+    ) : null,
+  });
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <ProviderInstanceIcon
-            driverKind={pool.driver}
-            displayName={label}
-            indicatorBackground="var(--background)"
-            className="size-5"
-            iconClassName="size-4 text-foreground/80"
-          />
-          {label}
-        </h2>
-        {actions}
-      </div>
-      {windows.map((window) => {
-        const details =
-          pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool) : undefined;
-        return (
-          <PoolWindowCard
-            key={`${window.kind}:${window.id}`}
-            pool={window}
-            color={color}
-            now={now}
-            label={details ? details.label : window.label}
-            description={details?.description}
-            showAccounts={showAccounts}
-            routing={routing}
-          />
-        );
-      })}
-      {pool.windows.length === 0 && allOff ? (
-        <p className="text-xs text-muted-foreground">Every hub account is off.</p>
-      ) : null}
-      <StaleReadings pool={pool} now={now} />
-    </section>
+    <ProviderRunway
+      icon={providerIcon(pool)}
+      actions={actions}
+      lead={limit(layout.lead)}
+      rows={[...layout.others, ...layout.sessions].map(limit)}
+      color={color}
+      now={now}
+      notes={staleNotes(pool, now)}
+    />
   );
 }
 
 export function UsageLimitsPooled({
   presentations,
   now,
+  view = "runway",
   providerOrder = PROVIDER_ORDER,
   onProviderOrderChange,
   onHideProvider,
@@ -620,6 +615,7 @@ export function UsageLimitsPooled({
 }: {
   readonly presentations: Parameters<typeof collectLimitAccounts>[0];
   readonly now: number;
+  readonly view?: LimitsView;
   readonly providerOrder?: readonly UsageProviderKind[];
   readonly onProviderOrderChange?: (order: readonly UsageProviderKind[]) => void;
   readonly onHideProvider?: (provider: UsageProviderKind) => void;
@@ -809,19 +805,38 @@ export function UsageLimitsPooled({
           No provider on the selected environments reports subscription limits.
         </p>
       ) : null}
-      {pools.map((pool) => (
-        <Fragment key={pool.driver}>
-          <PoolSection
-            pool={pool}
-            now={now}
-            actions={poolActions(pool)}
-            hiddenLimits={hiddenLimits}
-            showAccounts={accountRowsShown(usageProviderForDriver(pool.driver), hiddenAccountRows)}
-            routing={routingFor(pool)}
-            allOff={hubLogins.every((login) => login.driver !== pool.driver || login.disabled)}
-          />
-        </Fragment>
-      ))}
+      {view === "overview" ? (
+        <UsageLimitsOverview
+          now={now}
+          pools={pools.map((pool) => ({
+            pool,
+            windows: shownWindows(pool, hiddenLimits),
+            labelOf: (window) => windowLabel(pool, window),
+            accountName,
+            showAccounts: accountRowsShown(usageProviderForDriver(pool.driver), hiddenAccountRows),
+            actions: poolActions(pool),
+            notes: staleNotes(pool, now),
+          }))}
+        />
+      ) : (
+        <div className="flex flex-col gap-6">
+          {pools.map((pool) => (
+            <PoolSection
+              key={pool.driver}
+              pool={pool}
+              now={now}
+              actions={poolActions(pool)}
+              hiddenLimits={hiddenLimits}
+              showAccounts={accountRowsShown(
+                usageProviderForDriver(pool.driver),
+                hiddenAccountRows,
+              )}
+              routing={routingFor(pool)}
+              allOff={hubLogins.every((login) => login.driver !== pool.driver || login.disabled)}
+            />
+          ))}
+        </div>
+      )}
       {quotaSources.map((source) => (
         <section key={source.key} className="space-y-3 rounded-xl border p-4">
           <h2 className="text-sm font-medium">{source.label}</h2>

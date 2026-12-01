@@ -1,11 +1,14 @@
 import type { UsageLimitSourceConfig } from "@t3tools/contracts";
 import {
+  type BankedReset,
+  bankedResets,
   collectHubLogins,
   collectLimitAccounts,
   collectLimitPools,
   type HubLogin,
   type LimitAccount,
   type LimitPool,
+  type LimitPoolWindow,
   type LimitPresentations,
   limitRoutingKey,
 } from "@t3tools/shared/usageLimits";
@@ -255,4 +258,64 @@ export function listHubs(logins: readonly HubLogin[]): readonly HubListing[] {
     logins: hubLogins,
     sources: sources.map(({ environmentId, sourceId }) => ({ environmentId, sourceId })),
   }));
+}
+
+/** A provider's limits as the Limits views lay them out: one lead, the other limits, then sessions. */
+export interface LimitLayout<W> {
+  readonly lead: W;
+  readonly others: readonly W[];
+  readonly sessions: readonly W[];
+}
+
+/** The first limit that isn't a session leads; a provider with only sessions leads with its first. */
+export function limitLayout<W extends { readonly kind: string }>(
+  windows: readonly W[],
+): LimitLayout<W> | null {
+  const lead = windows.find((window) => window.kind !== "session") ?? windows[0];
+  if (lead === undefined) return null;
+  const rest = windows.filter((window) => window !== lead);
+  return {
+    lead,
+    others: rest.filter((window) => window.kind !== "session"),
+    sessions: rest.filter((window) => window.kind === "session"),
+  };
+}
+
+/** The overview lists a session only while it is under half and tighter than the lead limit. */
+export function sessionShownInline(
+  session: { readonly remainingPercent: number },
+  lead: { readonly remainingPercent: number },
+): boolean {
+  return session !== lead && session.remainingPercent < Math.min(50, lead.remainingPercent);
+}
+
+const KIND_LABEL = /^(weekly|monthly|daily|session|\d+-hour)$/i;
+
+/** "Weekly · Fable" reads as "Fable" beside the provider's logo; a label that is only a kind stays. */
+export function shortLimitLabel(label: string): string {
+  const parts = label.split(" · ").filter((part) => !KIND_LABEL.test(part.trim()));
+  return parts.length > 0 ? parts.join(" · ") : label;
+}
+
+/** Each account's banked resets that refill mainly this pooled window, switched-off logins included. */
+export function poolWindowResets(
+  window: Pick<LimitPoolWindow, "members" | "offMembers">,
+): ReadonlyArray<{ readonly account: LimitAccount; readonly reset: BankedReset }> {
+  return [...window.members, ...window.offMembers].flatMap((member) =>
+    bankedResets(member.account)
+      .filter((reset) => reset.windowId === member.window.id)
+      .map((reset) => ({ account: member.account, reset })),
+  );
+}
+
+/** How many resets a window has banked and the soonest any of them expires. */
+export function bankedSummary(
+  resets: ReadonlyArray<{ readonly reset: BankedReset }>,
+): { readonly count: number; readonly soonest: number | undefined } | null {
+  if (resets.length === 0) return null;
+  const expiries = resets.flatMap(({ reset }) => reset.expiries.slice(0, 1));
+  return {
+    count: resets.reduce((total, { reset }) => total + reset.availableCount, 0),
+    soonest: expiries.length > 0 ? Math.min(...expiries) : undefined,
+  };
 }

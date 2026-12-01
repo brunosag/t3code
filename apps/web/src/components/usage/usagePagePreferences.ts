@@ -3,8 +3,8 @@ import * as Schema from "effect/Schema";
 
 import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalStorage";
 
-/** Whether Limits shows the fork's pooled view or upstream's. */
-export const LimitsView = Schema.Literals(["fork", "upstream"]);
+/** Whether Limits shows the overview bars or each provider's runway chart. */
+export const LimitsView = Schema.Literals(["overview", "runway"]);
 export type LimitsView = typeof LimitsView.Type;
 
 const STORAGE_KEY = "t3code:usage-page-preferences:v1";
@@ -15,7 +15,8 @@ const UsagePagePreferencesSchema = Schema.Struct({
   providerOrder: Schema.optional(Schema.Array(UsageProviderKind)),
   hiddenLimits: Schema.optional(Schema.Array(Schema.String)),
   hiddenAccountRows: Schema.optional(Schema.Array(UsageProviderKind)),
-  limitsView: Schema.optional(LimitsView),
+  // Renamed from `limitsView` ("fork" | "upstream"), which older saves still carry and decoding ignores.
+  limitsTab: Schema.optional(LimitsView),
 });
 export type UsagePagePreferences = typeof UsagePagePreferencesSchema.Type;
 

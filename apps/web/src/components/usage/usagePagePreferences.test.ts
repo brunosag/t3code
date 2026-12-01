@@ -32,13 +32,16 @@ describe("Usage page preferences", () => {
       providerOrder: ["antigravity", "claude"],
       hiddenLimits: ["claudeAgent:seven_day_fable"],
       hiddenAccountRows: ["claude"],
-      limitsView: "upstream",
+      limitsTab: "runway",
     } as const;
     saveUsagePagePreferences(saved);
     expect(readUsagePagePreferences()).toEqual(saved);
 
     values.set(key, '{"metric":"tokens","windowDays":30}');
     expect(readUsagePagePreferences()).toEqual({ metric: "tokens", windowDays: 30 });
+
+    values.set(key, '{"metric":"limits","windowDays":30,"limitsView":"fork"}');
+    expect(readUsagePagePreferences()).toEqual({ metric: "limits", windowDays: 30 });
   });
 
   // regression: #10189 an invalid saved usage selection was never replaced
