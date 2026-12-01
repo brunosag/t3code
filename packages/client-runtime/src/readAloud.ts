@@ -272,9 +272,13 @@ const accentOf = (accent: string | null) => accent?.replace(/\s+English$/i, "").
 const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 const genderOf = (value: string | null): Gender | null =>
   value === "female" ? "Female" : value === "male" ? "Male" : null;
-// Library descriptions run to sentences; a menu row keeps their first phrase.
+// Library descriptions open with who speaks ("48-year-old Lawyer from Glasgow"); a menu row
+// keeps that phrase without the place, which the voice's accent section already names.
 const shortStyle = (value: string | null) => {
-  const phrase = value?.split(/[.;,\n]/)[0]?.trim();
+  const phrase = value
+    ?.split(/[.;,\n]/)[0]
+    ?.replace(/\s+from\s.*$/i, "")
+    .trim();
   return phrase && phrase.length <= 40 ? capitalize(phrase) : null;
 };
 

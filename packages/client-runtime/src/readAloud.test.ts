@@ -106,7 +106,14 @@ describe("read aloud voices", () => {
   ) => ({ voice: id, name, accent, languageCode, gender, description, custom });
   const options = readAloudVoiceOptions([
     voice("gemini-kore", "Kore", "General American", "en-US", "female"),
-    voice("gemini-gb-1", "Tutor 10", "Glasgow English", "en-GB", "male", "Calm. Warm."),
+    voice(
+      "gemini-gb-1",
+      "Tutor 10",
+      "Glasgow English",
+      "en-GB",
+      "male",
+      "50-year-old Lawyer from Glasgow. Calm and measured.",
+    ),
     voice("gemini-gb-2", "Tutor 2", "Glasgow English", "en-GB", "male"),
     voice("gemini-gb-3", "Podcaster 1", "Bristol English", "en-GB", "female"),
     voice("gemini-gb-4", "Concierge 4", "Glasgow English", "en-GB", "female"),
@@ -141,7 +148,7 @@ describe("read aloud voices", () => {
     ).toEqual([
       ["Concierge 4", "Female"],
       ["Tutor 2", "Male"],
-      ["Tutor 10", "Male · Calm"],
+      ["Tutor 10", "Male · 50-year-old Lawyer"],
     ]);
     const studio = groups[3]!.sections[0]!.voices;
     expect(studio.findIndex((option) => option.gender === "Male")).toBe(
