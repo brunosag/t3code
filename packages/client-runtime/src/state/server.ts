@@ -1813,6 +1813,12 @@ export function createServerEnvironmentAtoms<R, E>(
       refreshIntervalMs: 5_000,
       idleTtlMs: 0,
     }),
+    colabUsage: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:colab-usage",
+      tag: WS_METHODS.serverGetColabUsage,
+      staleTimeMs: 60_000,
+      refreshIntervalMs: 5 * 60_000,
+    }),
     searchAcpRegistry: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:acp-registry:search",
       tag: WS_METHODS.serverSearchAcpRegistry,
@@ -1871,6 +1877,14 @@ export function createServerEnvironmentAtoms<R, E>(
         mode: "serial",
         key: ({ environmentId, input }) =>
           JSON.stringify([environmentId, input.sourceId, input.driver]),
+      },
+    }),
+    updateColabUsageConfig: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:update-colab-usage-config",
+      tag: WS_METHODS.serverUpdateColabUsageConfig,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId }) => environmentId,
       },
     }),
     setUsageLimitSourceAccountDisabled: createEnvironmentRpcCommand(runtime, {

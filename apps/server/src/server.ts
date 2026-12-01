@@ -145,6 +145,7 @@ import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegi
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as ProviderUsageLimitsIngestion from "./provider/ProviderUsageLimitsIngestion.ts";
 import * as UsageLimitHistory from "./usage/UsageLimitHistory.ts";
+import * as ColabUsage from "./usage/ColabUsageService.ts";
 import * as FcmSender from "./mobilePush/FcmSender.ts";
 import * as MobilePush from "./mobilePush/MobilePush.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
@@ -846,8 +847,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(
     UsageLimitSources.layer.pipe(
       Layer.provideMerge(
-        Layer.merge(
+        Layer.mergeAll(
           UsageLimitHistory.layer,
+          ColabUsage.layer,
           MobilePush.layer.pipe(
             Layer.provide(FcmSender.layer),
             Layer.provide(FetchHttpClient.layer),

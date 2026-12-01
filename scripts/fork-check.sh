@@ -45,11 +45,13 @@ vp test run \
   apps/server/src/provider/AntigravityProvider.test.ts \
   apps/server/src/provider/claudeResetCredits.test.ts \
   apps/server/src/usage/UsageLimitHistory.test.ts \
+  apps/server/src/usage/ColabUsageService.test.ts \
   apps/server/src/mobilePush/MobilePush.test.ts \
   apps/server/src/relay/AgentAwarenessRelay.test.ts \
   apps/server/src/usage/UsageLimitSources.test.ts \
   packages/shared/src/usageLimitRunway.test.ts \
   packages/shared/src/usageLimits.test.ts \
+  packages/shared/src/colabUsage.test.ts \
   apps/web/src/components/GitActionsControl.logic.test.ts \
   apps/web/src/pendingUserInput.test.ts \
   apps/web/src/components/chat/MessagesTimeline.logic.test.ts \

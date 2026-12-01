@@ -57,6 +57,7 @@ import { useAtomValueWhileVisible } from "../home/home-route-visibility";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { AccountChip, emailInitials } from "./AccountChip";
 import { BankedResetButton } from "./BankedResets";
+import { ColabUsageSection, useColabUsage } from "./ColabUsageSection";
 import { LimitBar } from "./LimitBar";
 import { ProviderRunway, type RunwayLimit } from "./UsageLimitRunway";
 import { UsageLimitsOverview } from "./UsageLimitsOverview";
@@ -469,13 +470,18 @@ export function UsageLimitsSection({
   const showAccountsFor = (pool: LimitPool) =>
     accountRowsShown(usageProviderKind(pool.driver), hiddenAccountRows);
   const hiddenCount = resolved.pools.length - pools.length;
+  const connectedIds = [...selected]
+    .filter(([, entry]) => entry.serverConfig !== null)
+    .map(([environmentId]) => environmentId);
+  const hasColab = useColabUsage(connectedIds) !== null;
   return (
     <View className="gap-6">
       {pools.length === 0 &&
       notices.length === 0 &&
       failedLabels.length === 0 &&
       externalLinks.length === 0 &&
-      quotaSources.length === 0 ? (
+      quotaSources.length === 0 &&
+      !hasColab ? (
         <Text className="py-12 text-center text-base text-foreground-muted">
           {selected.size === 0
             ? "Select an environment to see limits."
@@ -542,6 +548,14 @@ export function UsageLimitsSection({
           ))}
         </View>
       )}
+      {connectedIds.length > 0 ? (
+        <ColabUsageSection
+          environmentIds={connectedIds}
+          view={layout.view}
+          now={now}
+          first={pools.length === 0}
+        />
+      ) : null}
       {externalLinks.map((link) => (
         <View key={link.url} className="gap-3 rounded-xl border border-border-subtle p-4">
           <Text className="text-base font-t3-medium text-foreground">{link.label}</Text>

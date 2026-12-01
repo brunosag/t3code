@@ -104,6 +104,11 @@ import {
 } from "./auth.ts";
 import { ClientActivityReportInput } from "./background.ts";
 import {
+  ColabUsageGetInput,
+  ColabUsageSnapshot,
+  ColabUsageUpdateConfigInput,
+} from "./colabUsage.ts";
+import {
   FilesystemGetMetadataInput,
   FilesystemGetMetadataResult,
   FilesystemBrowseInput,
@@ -680,6 +685,8 @@ export const WS_METHODS = {
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
+  serverGetColabUsage: "server.getColabUsage",
+  serverUpdateColabUsageConfig: "server.updateColabUsageConfig",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -1337,6 +1344,18 @@ const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
 const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates, {
   payload: Schema.Struct({}),
   success: UsagePricing,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerGetColabUsageRpc = Rpc.make(WS_METHODS.serverGetColabUsage, {
+  payload: ColabUsageGetInput,
+  success: ColabUsageSnapshot,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerUpdateColabUsageConfigRpc = Rpc.make(WS_METHODS.serverUpdateColabUsageConfig, {
+  payload: ColabUsageUpdateConfigInput,
+  success: ColabUsageSnapshot,
   error: EnvironmentAuthorizationError,
 });
 
@@ -2748,6 +2767,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
+  WsServerGetColabUsageRpc,
+  WsServerUpdateColabUsageConfigRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,

@@ -22,13 +22,16 @@ export async function refreshEnvironmentLimits(
   // they were started and the newest outcome always wins.
   const result = await refreshUsageLimits(
     environmentId,
-    () =>
-      runAtomCommand(
+    async () => {
+      const outcome = await runAtomCommand(
         registry,
         serverEnvironment.refreshProviders,
         { environmentId, input: { limitsOnly: true } },
         { reportFailure: false },
-      ),
+      );
+      registry.refresh(serverEnvironment.colabUsage({ environmentId, input: {} }));
+      return outcome;
+    },
     options.automatic,
   );
   if (result === undefined) return;

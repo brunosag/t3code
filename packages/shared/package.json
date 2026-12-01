@@ -455,6 +455,10 @@
       "types": "./src/usageLimitRunway.ts",
       "import": "./src/usageLimitRunway.ts"
     },
+    "./colabUsage": {
+      "types": "./src/colabUsage.ts",
+      "import": "./src/colabUsage.ts"
+    },
     "./desktopAppControl": {
       "types": "./src/desktopAppControl.ts",
       "import": "./src/desktopAppControl.ts"

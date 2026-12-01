@@ -93,6 +93,7 @@ import {
 } from "../ui/menu";
 import { AccountChip } from "./AccountChip";
 import { BankedResetButton } from "./BankedResets";
+import { ColabUsageSection, useColabUsage } from "./ColabUsageSection";
 import { LimitBar } from "./LimitBar";
 import { barColor } from "./UsageLimits";
 import { UsageLimitsOverview } from "./UsageLimitsOverview";
@@ -795,12 +796,17 @@ export function UsageLimitsPooled({
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations);
   const externalLinks = collectExternalUsageLinks(presentations);
+  const connectedIds = [...presentations]
+    .filter(([, entry]) => entry.serverConfig !== null)
+    .map(([environmentId]) => environmentId);
+  const hasColab = useColabUsage(connectedIds) !== null;
   return (
     <div className="flex flex-col gap-8">
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
-      quotaSources.length === 0 ? (
+      quotaSources.length === 0 &&
+      !hasColab ? (
         <p className="text-sm text-muted-foreground">
           No provider on the selected environments reports subscription limits.
         </p>
@@ -837,6 +843,9 @@ export function UsageLimitsPooled({
           ))}
         </div>
       )}
+      {connectedIds.length > 0 ? (
+        <ColabUsageSection environmentIds={connectedIds} view={view} now={now} />
+      ) : null}
       {quotaSources.map((source) => (
         <section key={source.key} className="space-y-3 rounded-xl border p-4">
           <h2 className="text-sm font-medium">{source.label}</h2>

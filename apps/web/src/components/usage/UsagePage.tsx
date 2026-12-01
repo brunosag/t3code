@@ -288,7 +288,11 @@ export function UsagePage() {
           if (presentation.connection.phase === "connected" && presentation.serverConfig !== null) {
             return refreshUsageLimits(
               environmentId,
-              () => refreshProviders({ environmentId, input: { limitsOnly: true } }),
+              async () => {
+                const res = await refreshProviders({ environmentId, input: { limitsOnly: true } });
+                appAtomRegistry.refresh(serverEnvironment.colabUsage({ environmentId, input: {} }));
+                return res;
+              },
               automatic,
             );
           }

@@ -315,6 +315,7 @@ import {
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
+import * as ColabUsage from "./usage/ColabUsageService.ts";
 import * as MobilePush from "./mobilePush/MobilePush.ts";
 import { requestUrl } from "./requestUrl.ts";
 
@@ -1598,6 +1599,13 @@ export const layerWsRpc = (
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       // fork: optional so test harnesses that build this layer don't need it.
       const mobilePush = yield* Effect.serviceOption(MobilePush.MobilePush);
+      const colabUsage = yield* Effect.serviceOption(ColabUsage.ColabUsage);
+      const emptyColabSnapshot = {
+        available: false,
+        hardware: {},
+        readings: [],
+        config: {},
+      };
       const mobilePushUnavailable = new MobilePushError({
         message: "This server can't send mobile pushes.",
       });
@@ -2686,6 +2694,9 @@ export const layerWsRpc = (
               yield* Effect.all(
                 [
                   input.instanceId === undefined ? usageLimitSources.refresh : Effect.void,
+                  input.instanceId === undefined && Option.isSome(colabUsage)
+                    ? colabUsage.value.refresh
+                    : Effect.void,
                   providerRegistry.refreshUsageLimits(input.instanceId),
                 ],
                 { concurrency: "unbounded", discard: true },
@@ -3055,6 +3066,14 @@ export const layerWsRpc = (
           resourceTelemetry.readHistory(input),
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
+        [WS_METHODS.serverGetColabUsage]: (input) =>
+          Option.isSome(colabUsage)
+            ? colabUsage.value.get(input)
+            : Effect.succeed(emptyColabSnapshot),
+        [WS_METHODS.serverUpdateColabUsageConfig]: (input) =>
+          Option.isSome(colabUsage)
+            ? colabUsage.value.updateConfig(input)
+            : Effect.succeed(emptyColabSnapshot),
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
         [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
