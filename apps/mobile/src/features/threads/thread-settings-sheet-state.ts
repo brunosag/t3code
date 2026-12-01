@@ -122,3 +122,11 @@ export function providerSectionIsCollapsed(input: {
   }
   return input.defaultExpanded ? input.hasExpansionOverride : !input.hasExpansionOverride;
 }
+
+/** Every provider's model list starts collapsed until tapped open, or shown while searching or filtering. */
+export function providerGroupIsCollapsed(input: {
+  readonly hasExpansionOverride: boolean;
+  readonly isNarrowed: boolean;
+}): boolean {
+  return providerSectionIsCollapsed({ ...input, defaultExpanded: false });
+}

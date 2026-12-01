@@ -122,17 +122,13 @@ import {
   favoriteCatalogModels,
   modelFavoriteKey,
   pendingModelAfterPress,
+  providerGroupIsCollapsed,
   providerSectionIsCollapsed,
   visibleCatalogModels,
 } from "./thread-settings-sheet-state";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
 
-const PRIMARY_PROVIDER_DRIVERS: ReadonlySet<string> = new Set([
-  "claudeAgent",
-  "codex",
-  "antigravity",
-]);
 /** Keep measured size changes stable; let catalog mutations return underflowing filtered lists to the top. */
 const THREAD_SETTINGS_MAINTAIN_VISIBLE_CONTENT_POSITION = {
   data: false,
@@ -1029,15 +1025,12 @@ function buildThreadSettingsCatalogItems(
       if (visibleModels.length === 0 && !updateRequiredNotice) {
         return [];
       }
-      const isPrimary = driver !== undefined && PRIMARY_PROVIDER_DRIVERS.has(driver);
-      const containsAppliedSelection = group.models.some(session.isApplied);
       const isNarrowed =
         session.favoritesOnly ||
         session.providerFilter !== null ||
         session.searchQuery.trim().length > 0;
       const collapsible = !isNarrowed;
-      const collapsed = providerSectionIsCollapsed({
-        defaultExpanded: isPrimary || containsAppliedSelection,
+      const collapsed = providerGroupIsCollapsed({
         hasExpansionOverride: session.providerExpansionOverrides.has(group.providerKey),
         isNarrowed,
       });

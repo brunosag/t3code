@@ -15,6 +15,7 @@ import {
   canCommitPendingModel,
   favoriteCatalogModels,
   pendingModelAfterPress,
+  providerGroupIsCollapsed,
   visibleCatalogModels,
 } from "./thread-settings-sheet-state";
 
@@ -226,5 +227,16 @@ describe("thread settings sheet state", () => {
       claudeFav.key,
     ]);
     expect(favoriteCatalogModels(providerGroups, new Set())).toEqual([]);
+  });
+});
+
+describe("providerGroupIsCollapsed", () => {
+  it("collapses every provider's models until the user opens them", () => {
+    expect(providerGroupIsCollapsed({ hasExpansionOverride: false, isNarrowed: false })).toBe(true);
+    expect(providerGroupIsCollapsed({ hasExpansionOverride: true, isNarrowed: false })).toBe(false);
+  });
+
+  it("shows models while searching or filtering", () => {
+    expect(providerGroupIsCollapsed({ hasExpansionOverride: false, isNarrowed: true })).toBe(false);
   });
 });
