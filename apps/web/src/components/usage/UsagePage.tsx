@@ -598,8 +598,12 @@ export function UsagePage() {
           <AppRouteModalClose />
         </header>
 
-        <ScrollArea className="min-h-0 flex-1" observeContent>
-          <WorkspacePageContainer width="wide">
+        {/* A size container, so the limits overview can reach the bottom of the tab (cqh). */}
+        <ScrollArea className="min-h-0 flex-1 [container-type:size]" observeContent>
+          <WorkspacePageContainer
+            width="wide"
+            className={showingLimits ? "min-h-[100cqh]" : undefined}
+          >
             {accessPrompts.length > 0 ? (
               <UsageAccessQuestion prompts={accessPrompts} />
             ) : selectedEnvironments.length === 0 ? (

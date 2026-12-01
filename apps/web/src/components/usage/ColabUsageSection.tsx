@@ -24,6 +24,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { LIMIT_BAR_TONE, limitBarFill } from "./LimitBar";
 import type { LimitsView } from "./usagePagePreferences";
 
 const COLAB_COLOR = "#F9AB00";
@@ -118,7 +119,7 @@ export function useColabUsage(environmentIds: readonly EnvironmentId[]) {
 }
 
 /**
- * Renders Colab compute units inside Usage -> Limits (both Overview and Runway tabs)
+ * Renders Colab compute units inside Usage -> Limits (a row of the Overview grid, a section in Runway)
  * whenever any selected connected environment has Colab available.
  */
 export function ColabUsageSection({
@@ -192,7 +193,7 @@ function ColabTankBar({
     <div
       role="img"
       aria-label={`Google Colab: ${formatComputeUnits(analysis.balance)} compute units left`}
-      className={cn("relative rounded-full bg-foreground/10", heightClass)}
+      className={cn("relative rounded-full bg-foreground/10", LIMIT_BAR_TONE, heightClass)}
     >
       {analysis.batches.length > 0 && maxCap > 0 ? (
         <div
@@ -203,7 +204,7 @@ function ColabTankBar({
             const batchWidth =
               analysis.balance > 0 ? (batch.remaining / analysis.balance) * 100 : 0;
             const expiringSoon = batch.expiresAt !== null && batch.expiresAt - now <= 21 * DAY;
-            const opacity = expiringSoon ? 0.95 : Math.max(0.45, 0.85 - index * 0.16);
+            const opacity = expiringSoon ? 0.95 : Math.max(0.45, 1 - index * 0.16);
             return (
               <div
                 key={batch.id}
@@ -212,7 +213,7 @@ function ColabTankBar({
                   width: `${batchWidth}%`,
                   backgroundColor: expiringSoon
                     ? "var(--color-warning)"
-                    : `color-mix(in oklab, ${COLAB_COLOR} ${Math.round(opacity * 100)}%, var(--background))`,
+                    : `color-mix(in oklab, ${limitBarFill(COLAB_COLOR)} ${Math.round(opacity * 100)}%, var(--background))`,
                 }}
               />
             );
@@ -223,7 +224,19 @@ function ColabTankBar({
           className="absolute inset-y-0 left-0 rounded-full"
           style={{
             width: `${fillPct}%`,
-            backgroundColor: `color-mix(in oklab, ${COLAB_COLOR} 76%, var(--background))`,
+            backgroundColor: limitBarFill(COLAB_COLOR),
+          }}
+        />
+      ) : null}
+      {analysis.pace !== null && maxCap > 0 ? (
+        <span
+          aria-hidden
+          className={cn(
+            "absolute -translate-x-1/2 rounded-full bg-foreground ring-1 ring-background",
+            size === "lead" ? "-inset-y-1 w-0.5" : "-inset-y-[3px] w-[1.5px]",
+          )}
+          style={{
+            left: `clamp(1px, ${(analysis.pace.evenBalance / maxCap) * 100}%, calc(100% - 1px))`,
           }}
         />
       ) : null}
@@ -363,48 +376,60 @@ function ColabOverviewRow({
   const firstExpiry = analysis.projectedExpiries[0];
   const nextBatchExpiry = analysis.batches.find((b) => b.expiresAt !== null)?.expiresAt ?? null;
 
-  const secondaryLabel =
-    analysis.activeVms > 0
-      ? `${analysis.burnPerHour.toFixed(2)}/h`
-      : analysis.effectiveBurnPerDay !== null && analysis.effectiveBurnPerDay >= 0.5
-        ? `${formatComputeUnits(analysis.effectiveBurnPerDay)}/day`
-        : "Idle";
+  // A VM can be assigned without spending units; only a rate that shows as non-zero counts.
+  const burning = analysis.activeVms > 0 && analysis.burnPerHour >= 0.005;
+  const offPace = analysis.pace !== null && analysis.pace.pace !== "on" ? analysis.pace : null;
+  const secondary = burning
+    ? {
+        label: `${analysis.burnPerHour.toFixed(2)}/h`,
+        text: "font-medium text-warning",
+        dot: "bg-warning",
+      }
+    : offPace?.pace === "ahead"
+      ? { label: `${offPace.by}% ahead`, text: "font-medium text-warning", dot: "bg-warning" }
+      : offPace
+        ? { label: `${offPace.by}% under`, text: "font-medium text-success", dot: "bg-success" }
+        : null;
 
   return (
-    <div className="@container/limits -mt-4">
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) setEditingPlan(false);
-        }}
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setEditingPlan(false);
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className="col-span-full -mx-2 mt-8 grid cursor-pointer grid-cols-subgrid items-center rounded-lg px-2 py-2.5 text-start outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/40"
+          />
+        }
+        aria-label={`Google Colab: ${formatComputeUnits(analysis.balance)} compute units left. Show details`}
       >
-        <PopoverTrigger
-          render={
-            <button
-              type="button"
-              className="-mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 rounded-lg border-t border-border/45 px-2 py-3.5 text-start outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/40 @lg/limits:gap-x-4"
-            />
-          }
-          aria-label={`Google Colab: ${formatComputeUnits(analysis.balance)} compute units left. Show details`}
-        >
-          <span className="flex items-center">
-            <ColabIcon className="size-5" />
-          </span>
-          <ColabTankBar analysis={analysis} now={now} size="lead" />
-          <span className="text-end text-sm text-foreground tabular-nums">
+        <span className="flex items-center">
+          <ColabIcon className="size-5" />
+        </span>
+        <ColabTankBar analysis={analysis} now={now} size="lead" />
+        {/* One cell across the figure columns, so a balance never widens the providers' percent column. */}
+        <span className="col-[3/-1] flex items-center gap-x-3 @lg/limits:gap-x-4">
+          <span className="text-sm text-foreground tabular-nums">
             {formatComputeUnits(analysis.balance)}{" "}
             <span className="text-2xs text-muted-foreground">CU</span>
           </span>
-          <span
-            className={cn(
-              "whitespace-nowrap text-end text-xs tabular-nums",
-              analysis.activeVms > 0 ? "font-medium text-warning" : "text-muted-foreground",
-            )}
-          >
-            {secondaryLabel}
-          </span>
-          <span className="flex items-center justify-end gap-1 whitespace-nowrap text-xs tabular-nums">
+          {secondary ? (
+            <span
+              className={cn(
+                "flex items-center gap-1.5 whitespace-nowrap text-xs tabular-nums",
+                secondary.text,
+              )}
+            >
+              <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", secondary.dot)} />
+              {secondary.label}
+            </span>
+          ) : null}
+          <span className="flex items-center gap-1 whitespace-nowrap text-xs tabular-nums">
             {firstExpiry ? (
               <span className="font-medium text-warning">
                 exp {formatDuration(firstExpiry.at - now)}
@@ -416,75 +441,73 @@ function ColabOverviewRow({
               </span>
             ) : nextBatchExpiry !== null ? (
               <span className="text-muted-foreground">{formatDuration(nextBatchExpiry - now)}</span>
-            ) : (
-              <span className="text-muted-foreground">90d roll</span>
-            )}
+            ) : null}
           </span>
-        </PopoverTrigger>
-        <PopoverPopup side="bottom" width="md" className="max-w-[calc(100vw-2rem)]">
-          <div className="flex flex-col gap-4">
-            <div className="flex items-center gap-2">
-              <ColabIcon className="size-4" />
-              <span className="text-sm font-medium text-foreground">Google Colab</span>
-              <span className="ms-auto text-sm font-medium text-foreground tabular-nums">
-                {formatComputeUnits(analysis.balance)} CU
-              </span>
-              {canEdit ? (
-                <Button
-                  variant="ghost-muted"
-                  size="icon-xs"
-                  aria-label="Configure Colab plan schedule"
-                  onClick={() => setEditingPlan((prev) => !prev)}
-                >
-                  <SlidersHorizontalIcon className="size-3.5" aria-hidden />
-                </Button>
-              ) : null}
-            </div>
-
-            {editingPlan ? (
-              <ColabPlanForm
-                snapshot={snapshot}
-                onSave={onSaveConfig}
-                onDone={() => setEditingPlan(false)}
-              />
-            ) : (
-              <>
-                {analysis.activeVms > 0 ? (
-                  <div className="flex items-center justify-between rounded-md bg-accent/50 px-2.5 py-1.5 text-xs">
-                    <span className="text-foreground">
-                      {analysis.activeVms} active {analysis.activeVms === 1 ? "VM" : "VMs"}
-                      {hwLabel ? ` (${hwLabel})` : ""}
-                    </span>
-                    <span className="font-medium text-warning tabular-nums">
-                      {analysis.burnPerHour.toFixed(2)} CU/h
-                    </span>
-                  </div>
-                ) : null}
-
-                <ColabBalanceChart analysis={analysis} now={now} compact />
-
-                <FifoBatchesList
-                  analysis={analysis}
-                  now={now}
-                  canEdit={canEdit}
-                  onConfigure={() => setEditingPlan(true)}
-                />
-
-                {analysis.hardwareSpend.length > 0 ? (
-                  <HardwareSpendList
-                    items={analysis.hardwareSpend.slice(0, 4)}
-                    totalSpent={analysis.spentInWindow}
-                    windowDays={30}
-                  />
-                ) : null}
-
-                {snapshot.error ? <p className="text-2xs text-warning">{snapshot.error}</p> : null}
-              </>
-            )}
+        </span>
+      </PopoverTrigger>
+      <PopoverPopup side="bottom" width="md" className="max-w-[calc(100vw-2rem)]">
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center gap-2">
+            <ColabIcon className="size-4" />
+            <span className="text-sm font-medium text-foreground">Google Colab</span>
+            <span className="ms-auto text-sm font-medium text-foreground tabular-nums">
+              {formatComputeUnits(analysis.balance)} CU
+            </span>
+            {canEdit ? (
+              <Button
+                variant="ghost-muted"
+                size="icon-xs"
+                aria-label="Configure Colab plan schedule"
+                onClick={() => setEditingPlan((prev) => !prev)}
+              >
+                <SlidersHorizontalIcon className="size-3.5" aria-hidden />
+              </Button>
+            ) : null}
           </div>
-        </PopoverPopup>
-      </Popover>
-    </div>
+
+          {editingPlan ? (
+            <ColabPlanForm
+              snapshot={snapshot}
+              onSave={onSaveConfig}
+              onDone={() => setEditingPlan(false)}
+            />
+          ) : (
+            <>
+              {analysis.activeVms > 0 ? (
+                <div className="flex items-center justify-between rounded-md bg-accent/50 px-2.5 py-1.5 text-xs">
+                  <span className="text-foreground">
+                    {analysis.activeVms} active {analysis.activeVms === 1 ? "VM" : "VMs"}
+                    {hwLabel ? ` (${hwLabel})` : ""}
+                  </span>
+                  <span className="font-medium text-warning tabular-nums">
+                    {analysis.burnPerHour.toFixed(2)} CU/h
+                  </span>
+                </div>
+              ) : null}
+
+              <ColabBalanceChart analysis={analysis} now={now} compact />
+
+              <FifoBatchesList
+                analysis={analysis}
+                now={now}
+                canEdit={canEdit}
+                onConfigure={() => setEditingPlan(true)}
+              />
+
+              {analysis.hardwareSpend.length > 0 ? (
+                <HardwareSpendList
+                  items={analysis.hardwareSpend.slice(0, 4)}
+                  totalSpent={analysis.spentInWindow}
+                  windowDays={30}
+                />
+              ) : null}
+
+              {snapshot.error ? <p className="text-2xs text-warning">{snapshot.error}</p> : null}
+            </>
+          )}
+        </div>
+      </PopoverPopup>
+    </Popover>
   );
 }
 

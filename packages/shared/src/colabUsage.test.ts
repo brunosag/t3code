@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 
 import {
   analyzeColabUsage,
+  computeColabPace,
   computeFifoBatches,
   computeHardwareSpend,
   detectColabEvents,
@@ -126,6 +127,30 @@ describe("colabUsage analytics", () => {
     expect(analysis.projectedExpiries.length).toBeGreaterThan(0);
     expect(analysis.projectedExpiries[0]!.amount).toBeGreaterThan(400);
     expect(analysis.verdict.kind).toBe("expiring");
+  });
+
+  it("paces this billing month's spend against an even spend of the grant", () => {
+    // Billing dates are noon UTC, so Nov 15 to Dec 15 is 30 days and 16.25 of them have passed.
+    const plan = resolveColabPlan([], { monthlyGrant: 300, billingDay: 15 }, NOW);
+    const tracked = { balance: 500, plan, trackedSince: NOW - 60 * DAY, now: NOW };
+
+    const ahead = computeColabPace({
+      ...tracked,
+      spends: [{ from: NOW - 10 * DAY, to: NOW - 9 * DAY, amount: 240, hardware: {} }],
+    });
+    expect(ahead).toEqual({ pace: "ahead", by: 26, evenBalance: 577.5 });
+
+    // Spend from before the billing date belongs to last month.
+    const under = computeColabPace({
+      ...tracked,
+      spends: [{ from: NOW - 30 * DAY, to: NOW - 29 * DAY, amount: 240, hardware: {} }],
+    });
+    expect(under).toEqual({ pace: "under", by: 54, evenBalance: 337.5 });
+
+    expect(computeColabPace({ ...tracked, spends: [], trackedSince: NOW - 12 * HOUR })).toBeNull();
+    expect(
+      computeColabPace({ ...tracked, spends: [], plan: resolveColabPlan([], {}, NOW) }),
+    ).toBeNull();
   });
 
   it("projects running out when burn exceeds balance and refills", () => {

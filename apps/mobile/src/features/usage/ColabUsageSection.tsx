@@ -200,6 +200,20 @@ function ColabTankBar({
           style={{ width: `${fillPct}%`, backgroundColor: COLAB_COLOR, opacity: 0.82 }}
         />
       ) : null}
+      {analysis.pace !== null && maxCap > 0 ? (
+        <View
+          pointerEvents="none"
+          className="bg-foreground"
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: `${Math.max(0.5, Math.min(99.5, (analysis.pace.evenBalance / maxCap) * 100))}%`,
+            width: 2,
+            marginLeft: -1,
+          }}
+        />
+      ) : null}
       {analysis.plan.maxBank !== null ? (
         <>
           <View
@@ -359,12 +373,22 @@ function ColabOverviewRow({
   const hwLabel = formatHardwareSummary(analysis.hardware);
   const firstExpiry = analysis.projectedExpiries[0];
 
-  const secondaryLabel =
-    analysis.activeVms > 0
-      ? `${analysis.burnPerHour.toFixed(2)}/h`
-      : analysis.effectiveBurnPerDay !== null && analysis.effectiveBurnPerDay >= 0.5
-        ? `${formatComputeUnits(analysis.effectiveBurnPerDay)}/day`
-        : "Idle";
+  // A VM can be assigned without spending units; only a rate that shows as non-zero counts.
+  const burning = analysis.activeVms > 0 && analysis.burnPerHour >= 0.005;
+  const offPace = analysis.pace !== null && analysis.pace.pace !== "on" ? analysis.pace : null;
+  const secondary = burning
+    ? {
+        label: `${analysis.burnPerHour.toFixed(2)}/h${hwLabel ? ` (${hwLabel})` : ""}`,
+        text: "font-t3-medium text-warning-foreground",
+      }
+    : offPace?.pace === "ahead"
+      ? { label: `${offPace.by}% ahead of pace`, text: "font-t3-medium text-warning-foreground" }
+      : offPace
+        ? {
+            label: `${offPace.by}% under pace`,
+            text: "font-t3-medium text-adaptive-emerald-600-400",
+          }
+        : null;
 
   return (
     <View>
@@ -385,16 +409,8 @@ function ColabOverviewRow({
         </View>
         <ColabTankBar analysis={analysis} now={now} />
         <View className="flex-row items-center justify-between gap-3">
-          <Text
-            className={cn(
-              "text-xs tabular-nums",
-              analysis.activeVms > 0
-                ? "font-t3-medium text-warning-foreground"
-                : "text-foreground-muted",
-            )}
-          >
-            {secondaryLabel}
-            {analysis.activeVms > 0 && hwLabel ? ` (${hwLabel})` : ""}
+          <Text className={cn("text-xs tabular-nums", secondary?.text)}>
+            {secondary?.label ?? ""}
           </Text>
           {firstExpiry ? (
             <Text className="text-xs font-t3-medium tabular-nums text-warning-foreground">
@@ -407,9 +423,7 @@ function ColabOverviewRow({
                 {formatDuration(analysis.plan.nextRefillAt - now)}
               </Text>
             </View>
-          ) : (
-            <Text className="text-xs text-foreground-muted">90d roll</Text>
-          )}
+          ) : null}
         </View>
       </Pressable>
 

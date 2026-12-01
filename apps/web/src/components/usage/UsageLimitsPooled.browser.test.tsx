@@ -288,14 +288,13 @@ describe("UsageLimitsPooled overview", () => {
       ],
     ]);
 
-  it("lists the lead limit and the others, adding the session only once it is the tight one", async () => {
+  it("lists only the lead limit, adding the session once it is the tight one", async () => {
     await using screen = await render(
       <UsageLimitsPooled presentations={presentationsWith(claude(2))} now={now} view="overview" />,
     );
     await expect.element(screen.getByText("14%", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("1h 40m", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText("Fable", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText("3%", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Fable", { exact: true })).not.toBeInTheDocument();
     await expect.element(screen.getByText("Session", { exact: true })).not.toBeInTheDocument();
 
     await screen.rerender(

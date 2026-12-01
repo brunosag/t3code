@@ -38,7 +38,7 @@ export const PROVIDER_PRESENTATION = {
   },
   antigravity: {
     label: "Antigravity",
-    color: "#8c7bd1",
+    color: "#3186f0",
     driverKind: ProviderDriverKind.make("antigravity"),
   },
   pi: {

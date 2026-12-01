@@ -800,8 +800,12 @@ export function UsageLimitsPooled({
     .filter(([, entry]) => entry.serverConfig !== null)
     .map(([environmentId]) => environmentId);
   const hasColab = useColabUsage(connectedIds) !== null;
+  const colab =
+    connectedIds.length > 0 ? (
+      <ColabUsageSection environmentIds={connectedIds} view={view} now={now} />
+    ) : null;
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-1 flex-col gap-8">
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
@@ -823,7 +827,9 @@ export function UsageLimitsPooled({
             actions: poolActions(pool),
             notes: staleNotes(pool, now),
           }))}
-        />
+        >
+          {colab}
+        </UsageLimitsOverview>
       ) : (
         <div className="flex flex-col gap-6">
           {pools.map((pool) => (
@@ -843,9 +849,7 @@ export function UsageLimitsPooled({
           ))}
         </div>
       )}
-      {connectedIds.length > 0 ? (
-        <ColabUsageSection environmentIds={connectedIds} view={view} now={now} />
-      ) : null}
+      {view === "overview" ? null : colab}
       {quotaSources.map((source) => (
         <section key={source.key} className="space-y-3 rounded-xl border p-4">
           <h2 className="text-sm font-medium">{source.label}</h2>

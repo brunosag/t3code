@@ -65,6 +65,15 @@ export interface ColabProjectedExpiry {
   readonly amount: number;
 }
 
+/** Spending this billing month against an even spend of one monthly grant. */
+export interface ColabPace {
+  readonly pace: "ahead" | "on" | "under";
+  /** Percentage points of the grant between what was spent and an even spend. */
+  readonly by: number;
+  /** The balance an even spend would have left by now. */
+  readonly evenBalance: number;
+}
+
 export interface ColabVerdict {
   readonly kind: "out" | "tight" | "expiring" | "healthy" | "idle";
   readonly label: string;
@@ -95,6 +104,8 @@ export interface ColabAnalysis {
   readonly runsOutAt: number | null;
   readonly recoversAt: number | null;
   readonly verdict: ColabVerdict;
+  /** Null without a known grant and billing day, or with under a day of this month on record. */
+  readonly pace: ColabPace | null;
 }
 
 interface ParsedReading {
@@ -572,6 +583,33 @@ function simulateForward(
   return { projection, upcomingRefills, projectedExpiries, runsOutAt, recoversAt };
 }
 
+/**
+ * Measures from the billing date, or from the first reading when tracking began after it, so a
+ * month that's only partly on record is still judged by the days that are.
+ */
+export function computeColabPace(input: {
+  readonly balance: number;
+  readonly spends: readonly ColabSpendInterval[];
+  readonly plan: ColabPlan;
+  readonly trackedSince: number;
+  readonly now: number;
+}): ColabPace | null {
+  const { balance, spends, plan, trackedSince, now } = input;
+  if (plan.monthlyGrant === null || plan.monthlyGrant <= 0) return null;
+  if (plan.billingDay === null || plan.nextRefillAt === null) return null;
+  const cycleStart = recentBillingDates(plan.billingDay, now, 1)[0]!;
+  const since = Math.max(cycleStart, trackedSince);
+  if (now - since < DAY) return null;
+  const spent = spendInRange(spends, since, now);
+  const even = (plan.monthlyGrant * (now - since)) / (plan.nextRefillAt - cycleStart);
+  const gap = ((spent - even) / plan.monthlyGrant) * 100;
+  return {
+    pace: gap > 5 ? "ahead" : gap < -5 ? "under" : "on",
+    by: Math.round(Math.abs(gap)),
+    evenBalance: Math.max(0, balance + spent - even),
+  };
+}
+
 function formatShortDays(ms: number): string {
   const days = Math.max(1, Math.round(ms / DAY));
   return `${days}d`;
@@ -589,9 +627,10 @@ function buildVerdict(input: {
   readonly plan: ColabPlan;
   readonly runsOutAt: number | null;
   readonly projectedExpiries: readonly ColabProjectedExpiry[];
+  readonly pace: ColabPace | null;
   readonly now: number;
 }): ColabVerdict {
-  const { balance, burnPerDay, plan, runsOutAt, projectedExpiries, now } = input;
+  const { balance, burnPerDay, plan, runsOutAt, projectedExpiries, pace, now } = input;
   if (balance <= EPSILON) {
     return { kind: "out", label: "No compute units" };
   }
@@ -606,6 +645,12 @@ function buildVerdict(input: {
     };
   }
   if (burnPerDay !== null && burnPerDay > 0.1) {
+    if (pace !== null) {
+      if (pace.pace === "ahead" && runsOutAt !== null) {
+        return { kind: "tight", label: `Runs out in ${formatShortDays(runsOutAt - now)}` };
+      }
+      return { kind: "healthy", label: pace.pace === "under" ? "Room to spare" : "On pace" };
+    }
     if (plan.monthlyGrant !== null) {
       const sustainablePerDay = plan.monthlyGrant / 30;
       if (burnPerDay > sustainablePerDay * 1.1 && runsOutAt !== null) {
@@ -679,12 +724,14 @@ export function analyzeColabUsage(
   const rawMax = Math.max(100, ...allBalances);
   const maxY = Math.ceil((rawMax * 1.08) / 100) * 100;
 
+  const pace = computeColabPace({ balance, spends, plan, trackedSince: oldestAt, now });
   const verdict = buildVerdict({
     balance,
     burnPerDay: effectiveBurnPerDay,
     plan,
     runsOutAt: sim.runsOutAt,
     projectedExpiries: sim.projectedExpiries,
+    pace,
     now,
   });
 
@@ -713,6 +760,7 @@ export function analyzeColabUsage(
     runsOutAt: sim.runsOutAt,
     recoversAt: sim.recoversAt,
     verdict,
+    pace,
   };
 }
 

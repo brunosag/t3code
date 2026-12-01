@@ -7,7 +7,6 @@ import {
   paceStandingLabel,
   poolWindowResets,
   sessionShownInline,
-  shortLimitLabel,
 } from "@t3tools/client-runtime/usage-limit-controls";
 import {
   type BankedReset,
@@ -62,30 +61,37 @@ export type OverviewPool = {
 const nextRefill = (window: LimitPoolWindow, now: number) =>
   window.resets.find((reset) => reset.at > now && reset.restoresPercent > 0)?.at;
 
-/** Each provider's lead limit as a bar, its other limits under it, and everything else a tap away. */
+/** Each provider's lead limit as a bar, a session that's about to run out under it, and everything else a tap away. */
 export function UsageLimitsOverview({
   pools,
   now,
+  children,
 }: {
   readonly pools: readonly OverviewPool[];
   readonly now: number;
+  /** Rows for anything that isn't a provider pool; they share the grid's columns. */
+  readonly children?: ReactNode;
 }) {
   const [redeeming, setRedeeming] = useState<Redeeming | null>(null);
   const [confirming, setConfirming] = useState(false);
   return (
-    <div className="@container/limits">
-      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto] items-center gap-x-3 @lg/limits:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto_auto] @lg/limits:gap-x-4">
-        {pools.map((entry) => (
-          <OverviewProvider
-            key={entry.pool.driver}
-            entry={entry}
-            now={now}
-            onRedeem={(next) => {
-              setRedeeming(next);
-              setConfirming(true);
-            }}
-          />
-        ))}
+    <div className="@container/limits flex flex-1 flex-col">
+      {/* The providers fill the first row, so whatever follows them sits at the bottom of the tab. */}
+      <div className="grid flex-1 grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto] grid-rows-[1fr_auto] items-center gap-x-3 @lg/limits:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto_auto] @lg/limits:gap-x-4">
+        <div className="col-span-full grid grid-cols-subgrid items-center self-start">
+          {pools.map((entry) => (
+            <OverviewProvider
+              key={entry.pool.driver}
+              entry={entry}
+              now={now}
+              onRedeem={(next) => {
+                setRedeeming(next);
+                setConfirming(true);
+              }}
+            />
+          ))}
+        </div>
+        {children}
       </div>
       {/* Mounted outside the popovers, which stack above dialogs and unmount on close. */}
       {redeeming ? (
@@ -120,7 +126,7 @@ function OverviewProvider({
   );
   if (layout === null) {
     return (
-      <div className="col-span-full grid grid-cols-subgrid items-center border-t border-border/45 py-3 first:border-t-0">
+      <div className="col-span-full grid grid-cols-subgrid items-center py-2.5">
         {icon}
         <span className="col-span-full col-start-2 text-xs text-muted-foreground">
           {pool.windows.length === 0 ? "Every hub account is off." : "Every limit is hidden."}
@@ -131,10 +137,7 @@ function OverviewProvider({
   const { lead } = layout;
   const leadReset = nextRefill(lead, now);
   const leadStanding = paceStanding(lead);
-  const rows = [
-    ...layout.others,
-    ...layout.sessions.filter((session) => sessionShownInline(session, lead)),
-  ];
+  const rows = layout.sessions.filter((session) => sessionShownInline(session, lead));
   return (
     <>
       <Popover open={open} onOpenChange={setOpen}>
@@ -142,7 +145,7 @@ function OverviewProvider({
           render={
             <button
               type="button"
-              className="col-span-full -mx-2 grid cursor-pointer grid-cols-subgrid items-center gap-y-2.5 rounded-lg border-t border-border/45 px-2 py-3.5 text-start outline-none first:border-t-0 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/40"
+              className="col-span-full -mx-2 grid cursor-pointer grid-cols-subgrid items-center gap-y-2.5 rounded-lg px-2 py-2.5 text-start outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/40"
             />
           }
           aria-label={`${[
@@ -168,13 +171,13 @@ function OverviewProvider({
                 key={`${window.kind}:${window.id}`}
                 label={
                   <span className="max-w-24 truncate text-2xs text-muted-foreground">
-                    {window.kind === "session" ? labelOf(window) : shortLimitLabel(labelOf(window))}
+                    {labelOf(window)}
                   </span>
                 }
                 window={window}
                 color={color}
                 now={now}
-                size="limit"
+                size="slim"
                 text={labelOf(window)}
                 // A limit that resets with the lead would only repeat its countdown.
                 hideReset={
@@ -207,7 +210,7 @@ function OverviewProvider({
           ))}
         </PopoverPopup>
       </Popover>
-      {entry.notes ? <div className="col-span-full -mt-1 pb-3">{entry.notes}</div> : null}
+      {entry.notes ? <div className="col-span-full pb-2">{entry.notes}</div> : null}
     </>
   );
 }
@@ -225,7 +228,7 @@ function Row({
   readonly window: LimitPoolWindow;
   readonly color: string;
   readonly now: number;
-  readonly size: "lead" | "limit";
+  readonly size: "lead" | "slim";
   readonly text: string;
   readonly hideReset?: boolean;
 }) {
@@ -251,10 +254,15 @@ function Row({
       >
         {window.remainingPercent}%
       </span>
-      {standing ? <PaceTag standing={standing} short size={size} /> : <span />}
+      {/* Even spending is the bar's tick; only a limit that's off it gets words. */}
+      {standing && (standing.out || standing.pace !== "on") ? (
+        <PaceTag standing={standing} short size={lead ? "lead" : "limit"} />
+      ) : (
+        <span />
+      )}
       <span
         className={cn(
-          "flex items-center justify-end gap-1 whitespace-nowrap tabular-nums",
+          "flex items-center gap-1 whitespace-nowrap tabular-nums",
           lead ? "text-xs text-foreground" : "text-2xs text-muted-foreground",
         )}
       >
@@ -270,7 +278,8 @@ function Row({
           count={banked.count}
           expiresAt={banked.soonest}
           now={now}
-          expiryClassName="hidden @lg/limits:block"
+          // Pulled in so the count and its expiry read as one figure.
+          expiryClassName="-ms-2.5 hidden text-end @lg/limits:block"
         />
       ) : (
         <>
