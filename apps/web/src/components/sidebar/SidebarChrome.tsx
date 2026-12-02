@@ -1,12 +1,4 @@
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  ChartNoAxesColumnIcon,
-  RotateCcwIcon,
-  SettingsIcon,
-  ZoomInIcon,
-  ZoomOutIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -191,7 +183,6 @@ const RESET_ZOOM_SHORTCUT = {
 function WindowZoomIndicator({ onBackdrop }: { onBackdrop: boolean }) {
   const percent = Math.round(useWindowZoomFactor() * 100);
   if (percent === 100) return null;
-  const ZoomIcon = percent > 100 ? ZoomInIcon : ZoomOutIcon;
   return (
     <SharedTooltipTrigger
       render={
@@ -203,19 +194,13 @@ function WindowZoomIndicator({ onBackdrop }: { onBackdrop: boolean }) {
           )}
           onClick={() => void window.desktopBridge?.resetWindowZoom()}
           size="micro"
-          variant={onBackdrop ? "media-navigation" : "secondary"}
+          variant={onBackdrop ? "media-navigation" : "muted-filled"}
         />
       }
       label={`Reset zoom (${formatShortcutLabel(RESET_ZOOM_SHORTCUT)})`}
       side="bottom"
     >
-      <span className="inline-flex items-center gap-1">
-        <span className="grid opacity-70">
-          <ZoomIcon className="[grid-area:1/1] transition-opacity [button:hover_&]:opacity-0" />
-          <RotateCcwIcon className="[grid-area:1/1] opacity-0 transition-opacity [button:hover_&]:opacity-100" />
-        </span>
-        <span className="tabular-nums">{percent}%</span>
-      </span>
+      <span className="tabular-nums">{percent}%</span>
     </SharedTooltipTrigger>
   );
 }
