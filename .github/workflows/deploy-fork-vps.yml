@@ -72,7 +72,8 @@ jobs:
             echo "No earlier run passed the checks; running every test."
             exit 0
           fi
-          relation="$(gh api "repos/$GITHUB_REPOSITORY/compare/$since...$GITHUB_SHA" --jq .status)"
+          read -r relation ahead < <(gh api "repos/$GITHUB_REPOSITORY/compare/$since...$GITHUB_SHA" \
+            --jq '"\(.status) \(.ahead_by)"')
           case "$relation" in
             ahead | identical) ;;
             *)
@@ -80,7 +81,14 @@ jobs:
               exit 0
               ;;
           esac
-          git fetch --quiet --no-tags --depth=1 origin "$since"
+          # Vitest diffs from the merge base, so the shallow checkout needs the commits
+          # in between; an upstream merge brings hundreds and changes the lockfile anyway.
+          if [ "$ahead" -gt 200 ]; then
+            echo "$since is $ahead commits behind; running every test."
+            exit 0
+          fi
+          git fetch --quiet --no-tags --deepen="$((ahead + 1))" origin "$GITHUB_SHA"
+          git merge-base --is-ancestor "$since" HEAD
           echo "Testing what changed since $since."
           echo "FORK_CHECK_SINCE=$since" >> "$GITHUB_ENV"
 
