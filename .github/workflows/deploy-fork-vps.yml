@@ -57,7 +57,7 @@ jobs:
       # The tests then cover only what changed since that commit (scripts/fork-check.sh).
       # It has to be an ancestor: anything else, or no earlier pass, runs every test.
       - name: Find the last commit that passed the checks
-        if: github.event_name == 'push' && env.SUPERSEDED != 'true'
+        if: env.SUPERSEDED != 'true'
         env: *gh-token
         run: |
           set -euo pipefail
