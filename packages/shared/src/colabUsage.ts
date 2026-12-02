@@ -70,6 +70,8 @@ export interface ColabPace {
   readonly pace: "ahead" | "on" | "under";
   /** Percentage points of the grant between what was spent and an even spend. */
   readonly by: number;
+  /** The same gap as time on the billing month's clock. */
+  readonly byMs: number;
   /** The balance an even spend would have left by now. */
   readonly evenBalance: number;
 }
@@ -606,6 +608,7 @@ export function computeColabPace(input: {
   return {
     pace: gap > 5 ? "ahead" : gap < -5 ? "under" : "on",
     by: Math.round(Math.abs(gap)),
+    byMs: Math.round((Math.abs(gap) / 100) * (plan.nextRefillAt - cycleStart)),
     evenBalance: Math.max(0, balance + spent - even),
   };
 }

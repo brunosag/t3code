@@ -10,6 +10,7 @@ import {
   formatComputeUnits,
   mergeColabUsageSnapshots,
 } from "@t3tools/shared/colabUsage";
+import { paceStandingLabel } from "@t3tools/client-runtime/usage-limit-controls";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { RotateCwIcon, SlidersHorizontalIcon } from "lucide-react";
@@ -386,9 +387,17 @@ function ColabOverviewRow({
         dot: "bg-warning",
       }
     : offPace?.pace === "ahead"
-      ? { label: `${offPace.by}% ahead`, text: "font-medium text-warning", dot: "bg-warning" }
+      ? {
+          label: paceStandingLabel({ ...offPace, out: false }, true),
+          text: "font-medium text-warning",
+          dot: "bg-warning",
+        }
       : offPace
-        ? { label: `${offPace.by}% under`, text: "font-medium text-success", dot: "bg-success" }
+        ? {
+            label: paceStandingLabel({ ...offPace, out: false }, true),
+            text: "font-medium text-success",
+            dot: "bg-success",
+          }
         : null;
 
   return (

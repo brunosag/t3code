@@ -138,14 +138,14 @@ describe("colabUsage analytics", () => {
       ...tracked,
       spends: [{ from: NOW - 10 * DAY, to: NOW - 9 * DAY, amount: 240, hardware: {} }],
     });
-    expect(ahead).toEqual({ pace: "ahead", by: 26, evenBalance: 577.5 });
+    expect(ahead).toEqual({ pace: "ahead", by: 26, byMs: 669_600_000, evenBalance: 577.5 });
 
     // Spend from before the billing date belongs to last month.
     const under = computeColabPace({
       ...tracked,
       spends: [{ from: NOW - 30 * DAY, to: NOW - 29 * DAY, amount: 240, hardware: {} }],
     });
-    expect(under).toEqual({ pace: "under", by: 54, evenBalance: 337.5 });
+    expect(under).toEqual({ pace: "under", by: 54, byMs: 1_404_000_000, evenBalance: 337.5 });
 
     expect(computeColabPace({ ...tracked, spends: [], trackedSince: NOW - 12 * HOUR })).toBeNull();
     expect(

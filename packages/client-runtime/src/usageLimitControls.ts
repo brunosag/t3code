@@ -326,26 +326,41 @@ export interface PaceStanding {
   readonly pace: LimitPace;
   /** Percentage points between the share left and even pace. */
   readonly by: number;
+  /** The same gap as time on the window's clock, when its length is known. */
+  readonly byMs: number | null;
   readonly out: boolean;
 }
 
 export function paceStanding(
-  window: Pick<LimitPoolWindow, "remainingPercent" | "paceRemainingPercent">,
+  window: Pick<LimitPoolWindow, "remainingPercent" | "paceRemainingPercent"> &
+    Partial<Pick<LimitPoolWindow, "windowMs">>,
 ): PaceStanding | null {
   if (window.paceRemainingPercent === null) return null;
   const gap = window.remainingPercent - window.paceRemainingPercent;
+  const by = Math.abs(gap);
   return {
     pace: gap < -5 ? "ahead" : gap > 5 ? "under" : "on",
-    by: Math.abs(gap),
+    by,
+    byMs: window.windowMs ? (by / 100) * window.windowMs : null,
     out: window.remainingPercent <= 0,
   };
 }
 
-/** "On pace", "12% under pace", "8% ahead of pace", or shorter for tight columns. */
+const HOUR_MS = 3_600_000;
+
+/** A pace gap rounded to what it's worth reading: minutes, hours, then days and hours. */
+function paceGap(ms: number): string {
+  if (ms < HOUR_MS) return `${Math.max(1, Math.round(ms / 60_000))}m`;
+  const hours = Math.round(ms / HOUR_MS);
+  if (hours < 24) return `${hours}h`;
+  return hours % 24 === 0 ? `${hours / 24}d` : `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
+/** "On pace", "13h under pace", "1d 2h ahead of pace" (or "8% …" without a clock length), or shorter for tight columns. */
 export function paceStandingLabel(standing: PaceStanding, short = false): string {
   if (standing.out) return "Used up";
   if (standing.pace === "on") return "On pace";
-  if (standing.pace === "under")
-    return short ? `${standing.by}% under` : `${standing.by}% under pace`;
-  return short ? `${standing.by}% ahead` : `${standing.by}% ahead of pace`;
+  const gap = standing.byMs === null ? `${standing.by}%` : paceGap(standing.byMs);
+  if (standing.pace === "under") return short ? `${gap} under` : `${gap} under pace`;
+  return short ? `${gap} ahead` : `${gap} ahead of pace`;
 }

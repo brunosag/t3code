@@ -11,6 +11,7 @@ import {
   formatComputeUnits,
   mergeColabUsageSnapshots,
 } from "@t3tools/shared/colabUsage";
+import { paceStandingLabel } from "@t3tools/client-runtime/usage-limit-controls";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -384,13 +385,13 @@ function ColabOverviewRow({
       }
     : offPace?.pace === "ahead"
       ? {
-          label: `${offPace.by}% ahead of pace`,
+          label: paceStandingLabel({ ...offPace, out: false }, true),
           text: "text-warning-foreground",
           dot: "bg-warning-foreground",
         }
       : offPace
         ? {
-            label: `${offPace.by}% under pace`,
+            label: paceStandingLabel({ ...offPace, out: false }, true),
             text: "text-adaptive-emerald-600-400",
             dot: "bg-adaptive-emerald-600-400",
           }
@@ -408,17 +409,13 @@ function ColabOverviewRow({
           <ColabIcon size={20} />
         </View>
         <View className="min-w-0 flex-1 gap-2">
-          <View className="h-6 flex-row items-center gap-2">
-            <Text className="min-w-0 flex-1 text-[15px] font-t3-medium text-foreground">Colab</Text>
+          <View className="h-6 flex-row items-center gap-3">
             <Text className="text-xs tabular-nums text-foreground-muted">
               <Text className="text-[15px] font-t3-medium text-foreground">
                 {formatComputeUnits(analysis.balance)}
               </Text>{" "}
               CU
             </Text>
-          </View>
-          <ColabTankBar analysis={analysis} now={now} />
-          <View className="flex-row items-center gap-3">
             {secondary ? (
               <View className="min-w-0 shrink flex-row items-center gap-1.5">
                 <View className={cn("size-1.5 rounded-full", secondary.dot)} />
@@ -440,14 +437,15 @@ function ColabOverviewRow({
                 <SymbolView
                   name="arrow.clockwise"
                   size={11}
-                  tintColorClassName="accent-foreground"
+                  tintColorClassName="accent-foreground-muted"
                 />
-                <Text className="text-xs tabular-nums text-foreground">
+                <Text className="text-xs tabular-nums text-foreground-muted">
                   {formatDuration(analysis.plan.nextRefillAt - now)}
                 </Text>
               </View>
             ) : null}
           </View>
+          <ColabTankBar analysis={analysis} now={now} />
         </View>
       </Pressable>
 

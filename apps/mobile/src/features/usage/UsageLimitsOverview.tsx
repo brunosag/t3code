@@ -123,12 +123,6 @@ function OverviewProvider({
         </View>
         <View className="min-w-0 flex-1 gap-4">
           <Limit
-            title={
-              <Text numberOfLines={1} className="min-w-0 shrink">
-                <Text className="text-[15px] font-t3-medium text-foreground">{label}</Text>
-                <Text className="text-xs text-foreground-muted"> {labelOf(lead)}</Text>
-              </Text>
-            }
             window={lead}
             color={color}
             now={now}
@@ -197,7 +191,15 @@ const PACE_TONE: Record<LimitPace | "out", { readonly text: string; readonly dot
 };
 
 /** Whether a limit is being spent faster or slower than its clock runs down. */
-function PaceTag({ standing, lead }: { readonly standing: PaceStanding; readonly lead: boolean }) {
+function PaceTag({
+  standing,
+  lead,
+  short = false,
+}: {
+  readonly standing: PaceStanding;
+  readonly lead: boolean;
+  readonly short?: boolean;
+}) {
   const tone = PACE_TONE[standing.out ? "out" : standing.pace];
   return (
     <View className="min-w-0 shrink flex-row items-center gap-1.5">
@@ -211,13 +213,13 @@ function PaceTag({ standing, lead }: { readonly standing: PaceStanding; readonly
           standing.pace !== "on" && lead && "font-t3-medium",
         )}
       >
-        {paceStandingLabel(standing)}
+        {paceStandingLabel(standing, short)}
       </Text>
     </View>
   );
 }
 
-/** One limit: its name and share left, the bar, then pace, reset and banked resets. */
+/** One limit: share left, pace, banked resets and reset on one line over its bar; the logo names the lead. */
 function Limit({
   title,
   window,
@@ -228,7 +230,7 @@ function Limit({
   text,
   hideReset = false,
 }: {
-  readonly title: ReactNode;
+  readonly title?: ReactNode;
   readonly window: LimitPoolWindow;
   readonly color: string;
   readonly now: number;
@@ -245,9 +247,8 @@ function Limit({
   const meta = lead ? "text-xs" : "text-[11px]";
   return (
     <View className={lead ? "gap-2" : "gap-1.5"}>
-      <View className="h-6 flex-row items-center gap-2">
+      <View className="h-6 flex-row items-center gap-3">
         {title}
-        <View className="flex-1" />
         <Text className={cn("tabular-nums", meta, "text-foreground-muted")}>
           <Text
             className={cn(
@@ -259,6 +260,28 @@ function Limit({
           </Text>{" "}
           left
         </Text>
+        {offPace ? <PaceTag standing={offPace} lead={lead} short /> : null}
+        <View className="flex-1" />
+        {banked ? (
+          <BankedTicket
+            count={banked.count}
+            expiresAt={banked.soonest}
+            now={now}
+            showExpiry={wide}
+          />
+        ) : null}
+        {reset !== undefined ? (
+          <View className="flex-row items-center gap-1">
+            <SymbolView
+              name="arrow.clockwise"
+              size={lead ? 11 : 10}
+              tintColorClassName="accent-foreground-muted"
+            />
+            <Text numberOfLines={1} className={cn("tabular-nums text-foreground-muted", meta)}>
+              {formatDuration(reset - now)}
+            </Text>
+          </View>
+        ) : null}
       </View>
       <LimitBar
         color={color}
@@ -267,34 +290,6 @@ function Limit({
         size={lead ? "lead" : "slim"}
         label={`${text}: ${window.remainingPercent}% left`}
       />
-      {offPace || reset !== undefined || banked ? (
-        <View className="flex-row items-center gap-3">
-          {offPace ? <PaceTag standing={offPace} lead={lead} /> : null}
-          <View className="flex-1" />
-          {reset !== undefined ? (
-            <View className="flex-row items-center gap-1">
-              <SymbolView
-                name="arrow.clockwise"
-                size={lead ? 11 : 10}
-                tintColorClassName="accent-foreground-muted"
-              />
-              <Text numberOfLines={1} className={cn("tabular-nums text-foreground-muted", meta)}>
-                {formatDuration(reset - now)}
-              </Text>
-            </View>
-          ) : null}
-          {banked ? (
-            <View className="flex-row items-center gap-1.5">
-              <BankedTicket
-                count={banked.count}
-                expiresAt={banked.soonest}
-                now={now}
-                showExpiry={wide}
-              />
-            </View>
-          ) : null}
-        </View>
-      ) : null}
     </View>
   );
 }

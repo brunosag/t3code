@@ -680,6 +680,8 @@ export interface LimitPoolWindow {
   readonly usedPercent: number;
   readonly pace: LimitPace | null;
   readonly paceRemainingPercent: number | null;
+  /** How long the window runs from reset to reset, when its accounts report it. */
+  readonly windowMs: number | null;
   readonly resets: ReadonlyArray<{
     readonly member: LimitPoolMember;
     readonly at: number;
@@ -968,6 +970,7 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
       remainingPercent: Math.round(100 - usedPercent),
       pace: meanElapsed === null ? null : paceOfShares(timedUsed, meanElapsed),
       paceRemainingPercent: meanElapsed === null ? null : Math.round((1 - meanElapsed) * 100),
+      windowMs: windowLength(members),
       resets,
     };
   });
@@ -982,6 +985,12 @@ function limitsNotice(limits: ServerProviderUsageLimits): string | null {
     return limits.unavailable.message ?? "Could not read limits.";
   }
   return limits.windows.length === 0 ? "No limits reported." : null;
+}
+
+function windowLength(members: readonly LimitPoolMember[]): number | null {
+  const minutes = members.find((member) => (member.window.windowDurationMins ?? 0) > 0)?.window
+    .windowDurationMins;
+  return minutes === undefined ? null : minutes * MINUTE;
 }
 
 export function remainingPercent(window: ServerProviderUsageWindow): number {

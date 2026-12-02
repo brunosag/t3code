@@ -91,9 +91,9 @@ describe("pace standing", () => {
     paceStanding({ remainingPercent, paceRemainingPercent });
 
   it("reads the gap between the bar and its even-pace tick", () => {
-    expect(at(98, 95)).toEqual({ pace: "on", by: 3, out: false });
-    expect(at(60, 40)).toEqual({ pace: "under", by: 20, out: false });
-    expect(at(21, 50)).toEqual({ pace: "ahead", by: 29, out: false });
+    expect(at(98, 95)).toEqual({ pace: "on", by: 3, byMs: null, out: false });
+    expect(at(60, 40)).toEqual({ pace: "under", by: 20, byMs: null, out: false });
+    expect(at(21, 50)).toEqual({ pace: "ahead", by: 29, byMs: null, out: false });
     expect(at(50, null)).toBeNull();
   });
 
@@ -103,6 +103,15 @@ describe("pace standing", () => {
     expect(paceStandingLabel(at(21, 50)!)).toBe("29% ahead of pace");
     expect(paceStandingLabel(at(21, 50)!, true)).toBe("29% ahead");
     expect(paceStandingLabel(at(0, 30)!)).toBe("Used up");
+  });
+
+  it("reads the gap as time on the window's clock when its length is known", () => {
+    const week = 7 * 24 * 3_600_000;
+    const timed = (remainingPercent: number, paceRemainingPercent: number, windowMs: number) =>
+      paceStandingLabel(paceStanding({ remainingPercent, paceRemainingPercent, windowMs })!);
+    expect(timed(80, 88, week)).toBe("13h ahead of pace");
+    expect(timed(60, 40, week)).toBe("1d 10h under pace");
+    expect(timed(40, 50, 5 * 3_600_000)).toBe("30m ahead of pace");
   });
 });
 

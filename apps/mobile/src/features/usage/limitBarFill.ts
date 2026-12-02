@@ -1,5 +1,12 @@
-/** The lightness a colorless fill gets; colored fills sit below it. Matches web's `LIMIT_BAR_TONE`. */
-const LIMIT_BAR_LIGHTNESS = { light: 0.66, dark: 0.8 } as const;
+/**
+ * The lightness a colorless fill gets (colored fills sit below it), how much warm colors are dimmed
+ * and how much chroma is added. Dark matches web's `LIMIT_BAR_TONE`; light is brighter and more
+ * saturated than web's on the phone.
+ */
+const LIMIT_BAR_TONE = {
+  light: { lightness: 0.72, warmDim: 0.6, chroma: 1.15 },
+  dark: { lightness: 0.8, warmDim: 1, chroma: 1 },
+} as const;
 
 const toLinear = (channel: number) =>
   channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
@@ -43,14 +50,15 @@ function oklchToHex(lightness: number, chroma: number, hue: number) {
 }
 
 /**
- * A provider's `#rrggbb` color at the shared bar brightness, keeping its hue and saturation, as
- * web's `limitBarFill` does in CSS. Saturated colors look brighter than a gray of equal lightness,
+ * A provider's `#rrggbb` color at the shared bar brightness, keeping its hue, as web's
+ * `limitBarFill` does in CSS. Saturated colors look brighter than a gray of equal lightness,
  * warm ones most, so they get less of it.
  */
 export function limitBarFill(color: string, scheme: "light" | "dark") {
   if (!/^#[0-9a-f]{6}$/i.test(color)) return color;
   const { c, h } = hexToOklch(color);
+  const tone = LIMIT_BAR_TONE[scheme];
   const lightness =
-    LIMIT_BAR_LIGHTNESS[scheme] - c * (0.2 + 0.6 * Math.cos(h - (355 * Math.PI) / 180));
-  return oklchToHex(lightness, c, h);
+    tone.lightness - tone.warmDim * c * (0.2 + 0.6 * Math.cos(h - (355 * Math.PI) / 180));
+  return oklchToHex(lightness, c * tone.chroma, h);
 }
