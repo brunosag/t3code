@@ -75,10 +75,9 @@ export function UsageLimitsOverview({
   const [redeeming, setRedeeming] = useState<Redeeming | null>(null);
   const [confirming, setConfirming] = useState(false);
   return (
-    <div className="@container/limits flex flex-1 flex-col">
-      {/* The providers fill the first row, so whatever follows them sits at the bottom of the tab. */}
-      <div className="grid flex-1 grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto] grid-rows-[1fr_auto] items-center gap-x-3 @lg/limits:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto_auto] @lg/limits:gap-x-4">
-        <div className="col-span-full grid grid-cols-subgrid items-center self-start">
+    <div className="@container/limits flex flex-col">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto] items-center gap-x-3 @lg/limits:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto_auto] @lg/limits:gap-x-4">
+        <div className="col-span-full grid grid-cols-subgrid items-center">
           {pools.map((entry) => (
             <OverviewProvider
               key={entry.pool.driver}

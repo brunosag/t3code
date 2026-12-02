@@ -583,19 +583,16 @@ export function UsagePage() {
   );
 
   return (
-    <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef}>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef} fitContent>
+      {/* A grid, so the scroll area gets a definite height while the modal sizes to its content. */}
+      <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)]">
         <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
           {topbarContent}
           <AppRouteModalClose />
         </header>
 
-        {/* A size container, so the limits overview can reach the bottom of the tab (cqh). */}
-        <ScrollArea className="min-h-0 flex-1 [container-type:size]" observeContent>
-          <WorkspacePageContainer
-            width="wide"
-            className={showingLimits ? "min-h-[100cqh]" : undefined}
-          >
+        <ScrollArea className="min-h-0" observeContent>
+          <WorkspacePageContainer width="wide">
             {accessPrompts.length > 0 ? (
               <UsageAccessQuestion prompts={accessPrompts} />
             ) : selectedEnvironments.length === 0 ? (
