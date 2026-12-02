@@ -1907,6 +1907,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           openai: SECRET_REDACTED,
           xai: SECRET_REDACTED,
           openrouter: "",
+          neon: "",
           gemini: "",
         });
         assert.equal(legacy.sourceControlHosts.bitbucket?.accessToken, SECRET_REDACTED);
@@ -1952,6 +1953,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           openai: usageReference,
           xai: "literal-fixture",
           openrouter: "",
+          neon: "",
           gemini: "",
         });
         assert.deepEqual(echoed.easDeviceHosts[0]?.accessToken, easReference);
@@ -2192,6 +2194,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         openai: "",
         xai: work,
         openrouter: "",
+        neon: "",
         gemini: "",
       });
       assert.equal(removed.easDeviceHosts[0]?.accessToken, "");
@@ -2206,6 +2209,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         "cloudSpeechCredentials.openai",
         "cloudSpeechCredentials.xai",
         "cloudSpeechCredentials.openrouter",
+        "cloudSpeechCredentials.neon",
         "cloudSpeechCredentials.gemini",
         "easDeviceHosts.[].accessToken",
         "simlockDeviceHosts.[].agentToken",

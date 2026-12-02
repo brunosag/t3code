@@ -503,7 +503,7 @@ export const VoiceTranscriptionDestination = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("cloud"),
     environmentId: EnvironmentId,
-    provider: Schema.Literals(["openai", "xai"]),
+    provider: Schema.Literals(["openai", "xai", "neon"]),
   }),
   Schema.Struct({
     kind: Schema.Literal("cloud"),
@@ -1527,6 +1527,8 @@ export const CloudSpeechCredentials = Schema.Struct({
   openai: CloudSpeechCredential,
   xai: CloudSpeechCredential,
   openrouter: CloudSpeechCredential,
+  /** A client key of the CLIProxy hub that transcribes with Gemini 4 Neon. */
+  neon: CloudSpeechCredential,
   /** Speaks read aloud's Gemini voices; not a transcription provider. */
   gemini: CloudSpeechCredential,
 });
@@ -1579,7 +1581,9 @@ export const ServerSettings = Schema.Struct({
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
-    Schema.withDecodingDefault(Effect.succeed({ openai: "", xai: "", openrouter: "", gemini: "" })),
+    Schema.withDecodingDefault(
+      Effect.succeed({ openai: "", xai: "", openrouter: "", neon: "", gemini: "" }),
+    ),
   ),
   speechModelId: Schema.String.pipe(
     Schema.withDecodingDefault(Effect.succeed("handy-computer/parakeet-unified-en-0.6b-gguf")),
@@ -2069,6 +2073,7 @@ export const ServerSettingsPatch = Schema.Struct({
       openai: Schema.optionalKey(SettingsSecretValue),
       xai: Schema.optionalKey(SettingsSecretValue),
       openrouter: Schema.optionalKey(SettingsSecretValue),
+      neon: Schema.optionalKey(SettingsSecretValue),
       gemini: Schema.optionalKey(SettingsSecretValue),
     }),
   ),

@@ -180,6 +180,7 @@ it.effect("reads a collected reference again once it is invalidated", () =>
           openai: source("voice#key"),
           xai: "",
           openrouter: "",
+          neon: "",
           gemini: "",
         },
         usageLimitSources,

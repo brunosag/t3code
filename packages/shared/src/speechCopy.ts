@@ -8,6 +8,8 @@ export function cloudSpeechDisclosure(
   environment: string,
   resolve: MFunctionType = mFallback,
 ) {
+  if (provider === "neon")
+    return `After you stop, ${environment} sends your recording and vocabulary to Gemini 4 Neon through its CLIProxy hub, using the hub's Antigravity login.`;
   return provider === "openrouter"
     ? resolve(
         msg(

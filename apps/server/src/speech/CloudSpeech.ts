@@ -32,6 +32,28 @@ const endpoints = {
   xai: { url: "https://api.x.ai/v1/stt", model: "grok-voice-transcribe-2.0" },
   openrouter: { url: "https://openrouter.ai/api/v1/audio/transcriptions" },
 };
+/** Gemini 4 Neon at low thinking effort, as Shin transcribes its voice notes. */
+const NEON_TRANSCRIPTION_MODEL = "gemini-4-neon-xhigh(low)";
+const NeonResponse = Schema.Struct({
+  candidates: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        content: Schema.optional(
+          Schema.Struct({
+            parts: Schema.optional(
+              Schema.Array(
+                Schema.Struct({
+                  text: Schema.optional(Schema.String),
+                  thought: Schema.optional(Schema.Boolean),
+                }),
+              ),
+            ),
+          }),
+        ),
+      }),
+    ),
+  ),
+});
 const OPENROUTER_CATALOG_URL =
   "https://openrouter.ai/api/v1/models?output_modalities=transcription&zdr=true";
 const isApiKey = Schema.is(CloudSpeechApiKey);
@@ -104,6 +126,36 @@ function openRouterBody(model: string, audio: ArrayBuffer, language: string) {
   });
 }
 
+/** Shin's clean-verbatim instructions, with T3's vocabulary in place of Shin's dictionary. */
+function neonTranscriptionPrompt(language: string, options: SpeechTranscriptionOptions) {
+  const lines = [
+    options.speechTranslateToEnglish
+      ? "Transcribe this dictated message in clean verbatim, translated into English."
+      : language === "auto"
+        ? "Transcribe this dictated message in clean verbatim, in the language spoken."
+        : `Transcribe this dictated message in clean verbatim. The speaker speaks ${new Intl.DisplayNames(["en"], { type: "language" }).of(language) ?? language}.`,
+    "Rules:",
+    '- Keep the speaker\'s natural voice, casual wording, and conversational expressions ("you know", "I don\'t know", "right?"). Do NOT rewrite sentences into formal prose or summarize.',
+    '- Clean up speech disfluencies: remove stutters, repeated words ("on a on a" -> "on a", "and and" -> "and"), and cut-off false starts.',
+    '- Use clean punctuation, standard spellings ("because" not "cuz"), and paragraph breaks where the topic shifts.',
+    "- If the recording contains no intelligible speech (only silence or background noise), output an empty string.",
+  ];
+  if (options.speechCorrectionWord)
+    lines.push(
+      `- When the speaker says "${options.speechCorrectionWord}", keep that word exactly as said: a later step acts on it.`,
+    );
+  const vocabulary = [
+    ...(options.speechHints ?? []).map((term) => `  - ${term}`),
+    ...options.speechCustomWords.map(({ term, aliases }) =>
+      aliases.length ? `  - ${term} (may sound like: ${aliases.join(", ")})` : `  - ${term}`,
+    ),
+  ];
+  if (vocabulary.length)
+    lines.push("- Personal vocabulary (use these exact spellings when spoken):", ...vocabulary);
+  lines.push("Output only the transcript text, nothing else.");
+  return lines.join("\n");
+}
+
 export class CloudSpeech extends Context.Service<
   CloudSpeech,
   {
@@ -133,10 +185,11 @@ export const layer = Layer.effect(
       Effect.map((value) => value.cloudSpeechCredentials),
     );
     const configured = credentials.pipe(
-      Effect.map(({ openai, xai, openrouter }) => ({
+      Effect.map(({ openai, xai, openrouter, neon }) => ({
         openai: Boolean(openai),
         xai: Boolean(xai),
         openrouter: Boolean(openrouter),
+        neon: Boolean(neon),
       })),
     );
     const execute = (request: HttpClientRequest.HttpClientRequest) =>
@@ -190,6 +243,15 @@ export const layer = Layer.effect(
       ) {
         const source = (yield* credentials)[provider];
         if (!source) return yield* new CloudSpeechError({ provider, reason: "missing-key" });
+        // The pool's address comes from the CLIProxy hub the Limits view already reads.
+        const hub =
+          provider === "neon"
+            ? Object.values((yield* settings.getSettings).usageLimitSources).find(
+                (source) => source.kind === "cliproxy" && source.enabled,
+              )
+            : undefined;
+        if (provider === "neon" && !hub)
+          return yield* new CloudSpeechError({ provider, reason: "missing-hub" });
         if (provider === "openrouter" && (!model || !isModelId(model)))
           return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
         const samples = yield* Effect.try({
@@ -211,12 +273,36 @@ export const layer = Layer.effect(
         );
         if (!isApiKey(key)) return yield* unreadable();
         const audio = wave(samples);
-        const request = HttpClientRequest.post(endpoints[provider].url).pipe(
-          HttpClientRequest.bearerToken(Redacted.make(key)),
-          provider === "openrouter"
-            ? openRouterBody(model!, audio, language)
-            : audioBody(provider, audio, language, options),
-        );
+        const request =
+          provider === "neon"
+            ? HttpClientRequest.post(
+                `${hub!.url.replace(/\/+$/, "")}/v1beta/models/${encodeURIComponent(NEON_TRANSCRIPTION_MODEL)}:generateContent`,
+              ).pipe(
+                HttpClientRequest.setHeader("x-goog-api-key", key),
+                HttpClientRequest.bodyJsonUnsafe({
+                  contents: [
+                    {
+                      role: "user",
+                      parts: [
+                        {
+                          inlineData: {
+                            mimeType: "audio/wav",
+                            data: Buffer.from(audio).toString("base64"),
+                          },
+                        },
+                        { text: neonTranscriptionPrompt(language, options) },
+                      ],
+                    },
+                  ],
+                  generationConfig: { temperature: 0 },
+                }),
+              )
+            : HttpClientRequest.post(endpoints[provider].url).pipe(
+                HttpClientRequest.bearerToken(Redacted.make(key)),
+                provider === "openrouter"
+                  ? openRouterBody(model!, audio, language)
+                  : audioBody(provider, audio, language, options),
+              );
         const unavailable = () => new CloudSpeechError({ provider, reason: "unavailable" });
         // A catalog fetch or vault lookup may have outlived the credential it started with.
         const current = (yield* credentials)[provider];
@@ -238,6 +324,17 @@ export const layer = Layer.effect(
                     ? "model-unavailable"
                     : "unavailable",
           });
+        if (provider === "neon") {
+          const { candidates } = yield* HttpClientResponse.schemaBodyJson(NeonResponse)(
+            response,
+          ).pipe(Effect.mapError(unavailable));
+          // The prompt already asks for clean verbatim, so T3's filler-word pass would only undo it.
+          return (candidates?.[0]?.content?.parts ?? [])
+            .filter((part) => !part.thought)
+            .map((part) => part.text ?? "")
+            .join("")
+            .trim();
+        }
         const { text } = yield* HttpClientResponse.schemaBodyJson(
           EnvironmentSpeechTranscriptionResult,
         )(response).pipe(Effect.mapError(unavailable));

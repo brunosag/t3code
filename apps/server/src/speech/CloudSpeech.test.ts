@@ -1,5 +1,9 @@
 import { it } from "@effect/vitest";
-import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, SecretProviderId } from "@t3tools/contracts";
+import {
+  DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+  SecretProviderId,
+  UsageLimitSourceId,
+} from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -52,7 +56,12 @@ it.effect.each(["openai", "xai"] as const)("sends only to %s using its own saved
     yield* service.setKey(provider === "openai" ? "xai" : "openai", Redacted.make("other"));
     expect((yield* Effect.flip(transcribe()))._tag).toBe("CloudSpeechError");
     yield* service.setKey(provider, Redacted.make("chosen"));
-    expect(yield* service.configured).toEqual({ openai: true, xai: true, openrouter: false });
+    expect(yield* service.configured).toEqual({
+      openai: true,
+      xai: true,
+      openrouter: false,
+      neon: false,
+    });
     yield* Effect.flip(transcribe(new Uint8Array(3)));
     expect(upstream).not.toHaveBeenCalled();
     expect(yield* transcribe()).toBe("hello");
@@ -203,5 +212,85 @@ it.effect("removing a key while a catalog read is pending prevents the upload", 
     const exit = yield* Fiber.await(job);
     expect(uploads).toEqual([]);
     expect(exit._tag).toBe("Failure");
+  }),
+);
+
+it.effect("transcribes with Gemini 4 Neon through the enabled CLIProxy hub's Gemini endpoint", () =>
+  Effect.gen(function* () {
+    const upstream = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [{ text: "thinking", thought: true }, { text: " Hello, T3 Code. " }],
+            },
+          },
+        ],
+      }),
+    );
+    const transcribe = (
+      hubs: Parameters<typeof ServerSettings.ServerSettingsService.layerTest>[0],
+    ) =>
+      Effect.gen(function* () {
+        const service = yield* CloudSpeech.CloudSpeech;
+        yield* service.setKey("neon", Redacted.make("pool-client"));
+        return yield* service
+          .transcribe("neon", new Uint8Array(new Float32Array([0, 0.5]).buffer), {
+            ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+            speechCustomWords: [{ term: "T3 Code", aliases: ["tea three code"] }],
+            speechHints: ["genesis"],
+          })
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+      }).pipe(
+        Effect.provide(
+          CloudSpeech.layer.pipe(
+            Layer.provide(FetchHttpClient.layer),
+            Layer.provide(ServerSettings.ServerSettingsService.layerTest(hubs)),
+            Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
+          ),
+        ),
+      );
+    expect(yield* Effect.flip(transcribe({}))).toMatchObject({ reason: "missing-hub" });
+    expect(
+      yield* Effect.flip(
+        transcribe({
+          usageLimitSources: {
+            [UsageLimitSourceId.make("off")]: {
+              kind: "cliproxy",
+              url: "http://off",
+              managementKey: "",
+              enabled: false,
+            },
+          },
+        }),
+      ),
+    ).toMatchObject({ reason: "missing-hub" });
+    expect(upstream).not.toHaveBeenCalled();
+    expect(
+      yield* transcribe({
+        usageLimitSources: {
+          [UsageLimitSourceId.make("pool")]: {
+            kind: "cliproxy",
+            url: "http://127.0.0.1:8317/",
+            managementKey: "",
+            enabled: true,
+          },
+        },
+      }),
+    ).toBe("Hello, T3 Code.");
+    const [url, init] = upstream.mock.calls[0]!;
+    expect(String(url)).toBe(
+      "http://127.0.0.1:8317/v1beta/models/gemini-4-neon-xhigh(low):generateContent",
+    );
+    const headers = new Headers(init?.headers);
+    expect(headers.get("x-goog-api-key")).toBe("pool-client");
+    expect(headers.get("authorization")).toBeNull();
+    const body = JSON.parse(yield* Effect.promise(() => new Response(init?.body).text()));
+    const [audio, prompt] = body.contents[0].parts;
+    expect(audio.inlineData.mimeType).toBe("audio/wav");
+    expect(Buffer.from(audio.inlineData.data, "base64").toString("ascii", 0, 4)).toBe("RIFF");
+    expect(prompt.text).toContain("clean verbatim");
+    expect(prompt.text).toContain("  - genesis");
+    expect(prompt.text).toContain("  - T3 Code (may sound like: tea three code)");
   }),
 );

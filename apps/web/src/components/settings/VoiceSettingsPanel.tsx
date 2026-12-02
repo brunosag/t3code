@@ -143,10 +143,10 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 const OFF = "off";
 const DEVICE = "device";
 function CloudSpeechLogo({ provider }: { provider: CloudSpeechProvider }) {
-  if (provider === "openai")
+  if (provider === "openai" || provider === "neon")
     return (
       <ProviderInstanceIcon
-        driverKind={ProviderDriverKind.make("codex")}
+        driverKind={ProviderDriverKind.make(provider === "neon" ? "antigravity" : "codex")}
         displayName={CLOUD_SPEECH_LABELS[provider]}
         iconClassName="size-4"
       />
