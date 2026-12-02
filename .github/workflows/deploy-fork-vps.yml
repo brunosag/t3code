@@ -1,9 +1,9 @@
 name: Deploy fork to vps
 
-# Fork-only pipeline: push bsag -> test, build, and install the server on
-# the vps VPS through the stock service launcher. The host details live in
-# ~/local/t3-pi/DEPLOYMENT.md on the VPS (base dir, drop-in port, Tailscale Serve,
-# rollback recipe).
+# Fork-only pipeline: push bsag -> check, and in parallel build and stage the
+# server on the vps VPS; once both pass, select the staged version through the
+# stock service launcher. The host details live in ~/local/t3-pi/DEPLOYMENT.md
+# on the VPS (base dir, drop-in port, Tailscale Serve, rollback recipe).
 on:
   push:
     branches:
@@ -12,6 +12,8 @@ on:
 
 permissions:
   contents: read
+  # Reads earlier runs of this workflow to find the last commit that passed the checks.
+  actions: read
 
 # Never run two deploys at once: both would install and restart the same service.
 concurrency:
@@ -19,10 +21,86 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Test, build, deploy
+  check:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      passed: ${{ steps.checks.outcome == 'success' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          # .repos/ is the vendored read-only reference tree; nothing here reads it.
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      # Runs in this group go one at a time and only the newest push waits, so once bsag
+      # moves on, the waiting run deploys a commit that contains this one; stop early for it.
+      # The same check runs before staging and before activating.
+      - name: Stop if a newer push is waiting
+        if: github.event_name == 'push'
+        env: &gh-token
+          GH_TOKEN: ${{ github.token }}
+        run: &superseded |
+          head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/bsag" --jq .object.sha)"
+          if [ -n "$head" ] && [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::bsag moved to $head; its run deploys instead of this one."
+            echo "SUPERSEDED=true" >> "$GITHUB_ENV"
+          fi
+
+      # The tests then cover only what changed since that commit (scripts/fork-check.sh).
+      # It has to be an ancestor: anything else, or no earlier pass, runs every test.
+      - name: Find the last commit that passed the checks
+        if: github.event_name == 'push' && env.SUPERSEDED != 'true'
+        env: *gh-token
+        run: |
+          set -euo pipefail
+          since=""
+          while read -r run sha; do
+            passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
+              --jq 'any(.jobs[].steps[]?; .name == "Fork checks" and .conclusion == "success")')"
+            if [ "$passed" = true ]; then since="$sha"; break; fi
+          done < <(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-fork-vps.yml/runs?branch=bsag&status=completed&per_page=30" \
+            --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')
+          if [ -z "$since" ]; then
+            echo "No earlier run passed the checks; running every test."
+            exit 0
+          fi
+          relation="$(gh api "repos/$GITHUB_REPOSITORY/compare/$since...$GITHUB_SHA" --jq .status)"
+          case "$relation" in
+            ahead | identical) ;;
+            *)
+              echo "$since is not an ancestor of this commit ($relation); running every test."
+              exit 0
+              ;;
+          esac
+          git fetch --quiet --no-tags --depth=1 origin "$since"
+          echo "Testing what changed since $since."
+          echo "FORK_CHECK_SINCE=$since" >> "$GITHUB_ENV"
+
+      - name: Setup Vite+
+        if: env.SUPERSEDED != 'true'
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: true
+
+      - name: Fork checks
+        id: checks
+        if: env.SUPERSEDED != 'true'
+        run: scripts/fork-check.sh
+
+  stage:
+    name: Build and stage
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      staged: ${{ steps.stage.outcome == 'success' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -46,27 +124,18 @@ jobs:
           fi
           exit "$missing"
 
+      - name: Stop if a newer push is waiting
+        if: github.event_name == 'push'
+        env: *gh-token
+        run: *superseded
+
       - name: Setup Vite+
+        if: env.SUPERSEDED != 'true'
         uses: voidzero-dev/setup-vp@v1
         with:
           node-version-file: package.json
           cache: true
           run-install: true
-
-      # Runs in this group go one at a time and only the newest push waits, so once bsag
-      # moves on, the waiting run deploys a commit that contains this one; stop early for it.
-      - name: Stop if a newer push is waiting
-        if: github.event_name == 'push' && env.SUPERSEDED != 'true'
-        run: |
-          head="$(git ls-remote origin refs/heads/bsag | cut -f1)"
-          if [ -n "$head" ] && [ "$head" != "$GITHUB_SHA" ]; then
-            echo "::notice::bsag moved to $head; its run deploys instead of this one."
-            echo "SUPERSEDED=true" >> "$GITHUB_ENV"
-          fi
-
-      - name: Fork checks
-        if: env.SUPERSEDED != 'true'
-        run: scripts/fork-check.sh
 
       # The version has to be set before the build: bin.mjs reports it from a
       # build-time inline, and the service launcher keys runtime/versions/<version>
@@ -151,14 +220,10 @@ jobs:
           echo "tgz=$tgz" >> "$GITHUB_OUTPUT"
           wc -l < "$RUNNER_TEMP/t3-tar-list.txt" | sed 's/^/entries: /'
 
-      - name: Stop if a newer push is waiting (before deploy)
+      - name: Stop if a newer push is waiting (before staging)
         if: github.event_name == 'push' && env.SUPERSEDED != 'true'
-        run: |
-          head="$(git ls-remote origin refs/heads/bsag | cut -f1)"
-          if [ -n "$head" ] && [ "$head" != "$GITHUB_SHA" ]; then
-            echo "::notice::bsag moved to $head; its run deploys instead of this one."
-            echo "SUPERSEDED=true" >> "$GITHUB_ENV"
-          fi
+        env: *gh-token
+        run: *superseded
 
       - name: Connect to tailnet
         if: env.SUPERSEDED != 'true'
@@ -171,15 +236,12 @@ jobs:
           # propagation is eventually consistent, so an immediate ssh can race it.
           ping: ${{ vars.VPS_HOST }}
 
-      - name: Deploy to vps
+      - name: Connect to vps
         if: env.SUPERSEDED != 'true'
-        env:
+        env: &ssh-env
           DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
           VPS_HOST: ${{ vars.VPS_HOST }}
-          VPS_USER: ${{ vars.VPS_USER }}
-          VERSION: ${{ steps.version.outputs.version }}
-          TGZ: ${{ steps.pack.outputs.tgz }}
-        run: |
+        run: &ssh-setup |
           set -euo pipefail
           for attempt in $(seq 1 12); do
             if timeout 5 bash -c "</dev/tcp/$VPS_HOST/22" 2>/dev/null; then break; fi
@@ -190,37 +252,52 @@ jobs:
             fi
             sleep 5
           done
-
           mkdir -p ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -t ed25519 "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          cat > ~/.ssh/config <<'CONFIG'
+          Host *
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            BatchMode yes
+            ConnectTimeout 20
+            ServerAliveInterval 30
+            ServerAliveCountMax 6
+          CONFIG
 
-          ssh_opts=(-i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=6)
-          scp "${ssh_opts[@]}" "$TGZ" "$VPS_USER@$VPS_HOST:local/t3-pi/releases/"
+      # Installs into runtime/versions/<version> without selecting it: the
+      # activate job does that once the checks pass, and the retention prune
+      # removes a runtime that was staged but never activated.
+      - name: Stage on vps
+        id: stage
+        if: env.SUPERSEDED != 'true'
+        env:
+          VPS_HOST: ${{ vars.VPS_HOST }}
+          VPS_USER: ${{ vars.VPS_USER }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TGZ: ${{ steps.pack.outputs.tgz }}
+        run: |
+          set -euo pipefail
+          scp "$TGZ" "$VPS_USER@$VPS_HOST:local/t3-pi/releases/"
           # npm skips pnpm patches, and these packages load from disk on the host, so it applies them.
           # fff-node's adds the async methods file search calls; Cursor's carries upstream fixes.
           # node-pty's only touches Windows code.
           for patch in "patches/@ff-labs__fff-node@0.11.0.patch" "patches/@cursor__sdk@1.5.3.patch"; do
-            scp "${ssh_opts[@]}" "$patch" "$VPS_USER@$VPS_HOST:local/t3-pi/releases/t3-$VERSION.${patch#patches/}"
+            scp "$patch" "$VPS_USER@$VPS_HOST:local/t3-pi/releases/t3-$VERSION.${patch#patches/}"
           done
+          lock_hash="$(sha256sum pnpm-lock.yaml | cut -d' ' -f1)"
 
-          # Installs into runtime/versions/<version> with the preseed sentinel, then
-          # hands off to the fork CLI. --allow-downgrade is required here: the
-          # launcher compares versions with a semver-style comparator, and a hex
-          # sha suffix is not chronological, so a newer build can sort below the
-          # installed one. This workflow's whole job is to install the pushed
-          # commit, and the preseed plus .install-complete is what keeps the stock
-          # installer from replacing the fork with the registry package.
-          #
           # The install is bounded on both ends — a host-side timeout on npm and a
           # timeout on the session — because a stalled install used to sit until
           # the job's own 45-minute timeout killed the runner mid-run, which
           # orphaned npm on the host and left that user unable to open a session.
-          timeout 1500 ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "VERSION=$(printf '%q' "$VERSION") bash -s" <<'REMOTE'
+          timeout 1500 ssh "$VPS_USER@$VPS_HOST" "VERSION=$(printf '%q' "$VERSION") LOCK_HASH=$lock_hash bash -s" <<'REMOTE'
           set -euo pipefail
           BASE="$HOME/local/t3-pi"
           RUNTIME="$BASE/runtime/versions/$VERSION"
+          TGZ="$BASE/releases/t3-$VERSION.tgz"
           umask 077
 
           test -n "$VERSION" || { echo "VERSION is required" >&2; exit 1; }
@@ -235,30 +312,32 @@ jobs:
             *) echo "refusing to install outside $BASE/runtime/versions" >&2; exit 1 ;;
           esac
 
-          # A failed install leaves nothing behind. The runtime only stops being
-          # removable once .install-complete exists, so a run that dies in npm
-          # never leaves a husk for the next deploy (or the retention prune) to
-          # trip over. Only this version's directory is ever touched.
-          cleanup_incomplete_runtime() {
+          # A rerun of an already activated version leaves it as it is.
+          if [ -f "$RUNTIME/.install-complete" ]; then
+            echo "$VERSION is already installed"
+            rm -f -- "$BASE/releases/t3-$VERSION."*.patch
+            exit 0
+          fi
+
+          # A failed stage leaves nothing behind, so the next deploy and the
+          # retention prune never trip over a husk. Only this version's
+          # directory is ever touched.
+          cleanup_failed_stage() {
             status="$?"
             if [ "$status" -ne 0 ] && [ ! -f "$RUNTIME/.install-complete" ]; then
-              echo "removing the incomplete runtime at $RUNTIME" >&2
+              echo "removing the failed stage at $RUNTIME" >&2
               rm -rf -- "$RUNTIME"
             fi
             return "$status"
           }
-          trap cleanup_incomplete_runtime EXIT
-
+          trap cleanup_failed_stage EXIT
+          rm -rf -- "$RUNTIME"
           mkdir -p "$RUNTIME"
-          # Preseeding the runtime plus .install-complete is what stops the stock
-          # pinned-runtime installer from replacing this fork with the registry
-          # package (see DEPLOYMENT.md on the host).
-          #
+
           # npm installs only the package's dependencies and tar unpacks the package
           # itself: npm spends over a minute on a local tarball this size, against
           # seconds for tar. The unpack comes after npm, which prunes what its
           # package.json does not list.
-          TGZ="$BASE/releases/t3-$VERSION.tgz"
           tar -xzOf "$TGZ" package/package.json | node -e '
             const pkg = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
             const runtime = {
@@ -268,27 +347,44 @@ jobs:
             };
             process.stdout.write(JSON.stringify(runtime, null, 2) + "\n");
           ' > "$RUNTIME/package.json"
-          # Bounded on the host, not just the runner: killing the ssh session must
-          # not leave npm running in this user's session (a genuine run is under a
-          # minute, not an hour).
-          timeout --kill-after=30s 900s npm install --prefix "$RUNTIME" --no-fund --no-audit
+
+          # Most deploys change neither the dependencies, the patches, nor the
+          # lockfile, so they hard-link the active version's patched node_modules
+          # instead of installing. Neither npm nor patch runs on a linked tree, so
+          # nothing writes through the links into the version that is running.
+          deps_key="$({ cat "$RUNTIME/package.json" "$BASE/releases/t3-$VERSION."*.patch; printf '%s\n' "$LOCK_HASH"; } | sha256sum | cut -d' ' -f1)"
+          active="$(sed -n 's/.*"activeVersion": *"\([^"]*\)".*/\1/p' "$BASE/runtime/service-state.json" | head -1)"
+          ACTIVE_RUNTIME="$BASE/runtime/versions/$active"
+          if [ -n "$active" ] && [ -f "$ACTIVE_RUNTIME/.install-complete" ] \
+            && [ "$(cat "$ACTIVE_RUNTIME/.deps-key" 2>/dev/null)" = "$deps_key" ]; then
+            echo "reusing the dependencies of $active"
+            cp -al "$ACTIVE_RUNTIME/node_modules" "$RUNTIME/node_modules"
+            cp "$ACTIVE_RUNTIME/package-lock.json" "$RUNTIME/package-lock.json"
+            rm -rf -- "$RUNTIME/node_modules/t3"
+          else
+            # Bounded on the host, not just the runner: killing the ssh session must
+            # not leave npm running in this user's session (a genuine run is under a
+            # minute, not an hour).
+            timeout --kill-after=30s 900s npm install --prefix "$RUNTIME" --no-fund --no-audit
+            # Applies the pnpm patches the runner sent (named <scope>__<name>@<version>.patch); a
+            # version npm resolved differently would run unpatched, so it fails the deploy instead.
+            for patch_file in "$BASE/releases/t3-$VERSION."*.patch; do
+              spec="${patch_file#"$BASE/releases/t3-$VERSION."}"
+              spec="${spec%.patch}"
+              name="${spec%@*}"
+              name="${name//__//}"
+              installed="$(node -p 'require(process.argv[1]).version' "$RUNTIME/node_modules/$name/package.json")"
+              if [ "$installed" != "${spec##*@}" ]; then
+                echo "$name is $installed on the host, but its patch is for ${spec##*@}" >&2
+                exit 1
+              fi
+              patch -p1 --forward --batch -d "$RUNTIME/node_modules/$name" < "$patch_file"
+            done
+          fi
+          rm -f -- "$BASE/releases/t3-$VERSION."*.patch
           mkdir -p "$RUNTIME/node_modules/t3"
           tar -xzf "$TGZ" -C "$RUNTIME/node_modules/t3" --strip-components=1
-          # Applies the pnpm patches the runner sent (named <scope>__<name>@<version>.patch); a
-          # version npm resolved differently would run unpatched, so it fails the deploy instead.
-          for patch_file in "$BASE/releases/t3-$VERSION."*.patch; do
-            spec="${patch_file#"$BASE/releases/t3-$VERSION."}"
-            spec="${spec%.patch}"
-            name="${spec%@*}"
-            name="${name//__//}"
-            installed="$(node -p 'require(process.argv[1]).version' "$RUNTIME/node_modules/$name/package.json")"
-            if [ "$installed" != "${spec##*@}" ]; then
-              echo "$name is $installed on the host, but its patch is for ${spec##*@}" >&2
-              exit 1
-            fi
-            patch -p1 --forward --batch -d "$RUNTIME/node_modules/$name" < "$patch_file"
-            rm -f -- "$patch_file"
-          done
+          printf '%s\n' "$deps_key" > "$RUNTIME/.deps-key"
           node "$RUNTIME/node_modules/t3/dist/bin.mjs" --version
           # The merged CLI's pinned runtime is the archive layout: it looks for the
           # executable at runtime/versions/<version>/t3, treats a tree without it as
@@ -303,6 +399,55 @@ jobs:
           printf '#!/bin/sh\nexec %s "$(dirname "$0")/node_modules/t3/dist/bin.mjs" "$@"\n' "$NODE_BIN" > "$RUNTIME/t3"
           chmod 0755 "$RUNTIME/t3"
           "$RUNTIME/t3" --version
+          REMOTE
+
+  activate:
+    name: Activate
+    needs: [check, stage]
+    if: needs.check.outputs.passed == 'true' && needs.stage.outputs.staged == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Stop if a newer push is waiting
+        if: github.event_name == 'push'
+        env: *gh-token
+        run: *superseded
+
+      - name: Connect to tailnet
+        if: env.SUPERSEDED != 'true'
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: ${{ vars.VPS_HOST }}
+
+      - name: Connect to vps
+        if: env.SUPERSEDED != 'true'
+        env: *ssh-env
+        run: *ssh-setup
+
+      - name: Activate on vps
+        if: env.SUPERSEDED != 'true'
+        env:
+          VPS_HOST: ${{ vars.VPS_HOST }}
+          VPS_USER: ${{ vars.VPS_USER }}
+          VERSION: ${{ needs.stage.outputs.version }}
+        run: |
+          set -euo pipefail
+          timeout 300 ssh "$VPS_USER@$VPS_HOST" "VERSION=$(printf '%q' "$VERSION") bash -s" <<'REMOTE'
+          set -euo pipefail
+          BASE="$HOME/local/t3-pi"
+          RUNTIME="$BASE/runtime/versions/$VERSION"
+
+          case "$VERSION" in
+            "" | */*) echo "refusing the version '$VERSION'" >&2; exit 1 ;;
+          esac
+          test -x "$RUNTIME/t3" || { echo "$VERSION is not staged" >&2; exit 1; }
+          "$RUNTIME/t3" --version
+          # Preseeding the runtime plus .install-complete is what stops the stock
+          # pinned-runtime installer from replacing this fork with the registry
+          # package (see DEPLOYMENT.md on the host).
           printf '%s\n' "$VERSION" > "$RUNTIME/.install-complete"
 
           # Captured before the switch: the version the service was selected to
@@ -310,9 +455,11 @@ jobs:
           previous_active="$(sed -n 's/.*"activeVersion": *"\([^"]*\)".*/\1/p' "$BASE/runtime/service-state.json" | head -1)"
 
           # Selects this version without restarting: the running server switches
-          # to it once agent work has been idle for two minutes (or after 12
-          # hours), so a deploy does not interrupt running agents. `t3 service
-          # restart` on the host switches now.
+          # to it once agent work is idle (or after 24 hours), so a deploy does
+          # not interrupt running agents. `t3 service restart` on the host
+          # switches now. --allow-downgrade is required: the launcher compares
+          # versions with a semver-style comparator, and a hex sha suffix is not
+          # chronological, so a newer build can sort below the installed one.
           node "$RUNTIME/node_modules/t3/dist/bin.mjs" service install --base-dir "$BASE" --allow-downgrade --defer-restart < /dev/null
 
           port="$(sed -n 's/^Environment=T3CODE_PORT=//p' "$HOME/.config/systemd/user/t3code.service.d/deployment.conf" 2>/dev/null | tail -1)"
@@ -336,10 +483,10 @@ jobs:
           # until it switches, the version selected before this deploy (the
           # rollback target), and the two most recently installed complete
           # runtimes. "Complete" is the test the launcher itself applies — the
-          # sentinel plus the t3 entry — so a husk left by an interrupted install
-          # is pruned instead of being kept as a rollback target it could never
-          # be. Everything here runs only after the health check, and never
-          # touches userdata.
+          # sentinel plus the t3 entry — so a runtime that was staged but never
+          # activated, or a husk left by an interrupted install, is pruned
+          # instead of being kept as a rollback target. Everything here runs
+          # only after the health check, and never touches userdata.
           runtime_complete() {
             [ -x "$1/t3" ] && [ "$(cat "$1/.install-complete" 2>/dev/null)" = "$(basename "$1")" ]
           }

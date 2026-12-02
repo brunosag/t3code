@@ -13,7 +13,16 @@ for package in @ff-labs/fff-node @cursor/sdk; do
   }
 done
 
-vp test run \
+# The deploy sets FORK_CHECK_SINCE to the last commit these checks passed on, and the tests
+# cover only what changed since. Vitest reruns everything for package.json and Vite configs;
+# the lockfile, patches and this script, which its module graph misses, rerun everything here.
+test_scope=()
+if [ -n "${FORK_CHECK_SINCE:-}" ] &&
+  git diff --quiet "$FORK_CHECK_SINCE" HEAD -- pnpm-lock.yaml pnpm-workspace.yaml patches scripts/fork-check.sh; then
+  test_scope=(--changed "$FORK_CHECK_SINCE" --passWithNoTests)
+fi
+
+vp test run "${test_scope[@]}" \
   apps/server/src/provider/ProviderRegistry.test.ts \
   packages/shared/src/model.test.ts \
   apps/server/src/orchestration-v2/ProviderSessionManager.test.ts \
@@ -95,7 +104,7 @@ vp test run \
   scripts/dev-runner.test.ts
 
 # Only its schedule tests guard a retained change; the whole file takes minutes.
-vp test run apps/server/src/workflows/Workflows.test.ts -t schedule
+vp test run "${test_scope[@]}" apps/server/src/workflows/Workflows.test.ts -t schedule
 
 vp run --filter t3 --filter @t3tools/web --filter @t3tools/desktop \
   --filter @t3tools/shared --filter @t3tools/contracts --filter @t3tools/client-runtime \
