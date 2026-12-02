@@ -1,6 +1,13 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { encodeWav, prepareSpeechText, SPEECH_SAMPLE_RATE, splitSpeechText } from "./speechText.ts";
+import {
+  createPcmChunkSlicer,
+  encodeWav,
+  prepareSpeechText,
+  SPEECH_SAMPLE_RATE,
+  splitGeminiSpeechText,
+  splitSpeechText,
+} from "./speechText.ts";
 
 describe("prepareSpeechText", () => {
   it("speaks underscores and hyphens between letters as spaces, keeping digit ranges", () => {
@@ -68,5 +75,70 @@ describe("encodeWav", () => {
     expect([0, 1, 2, 3].map((index) => view.getInt16(44 + index * 2, true))).toEqual([
       0, 32767, -32768, 32767,
     ]);
+  });
+});
+
+describe("splitGeminiSpeechText", () => {
+  it("packs a normal reply into one segment and splits only very long replies on sentence boundaries", () => {
+    const sentence = (index: number) => `Sentence ${index} explains the change clearly.`;
+    const medium = Array.from({ length: 40 }, (_, index) => sentence(index)).join(" ");
+    expect(splitGeminiSpeechText(medium)).toEqual([medium]);
+
+    const long = Array.from({ length: 120 }, (_, index) => sentence(index)).join(" ");
+    const segments = splitGeminiSpeechText(long, 1500);
+    expect(segments.length).toBeGreaterThan(2);
+    expect(segments.every((segment) => segment.length <= 1500)).toBe(true);
+    expect(segments.every((segment) => /^Sentence \d+ .*clearly\.$/.test(segment))).toBe(true);
+    expect(segments.join(" ")).toBe(long);
+  });
+});
+
+describe("createPcmChunkSlicer", () => {
+  const tone = (seconds: number, amplitude: number) => {
+    const samples = Math.round(seconds * SPEECH_SAMPLE_RATE);
+    const bytes = new Uint8Array(samples * 2);
+    const view = new DataView(bytes.buffer);
+    for (let index = 0; index < samples; index++) {
+      view.setInt16(index * 2, amplitude, true);
+    }
+    return bytes;
+  };
+
+  it("cuts at a silence pause once past the minimum duration and flushes the remainder", () => {
+    const slicer = createPcmChunkSlicer({
+      firstMinSeconds: 1,
+      firstMaxSeconds: 4,
+      nextMinSeconds: 2,
+      nextMaxSeconds: 5,
+    });
+    // 1.2s of speech, 0.2s pause, 0.8s of speech.
+    const pcm = new Uint8Array(Math.round(2.2 * SPEECH_SAMPLE_RATE) * 2);
+    const first = tone(1.2, 8000);
+    const pause = tone(0.2, 0);
+    const second = tone(0.8, 8000);
+    pcm.set(first, 0);
+    pcm.set(pause, first.byteLength);
+    pcm.set(second, first.byteLength + pause.byteLength);
+
+    const emitted = slicer.push(pcm);
+    expect(emitted).toHaveLength(1);
+    // Split should land inside the 0.2s pause (between 1.2s and 1.4s).
+    const cutSeconds = emitted[0]!.byteLength / 2 / SPEECH_SAMPLE_RATE;
+    expect(cutSeconds).toBeGreaterThanOrEqual(1.2);
+    expect(cutSeconds).toBeLessThanOrEqual(1.4);
+
+    const tail = slicer.flush();
+    expect(tail).not.toBeNull();
+    expect(emitted[0]!.byteLength + tail!.byteLength).toBe(pcm.byteLength);
+  });
+
+  it("forces a cut at the maximum duration when speech has no pause", () => {
+    const slicer = createPcmChunkSlicer({ firstMinSeconds: 1, firstMaxSeconds: 2 });
+    const continuous = tone(2.5, 6000);
+    const emitted = slicer.push(continuous);
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]!.byteLength / 2 / SPEECH_SAMPLE_RATE).toBeLessThanOrEqual(2);
+    const tail = slicer.flush();
+    expect(emitted[0]!.byteLength + tail!.byteLength).toBe(continuous.byteLength);
   });
 });

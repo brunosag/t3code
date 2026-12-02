@@ -2,12 +2,16 @@ import { describe, expect, it } from "@effect/vitest";
 import type { GeminiVoice } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as GeminiSpeech from "./GeminiSpeech.ts";
+import { concatBytes } from "./speechText.ts";
 
 const withGemini = <A, E>(
   key: string,
@@ -43,10 +47,30 @@ const speakWith = (
   voice: GeminiVoice = "gemini-zubenelgenubi",
 ) =>
   withGemini(key, upstream, (gemini) =>
-    gemini.speak({ text, voice, model: "gemini-3.8-flash-tts" }),
+    gemini
+      .speak({ text, voice, model: "gemini-3.8-flash-tts" })
+      .pipe(Stream.runCollect, Effect.map(concatBytes)),
   );
 
-const audioResponse = (pcm: Uint8Array) =>
+const sseAudioResponse = (chunks: ReadonlyArray<Uint8Array>) => {
+  const events = [
+    `event: step.start\ndata: ${JSON.stringify({ event_type: "step.start", step: { type: "model_output" } })}\n\n`,
+    ...chunks.map(
+      (pcm) =>
+        `event: step.delta\ndata: ${JSON.stringify({
+          event_type: "step.delta",
+          delta: { type: "audio", data: Buffer.from(pcm).toString("base64") },
+        })}\n\n`,
+    ),
+    `event: interaction.completed\ndata: ${JSON.stringify({ event_type: "interaction.completed" })}\n\n`,
+  ].join("");
+  return new Response(events, {
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+  });
+};
+
+const unaryAudioResponse = (pcm: Uint8Array) =>
   Response.json({
     steps: [
       { type: "user_input", content: [{ type: "text", text: "ignored" }] },
@@ -58,23 +82,40 @@ const audioResponse = (pcm: Uint8Array) =>
   });
 
 describe("GeminiSpeech", () => {
-  it.effect("asks the interactions API for raw PCM in the chosen voice and model", () =>
+  it.effect(
+    "streams raw PCM over SSE from the interactions API in the chosen voice and model",
+    () =>
+      Effect.gen(function* () {
+        // Split across an odd byte boundary to verify sample alignment is preserved across deltas.
+        const upstream = vi.fn<typeof fetch>(async () =>
+          sseAudioResponse([new Uint8Array([1, 2, 3]), new Uint8Array([4, 5])]),
+        );
+        const pcm = yield* speakWith("AIza-test", upstream);
+        // The final odd trailing byte is half a sample.
+        expect([...pcm]).toEqual([1, 2, 3, 4]);
+        const [url, init] = upstream.mock.calls[0]!;
+        expect(String(url)).toBe(
+          "https://generativelanguage.googleapis.com/v1beta/interactions?alt=sse",
+        );
+        expect(new Headers(init?.headers).get("x-goog-api-key")).toBe("AIza-test");
+        expect(new Headers(init?.headers).get("accept")).toBe("text/event-stream");
+        expect(JSON.parse(String(init?.body))).toEqual({
+          model: "gemini-3.8-flash-tts",
+          input: [{ type: "user_input", content: [{ type: "text", text: "Hi  you    there." }] }],
+          response_format: { type: "audio", mime_type: "audio/l16", sample_rate: 24_000 },
+          generation_config: { speech_config: [{ voice: "Zubenelgenubi" }] },
+          stream: true,
+        });
+      }),
+  );
+
+  it.effect("still accepts a unary JSON audio response when returned", () =>
     Effect.gen(function* () {
       const upstream = vi.fn<typeof fetch>(async () =>
-        audioResponse(new Uint8Array([1, 2, 3, 4, 5])),
+        unaryAudioResponse(new Uint8Array([1, 2, 3, 4, 5])),
       );
       const pcm = yield* speakWith("AIza-test", upstream);
-      // The odd trailing byte is half a sample.
       expect([...pcm]).toEqual([1, 2, 3, 4]);
-      const [url, init] = upstream.mock.calls[0]!;
-      expect(String(url)).toBe("https://generativelanguage.googleapis.com/v1beta/interactions");
-      expect(new Headers(init?.headers).get("x-goog-api-key")).toBe("AIza-test");
-      expect(JSON.parse(String(init?.body))).toEqual({
-        model: "gemini-3.8-flash-tts",
-        input: [{ type: "user_input", content: [{ type: "text", text: "Hi  you    there." }] }],
-        response_format: { type: "audio", mime_type: "audio/l16", sample_rate: 24_000 },
-        generation_config: { speech_config: [{ voice: "Zubenelgenubi" }] },
-      });
     }),
   );
 
@@ -88,7 +129,11 @@ describe("GeminiSpeech", () => {
   );
 
   it.effect.each([
-    [429, {}, "Gemini's rate limit or quota was reached."],
+    [
+      429,
+      { error: { message: "Quota exceeded for requests per day." } },
+      "Gemini's rate limit or quota was reached: Quota exceeded for requests per day.",
+    ],
     [
       400,
       { error: { message: "API key not valid." } },
@@ -97,16 +142,77 @@ describe("GeminiSpeech", () => {
     [503, {}, "Gemini couldn't be reached."],
   ] as const)("explains a %i response", ([status, body, message]) =>
     Effect.gen(function* () {
-      const error = yield* speakWith("AIza-test", async () => Response.json(body, { status })).pipe(
-        Effect.flip,
-      );
+      const upstream = vi.fn<typeof fetch>(async () => Response.json(body, { status }));
+      const error = yield* speakWith("AIza-test", upstream).pipe(Effect.flip);
       expect(error.message).toBe(message);
+      // Daily quota 429s do not waste time retrying.
+      expect(upstream).toHaveBeenCalledTimes(1);
     }),
   );
 
-  it.effect("fails when the response holds no audio", () =>
+  it.effect("retries transient 429 responses respecting Retry-After before failing", () =>
     Effect.gen(function* () {
-      const error = yield* speakWith("AIza-test", async () => Response.json({ steps: [] })).pipe(
+      let calls = 0;
+      const upstream = vi.fn<typeof fetch>(async () => {
+        calls += 1;
+        if (calls === 1) {
+          return Response.json(
+            { error: { message: "RPM limit reached." } },
+            { status: 429, headers: { "retry-after": "2" } },
+          );
+        }
+        return sseAudioResponse([new Uint8Array([10, 20, 30, 40])]);
+      });
+      const fiber = yield* speakWith("AIza-test", upstream).pipe(Effect.forkChild);
+      yield* TestClock.adjust("2 seconds");
+      const pcm = yield* Fiber.join(fiber);
+      expect([...pcm]).toEqual([10, 20, 30, 40]);
+      expect(upstream).toHaveBeenCalledTimes(2);
+    }),
+  );
+
+  it.effect("fails with Gemini's message after exhausting transient 429 retries", () =>
+    Effect.gen(function* () {
+      const upstream = vi.fn<typeof fetch>(async () =>
+        Response.json(
+          { error: { message: "Too many requests per minute." } },
+          { status: 429, headers: { "retry-after": "1" } },
+        ),
+      );
+      const fiber = yield* speakWith("AIza-test", upstream).pipe(Effect.flip, Effect.forkChild);
+      yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("1 second");
+      const error = yield* Fiber.join(fiber);
+      expect(error).toMatchObject({ reason: "rate-limit" });
+      expect(error.message).toBe(
+        "Gemini's rate limit or quota was reached: Too many requests per minute.",
+      );
+      expect(upstream).toHaveBeenCalledTimes(4);
+    }),
+  );
+
+  it.effect("maps in-stream SSE error events to GeminiSpeechError", () =>
+    Effect.gen(function* () {
+      const upstream = vi.fn<typeof fetch>(
+        async () =>
+          new Response(
+            `event: error\ndata: ${JSON.stringify({
+              event_type: "error",
+              error: { code: "invalid_request", message: "Unsupported voice." },
+            })}\n\n`,
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          ),
+      );
+      const error = yield* speakWith("AIza-test", upstream).pipe(Effect.flip);
+      expect(error).toMatchObject({ reason: "rejected" });
+      expect(error.message).toBe("Gemini refused the request: Unsupported voice.");
+    }),
+  );
+
+  it.effect("fails when the stream holds no audio", () =>
+    Effect.gen(function* () {
+      const error = yield* speakWith("AIza-test", async () => sseAudioResponse([])).pipe(
         Effect.flip,
       );
       expect(error).toMatchObject({ reason: "no-audio" });
@@ -115,7 +221,7 @@ describe("GeminiSpeech", () => {
 
   it.effect("speaks a library voice by its own id", () =>
     Effect.gen(function* () {
-      const upstream = vi.fn<typeof fetch>(async () => audioResponse(new Uint8Array([1, 2])));
+      const upstream = vi.fn<typeof fetch>(async () => sseAudioResponse([new Uint8Array([1, 2])]));
       yield* speakWith("AIza-test", upstream, "Hello.", "gemini-en-GB-Oliver");
       const [, init] = upstream.mock.calls[0]!;
       expect(JSON.parse(String(init?.body)).generation_config).toEqual({
