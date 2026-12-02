@@ -13,8 +13,11 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("../../state/server", async () => {
   const Effect = await import("effect/Effect");
+  const { Atom } = await import("effect/reactivity");
+  const colabUsage = Atom.family((_input: unknown) => Atom.make(0));
   return {
     serverEnvironment: {
+      colabUsage,
       refreshProviders: {
         label: "refresh providers",
         run: (

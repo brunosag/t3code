@@ -124,7 +124,7 @@ export function SettingsT3ToolsRouteScreen() {
   };
 
   return (
-    <SettingsScreen title={gt("T3 tools")} menus={[environmentMenu]}>
+    <SettingsScreen title={gt`T3 tools`} menus={[environmentMenu]}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -134,24 +134,22 @@ export function SettingsT3ToolsRouteScreen() {
       >
         {targets.length === 0 ? (
           <Text className="px-2 text-base text-foreground-muted">
-            {gt("Use the filter above to select a connected environment.")}
+            {gt`Use the filter above to select a connected environment.`}
           </Text>
         ) : (
           <>
             {projectSelected || managed !== undefined ? (
               <Text className="px-2 text-sm text-foreground-muted android:px-4">
                 {managed ??
-                  gt("T3 tools apply to whole machines. Select All projects to change them.")}
+                  gt`T3 tools apply to whole machines. Select All projects to change them.`}
               </Text>
             ) : null}
             <SettingsSection
-              footer={gt(
-                "T3 Code's own tools for agents, and the instructions written for them. Your MCP servers and the t3 CLI stay. Running threads pick up changes once idle. Agent feedback is in Labs.",
-              )}
+              footer={gt`T3 Code's own tools for agents, and the instructions written for them. Your MCP servers and the t3 CLI stay. Running threads pick up changes once idle. Agent feedback is in Labs.`}
             >
               <SettingsSwitchRow
                 icon="wrench.and.screwdriver"
-                label={gt("All T3 tools")}
+                label={gt`All T3 tools`}
                 value={agentFeaturesEnabledState(lists)}
                 disabled={disabled}
                 onValueChange={(value) => setFeatures(AGENT_FEATURES, value)}

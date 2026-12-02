@@ -3,10 +3,10 @@
  * named, and how a switch edits the `disabledAgentFeatures` list of each selected machine.
  */
 import { AGENT_FEATURES, type AgentFeature } from "@t3tools/contracts";
-import { msg } from "gt-i18n";
+import { msg, type Msg } from "gt-i18n";
 
 export interface AgentFeatureCopy {
-  readonly label: string;
+  readonly label: string | Msg;
   readonly description: string;
 }
 
@@ -16,7 +16,7 @@ export const AGENT_FEATURE_COPY: Readonly<Record<AgentFeature, AgentFeatureCopy>
     description: msg("Hand work to subagents on other providers and models, with its guidance."),
   },
   threads: {
-    label: msg("Threads", { $context: "agent tool group" }),
+    label: msg({ context: "agent tool group" })`Threads`,
     description: msg("Start, read, message and organize threads, queues and attachments."),
   },
   backgroundWait: {
@@ -50,29 +50,29 @@ export const AGENT_FEATURE_COPY: Readonly<Record<AgentFeature, AgentFeatureCopy>
     ),
   },
   projects: {
-    label: msg("Projects", { $context: "agent tool group" }),
+    label: msg({ context: "agent tool group" })`Projects`,
     description: msg("List, create, clone and edit projects."),
   },
   worktrees: {
-    label: msg("Worktrees", { $context: "agent tool group" }),
+    label: msg({ context: "agent tool group" })`Worktrees`,
     description: msg("Hand off and inspect worktrees."),
   },
   pullRequests: {
-    label: msg("Pull requests", { $context: "agent tool group" }),
+    label: msg({ context: "agent tool group" })`Pull requests`,
     description: msg(
       "Link, watch, review and merge pull requests and read CI logs, with the guidance for linking them.",
     ),
   },
   issues: {
-    label: msg("Issues", { $context: "agent tool group" }),
+    label: msg({ context: "agent tool group" })`Issues`,
     description: msg("Read, file and link issues."),
   },
   browser: {
-    label: msg("Browser", { $context: "agent tool group" }),
+    label: msg({ context: "agent tool group" })`Browser`,
     description: msg("Drive the shared browser preview, with its guidance."),
   },
   devices: {
-    label: msg("Devices", { $context: "agent tool group" }),
+    label: msg({ context: "agent tool group" })`Devices`,
     description: msg("Control the iOS Simulator and Android Emulator."),
   },
   linkedEnvironments: {
@@ -89,7 +89,7 @@ export const AGENT_FEATURE_COPY: Readonly<Record<AgentFeature, AgentFeatureCopy>
 
 export interface AgentFeatureGroup {
   readonly id: string;
-  readonly title: string;
+  readonly title: string | Msg;
   readonly features: ReadonlyArray<AgentFeature>;
 }
 
@@ -102,12 +102,12 @@ export const AGENT_FEATURE_GROUPS: ReadonlyArray<AgentFeatureGroup> = [
   },
   {
     id: "chat",
-    title: msg("Chat", { $context: "agent tool group" }),
+    title: msg({ context: "agent tool group" })`Chat`,
     features: ["messages", "secrets", "visuals", "runtimeInfo"],
   },
   {
     id: "code",
-    title: msg("Code", { $context: "agent tool group" }),
+    title: msg({ context: "agent tool group" })`Code`,
     features: ["projects", "worktrees", "pullRequests", "issues"],
   },
   {

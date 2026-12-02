@@ -53,15 +53,13 @@ export function T3ToolsSettingsPanel() {
   if (scope.kind === "project" || scope.kind === "checkout") {
     return (
       <SettingsScopeNotice target="all">
-        {gt(
-          "T3 tools apply to whole machines, not single projects. Open all environments to change them.",
-        )}
+        {gt`T3 tools apply to whole machines, not single projects. Open all environments to change them.`}
       </SettingsScopeNotice>
     );
   }
   return (
     <SettingsPageContainer>
-      <SettingsSection id="t3-tools" title={gt("T3 tools")} hideTitle>
+      <SettingsSection id="t3-tools" title={gt`T3 tools`} hideTitle>
         <AllAgentFeaturesRow />
       </SettingsSection>
       {AGENT_FEATURE_GROUPS.map((group) => (
@@ -101,7 +99,7 @@ function AllAgentFeaturesRow() {
           mixed={enabled === null}
           checked={enabled === true}
           onCheckedChange={(checked) => setFeatures(AGENT_FEATURES, Boolean(checked))}
-          aria-label={gt("All T3 tools")}
+          aria-label={gt`All T3 tools`}
         />
       }
     />
@@ -130,7 +128,7 @@ function AgentFeatureRow({ feature }: { readonly feature: AgentFeature }) {
       resetAction={
         enabled === true ? null : (
           <SettingResetButton
-            ariaLabel={gt("Reset {title} to default", { title })}
+            ariaLabel={gt`Reset ${{ title }} to default`}
             onClick={() => setFeatures([feature], true)}
           />
         )
