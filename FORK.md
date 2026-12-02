@@ -50,7 +50,7 @@ Keep each entry brief (behavioral invariant + tests); details live in the code a
 - **Collapsed model lists on Android:** every provider's models in the model picker start collapsed (no primary or current-model exception) until tapped open; searching or filtering shows them (`thread-settings-sheet-state.test.ts`).
 - **Sharp sheets:** sheets and the sidebar provider update pill don't retain `will-change: transform` after sliding (prevents blurry text).
 - **Theme editor:** role spotlight pauses while a color picker is open.
-- **Steady thread titles:** sidebar thread titles never change weight (not for selection or status); titles upstream made medium are pure black/white instead (`Sidebar.logic.test.ts`).
+- **Steady thread titles:** sidebar thread titles, search results included, never change weight (not for selection or status); titles upstream made medium are pure black/white instead (`Sidebar.logic.test.ts`).
 - **Markdown dividers:** dark-mode markdown horizontal rules use the theme's border color rather than muted text.
 - **Project groups and defaults:** shared title names the group; provider-selected repos and `owner/repo` clone over SSH; Settings picks the base directory for new projects.
 - **Background work:** Linux holds one sleep/lid inhibitor while agent work is unfinished (not PR watches), standing down upstream's `KeepAwake`; desktop tray stays (`DesktopApp.test.ts`).

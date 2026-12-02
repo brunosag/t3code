@@ -2320,13 +2320,12 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
             <span
               ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
               className={cn(
-                "min-w-0 flex-1 truncate",
-                props.isSettled ? "font-normal" : "font-medium",
+                "min-w-0 flex-1 truncate font-normal",
                 isRegeneratingTitle
                   ? "relative text-muted-foreground"
                   : props.isSettled && !props.isHighlighted && !props.isRouteActive
                     ? "text-secondary-label/70 group-hover/sidebar-row:text-foreground"
-                    : "text-foreground",
+                    : SIDEBAR_THREAD_TITLE_FULL_CONTRAST,
               )}
             >
               {thread.title}
