@@ -37,17 +37,20 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
-      # Runs in this group go one at a time and only the newest push waits, so once bsag
-      # moves on, the waiting run deploys a commit that contains this one; stop early for it.
-      # The same check runs before staging and before activating.
+      # Runs in this group go one at a time and only the newest waits, so once a later
+      # push has a run waiting, that run deploys a commit that contains this one; stop
+      # early for it. A [skip ci] push starts no run and so never counts. The same
+      # check runs before staging and before activating. Unfiltered run lists: GitHub's
+      # branch and status filters lag behind by hours.
       - name: Stop if a newer push is waiting
         if: github.event_name == 'push'
         env: &gh-token
           GH_TOKEN: ${{ github.token }}
         run: &superseded |
-          head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/bsag" --jq .object.sha)"
-          if [ -n "$head" ] && [ "$head" != "$GITHUB_SHA" ]; then
-            echo "::notice::bsag moved to $head; its run deploys instead of this one."
+          newer="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-fork-vps.yml/runs?per_page=20" \
+            --jq "[.workflow_runs[] | select(.run_number > $GITHUB_RUN_NUMBER and .event == \"push\" and .head_branch == \"bsag\" and .status != \"completed\")] | .[0].head_sha // empty")"
+          if [ -n "$newer" ]; then
+            echo "::notice::A run for $newer is waiting; it deploys instead of this one."
             echo "SUPERSEDED=true" >> "$GITHUB_ENV"
           fi
 
@@ -63,8 +66,8 @@ jobs:
             passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
               --jq 'any(.jobs[].steps[]?; .name == "Fork checks" and .conclusion == "success")')"
             if [ "$passed" = true ]; then since="$sha"; break; fi
-          done < <(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-fork-vps.yml/runs?branch=bsag&status=completed&per_page=30" \
-            --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')
+          done < <(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-fork-vps.yml/runs?per_page=30" \
+            --jq '.workflow_runs[] | select(.head_branch == "bsag" and .status == "completed") | "\(.id) \(.head_sha)"')
           if [ -z "$since" ]; then
             echo "No earlier run passed the checks; running every test."
             exit 0
