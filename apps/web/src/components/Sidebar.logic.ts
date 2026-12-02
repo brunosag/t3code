@@ -969,6 +969,17 @@ export function shouldRecedeSidebarThread(input: {
   return false;
 }
 
+/** Selecting or opening a thread brightens its title without changing its weight. */
+export function sidebarThreadTitleWeight(input: {
+  status: SidebarThreadStatus;
+  isUnread: boolean;
+  isWoke: boolean;
+}): "font-normal" | "font-medium" {
+  return shouldRecedeSidebarThread({ ...input, isActive: false, isSelected: false })
+    ? "font-normal"
+    : "font-medium";
+}
+
 type SidebarThreadStatusInput = Pick<
   SidebarThreadSummary,
   | "hasPendingApprovals"

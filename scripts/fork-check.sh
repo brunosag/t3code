@@ -65,6 +65,7 @@ vp test run "${test_scope[@]}" \
   packages/shared/src/colabUsage.test.ts \
   apps/web/src/components/GitActionsControl.logic.test.ts \
   apps/web/src/pendingUserInput.test.ts \
+  apps/web/src/components/Sidebar.logic.test.ts \
   apps/web/src/components/chat/MessagesTimeline.logic.test.ts \
   packages/client-runtime/src/readAloudController.test.ts \
   packages/client-runtime/src/readAloud.test.ts \

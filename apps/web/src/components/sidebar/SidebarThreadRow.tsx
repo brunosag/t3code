@@ -106,6 +106,7 @@ import {
   resolveSidebarRowStatus,
   resolveThreadLastVisitedAt,
   shouldRecedeSidebarThread,
+  sidebarThreadTitleWeight,
   resolveWorkingStartedAt,
   useRetainedValue,
   withoutRemovedCheckout,
@@ -1221,7 +1222,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
-        shouldRecede ? "font-normal" : "font-medium",
+        sidebarThreadTitleWeight({ status, isUnread, isWoke }),
         isRegeneratingTitle
           ? "relative truncate text-muted-foreground"
           : variant !== "slim"

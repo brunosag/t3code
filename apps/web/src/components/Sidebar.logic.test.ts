@@ -25,6 +25,7 @@ import {
   resolveWorkingStartedAt,
   searchSidebarThreads,
   shouldRecedeSidebarThread,
+  sidebarThreadTitleWeight,
   sortInboxThreadsByReturn,
   resolveSidebarDropTarget,
   planSidebarThreadDrop,
@@ -1114,6 +1115,15 @@ describe("unseen completion with background work", () => {
     ).toBe(expected.receded);
     expect(isSidebarThreadWorking(thread)).toBe(expected.receded);
     expect(resolveThreadStatusPill({ thread })).toMatchObject({ label: expected.pill });
+  });
+});
+
+describe("sidebarThreadTitleWeight", () => {
+  it("keeps a thread's title weight when it is selected or opened", () => {
+    const read = { status: "ready" as const, isUnread: false, isWoke: false };
+    expect(sidebarThreadTitleWeight(read)).toBe("font-normal");
+    expect(sidebarThreadTitleWeight({ ...read, isUnread: true })).toBe("font-medium");
+    expect(sidebarThreadTitleWeight({ ...read, status: "input" })).toBe("font-medium");
   });
 });
 
