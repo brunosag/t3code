@@ -969,16 +969,21 @@ export function shouldRecedeSidebarThread(input: {
   return false;
 }
 
-/** Selecting or opening a thread brightens its title without changing its weight. */
-export function sidebarThreadTitleWeight(input: {
+/** Titles share one weight; threads that need the user stand out in pure black or white. */
+export function sidebarThreadTitleTone(input: {
   status: SidebarThreadStatus;
   isUnread: boolean;
   isWoke: boolean;
-}): "font-normal" | "font-medium" {
-  return shouldRecedeSidebarThread({ ...input, isActive: false, isSelected: false })
-    ? "font-normal"
-    : "font-medium";
+  recedes: boolean;
+}): string {
+  if (input.recedes) {
+    return "text-foreground/75 group-hover/sidebar-row:text-foreground group-focus-visible/sidebar-row:text-foreground";
+  }
+  if (input.status === "failed" && !input.isUnread && !input.isWoke) return "text-foreground/95";
+  return SIDEBAR_THREAD_TITLE_FULL_CONTRAST;
 }
+
+export const SIDEBAR_THREAD_TITLE_FULL_CONTRAST = "text-black dark:text-white";
 
 type SidebarThreadStatusInput = Pick<
   SidebarThreadSummary,

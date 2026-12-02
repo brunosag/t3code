@@ -106,7 +106,8 @@ import {
   resolveSidebarRowStatus,
   resolveThreadLastVisitedAt,
   shouldRecedeSidebarThread,
-  sidebarThreadTitleWeight,
+  SIDEBAR_THREAD_TITLE_FULL_CONTRAST,
+  sidebarThreadTitleTone,
   resolveWorkingStartedAt,
   useRetainedValue,
   withoutRemovedCheckout,
@@ -1220,26 +1221,21 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <span
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
       className={cn(
-        "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
+        "min-w-0 text-start text-sm font-normal transition-opacity motion-reduce:transition-none",
         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
-        sidebarThreadTitleWeight({ status, isUnread, isWoke }),
         isRegeneratingTitle
           ? "relative truncate text-muted-foreground"
           : variant !== "slim"
             ? cn(
                 titleWraps ? "line-clamp-2 break-words whitespace-normal" : "truncate",
-                shouldRecede
-                  ? "text-foreground/75 group-hover/sidebar-row:text-foreground group-focus-visible/sidebar-row:text-foreground"
-                  : status === "failed" && !isUnread && !isWoke
-                    ? "text-foreground/95"
-                    : "text-foreground",
+                sidebarThreadTitleTone({ status, isUnread, isWoke, recedes: shouldRecede }),
               )
             : cn(
                 "truncate group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
                 shouldRecede
                   ? "text-secondary-label"
                   : props.isActive || isWoke || status === "input" || status === "request"
-                    ? "text-foreground"
+                    ? SIDEBAR_THREAD_TITLE_FULL_CONTRAST
                     : isUnread
                       ? "text-muted-foreground"
                       : "text-secondary-label/70",

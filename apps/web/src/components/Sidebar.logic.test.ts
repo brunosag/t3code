@@ -25,7 +25,7 @@ import {
   resolveWorkingStartedAt,
   searchSidebarThreads,
   shouldRecedeSidebarThread,
-  sidebarThreadTitleWeight,
+  sidebarThreadTitleTone,
   sortInboxThreadsByReturn,
   resolveSidebarDropTarget,
   planSidebarThreadDrop,
@@ -1118,12 +1118,22 @@ describe("unseen completion with background work", () => {
   });
 });
 
-describe("sidebarThreadTitleWeight", () => {
-  it("keeps a thread's title weight when it is selected or opened", () => {
-    const read = { status: "ready" as const, isUnread: false, isWoke: false };
-    expect(sidebarThreadTitleWeight(read)).toBe("font-normal");
-    expect(sidebarThreadTitleWeight({ ...read, isUnread: true })).toBe("font-medium");
-    expect(sidebarThreadTitleWeight({ ...read, status: "input" })).toBe("font-medium");
+describe("sidebarThreadTitleTone", () => {
+  const base = { status: "ready" as const, isUnread: false, isWoke: false, recedes: false };
+
+  it("shows threads that need the user in pure black or white", () => {
+    for (const input of [
+      { ...base, isUnread: true },
+      { ...base, status: "input" as const },
+      { ...base, status: "offline" as const },
+    ]) {
+      expect(sidebarThreadTitleTone(input)).toBe("text-black dark:text-white");
+    }
+  });
+
+  it("keeps receded and already-seen failed threads softer", () => {
+    expect(sidebarThreadTitleTone({ ...base, recedes: true })).toMatch(/^text-foreground\/75 /);
+    expect(sidebarThreadTitleTone({ ...base, status: "failed" })).toBe("text-foreground/95");
   });
 });
 
