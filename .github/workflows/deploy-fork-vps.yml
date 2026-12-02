@@ -53,7 +53,19 @@ jobs:
           cache: true
           run-install: true
 
+      # Runs in this group go one at a time and only the newest push waits, so once bsag
+      # moves on, the waiting run deploys a commit that contains this one; stop early for it.
+      - name: Stop if a newer push is waiting
+        if: github.event_name == 'push' && env.SUPERSEDED != 'true'
+        run: |
+          head="$(git ls-remote origin refs/heads/bsag | cut -f1)"
+          if [ -n "$head" ] && [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::bsag moved to $head; its run deploys instead of this one."
+            echo "SUPERSEDED=true" >> "$GITHUB_ENV"
+          fi
+
       - name: Fork checks
+        if: env.SUPERSEDED != 'true'
         run: scripts/fork-check.sh
 
       # The version has to be set before the build: bin.mjs reports it from a
@@ -67,6 +79,7 @@ jobs:
       # The update affordance itself is not offered for these builds at all
       # (see FORK.md): a fork build publishes no server artifacts.
       - name: Set deploy version
+        if: env.SUPERSEDED != 'true'
         id: version
         run: |
           set -euo pipefail
@@ -83,14 +96,17 @@ jobs:
       # Builds @t3tools/web first (apps/server/vite.config.ts build task depends on
       # it), then bundles the server and copies the built client into dist/client.
       - name: Build server package with web client
+        if: env.SUPERSEDED != 'true'
         run: vp run --filter t3 build
 
       # The server build ships the blue development icons; releases swap in the
       # black production set afterwards, as the desktop build does.
       - name: Use the production web icons
+        if: env.SUPERSEDED != 'true'
         run: node scripts/apply-web-brand-assets.ts production apps/server/dist/client
 
       - name: Pack deploy tarball
+        if: env.SUPERSEDED != 'true'
         id: pack
         run: |
           set -euo pipefail
@@ -135,7 +151,17 @@ jobs:
           echo "tgz=$tgz" >> "$GITHUB_OUTPUT"
           wc -l < "$RUNNER_TEMP/t3-tar-list.txt" | sed 's/^/entries: /'
 
+      - name: Stop if a newer push is waiting (before deploy)
+        if: github.event_name == 'push' && env.SUPERSEDED != 'true'
+        run: |
+          head="$(git ls-remote origin refs/heads/bsag | cut -f1)"
+          if [ -n "$head" ] && [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::bsag moved to $head; its run deploys instead of this one."
+            echo "SUPERSEDED=true" >> "$GITHUB_ENV"
+          fi
+
       - name: Connect to tailnet
+        if: env.SUPERSEDED != 'true'
         uses: tailscale/github-action@v4
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
@@ -146,6 +172,7 @@ jobs:
           ping: ${{ vars.VPS_HOST }}
 
       - name: Deploy to vps
+        if: env.SUPERSEDED != 'true'
         env:
           DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
           VPS_HOST: ${{ vars.VPS_HOST }}
@@ -226,11 +253,27 @@ jobs:
           # Preseeding the runtime plus .install-complete is what stops the stock
           # pinned-runtime installer from replacing this fork with the registry
           # package (see DEPLOYMENT.md on the host).
-          printf '%s\n' '{"private":true,"allowScripts":{"node-pty":true,"msgpackr-extract":true}}' > "$RUNTIME/package.json"
+          #
+          # npm installs only the package's dependencies and tar unpacks the package
+          # itself: npm spends over a minute on a local tarball this size, against
+          # seconds for tar. The unpack comes after npm, which prunes what its
+          # package.json does not list.
+          TGZ="$BASE/releases/t3-$VERSION.tgz"
+          tar -xzOf "$TGZ" package/package.json | node -e '
+            const pkg = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            const runtime = {
+              private: true,
+              allowScripts: { "node-pty": true, "msgpackr-extract": true },
+              dependencies: pkg.dependencies,
+            };
+            process.stdout.write(JSON.stringify(runtime, null, 2) + "\n");
+          ' > "$RUNTIME/package.json"
           # Bounded on the host, not just the runner: killing the ssh session must
-          # not leave npm running in this user's session (it compiles node-pty, so
-          # a genuine run is minutes, not an hour).
-          timeout --kill-after=30s 900s npm install --prefix "$RUNTIME" --no-fund --no-audit "$BASE/releases/t3-$VERSION.tgz"
+          # not leave npm running in this user's session (a genuine run is under a
+          # minute, not an hour).
+          timeout --kill-after=30s 900s npm install --prefix "$RUNTIME" --no-fund --no-audit
+          mkdir -p "$RUNTIME/node_modules/t3"
+          tar -xzf "$TGZ" -C "$RUNTIME/node_modules/t3" --strip-components=1
           # Applies the pnpm patches the runner sent (named <scope>__<name>@<version>.patch); a
           # version npm resolved differently would run unpatched, so it fails the deploy instead.
           for patch_file in "$BASE/releases/t3-$VERSION."*.patch; do

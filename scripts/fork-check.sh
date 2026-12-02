@@ -19,7 +19,6 @@ vp test run \
   apps/server/src/orchestration-v2/ProviderSessionManager.test.ts \
   apps/server/src/scheduledTasks/Schedule.test.ts \
   apps/server/src/scheduledTasks/ScheduledTaskService.test.ts \
-  apps/server/src/workflows/Workflows.test.ts \
   apps/server/src/mcp/OrchestratorMcpService.test.ts \
   apps/server/src/mcp/AgentFeatures.test.ts \
   packages/provider-core/src/server/agentFeatureInstructions.test.ts \
@@ -94,6 +93,9 @@ vp test run \
   apps/server/src/orchestration-v2/runtimeLayer.test.ts \
   scripts/lib/memory-headroom.test.ts \
   scripts/dev-runner.test.ts
+
+# Only its schedule tests guard a retained change; the whole file takes minutes.
+vp test run apps/server/src/workflows/Workflows.test.ts -t schedule
 
 vp run --filter t3 --filter @t3tools/web --filter @t3tools/desktop \
   --filter @t3tools/shared --filter @t3tools/contracts --filter @t3tools/client-runtime \
