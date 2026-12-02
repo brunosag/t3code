@@ -26,6 +26,8 @@ import { cn } from "../../lib/cn";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { limitBarFill } from "./limitBarFill";
 
 const COLAB_COLOR = "#F9AB00";
 const DAY = 24 * 3_600_000;
@@ -139,7 +141,6 @@ export function ColabUsageSection({
       snapshot={colab.snapshot}
       now={now}
       canEdit={colab.canEdit}
-      first={first}
       onSaveConfig={handleSaveConfig}
     />
   ) : (
@@ -161,6 +162,7 @@ function ColabTankBar({
   readonly now: number;
 }) {
   const trackStyle = useResolveClassNames("bg-foreground");
+  const fill = limitBarFill(COLAB_COLOR, useAppearancePreferences().themeAppearance);
   const warningStyle = useResolveClassNames("text-warning-foreground");
   const warningColor = typeof warningStyle.color === "string" ? warningStyle.color : "#D97706";
   const maxCap =
@@ -187,8 +189,8 @@ function ColabTankBar({
                 style={{
                   width: `${share}%`,
                   height: "100%",
-                  backgroundColor: expiringSoon ? warningColor : COLAB_COLOR,
-                  opacity: expiringSoon ? 0.95 : Math.max(0.45, 0.85 - index * 0.16),
+                  backgroundColor: expiringSoon ? warningColor : fill,
+                  opacity: expiringSoon ? 0.95 : Math.max(0.45, 1 - index * 0.16),
                 }}
               />
             );
@@ -197,20 +199,20 @@ function ColabTankBar({
       ) : fillPct > 0 ? (
         <View
           className="h-full rounded-full"
-          style={{ width: `${fillPct}%`, backgroundColor: COLAB_COLOR, opacity: 0.82 }}
+          style={{ width: `${fillPct}%`, backgroundColor: fill }}
         />
       ) : null}
       {analysis.pace !== null && maxCap > 0 ? (
         <View
           pointerEvents="none"
-          className="bg-foreground"
+          className="border-x border-screen bg-foreground"
           style={{
             position: "absolute",
             top: 0,
             bottom: 0,
             left: `${Math.max(0.5, Math.min(99.5, (analysis.pace.evenBalance / maxCap) * 100))}%`,
-            width: 2,
-            marginLeft: -1,
+            width: 4,
+            marginLeft: -2,
           }}
         />
       ) : null}
@@ -355,13 +357,11 @@ function ColabOverviewRow({
   snapshot,
   now,
   canEdit,
-  first,
   onSaveConfig,
 }: {
   readonly snapshot: ColabUsageSnapshot;
   readonly now: number;
   readonly canEdit: boolean;
-  readonly first: boolean;
   readonly onSaveConfig: (next: {
     readonly monthlyGrant: number | null;
     readonly billingDay: number | null;
@@ -379,14 +379,20 @@ function ColabOverviewRow({
   const secondary = burning
     ? {
         label: `${analysis.burnPerHour.toFixed(2)}/h${hwLabel ? ` (${hwLabel})` : ""}`,
-        text: "font-t3-medium text-warning-foreground",
+        text: "text-warning-foreground",
+        dot: "bg-warning-foreground",
       }
     : offPace?.pace === "ahead"
-      ? { label: `${offPace.by}% ahead of pace`, text: "font-t3-medium text-warning-foreground" }
+      ? {
+          label: `${offPace.by}% ahead of pace`,
+          text: "text-warning-foreground",
+          dot: "bg-warning-foreground",
+        }
       : offPace
         ? {
             label: `${offPace.by}% under pace`,
-            text: "font-t3-medium text-adaptive-emerald-600-400",
+            text: "text-adaptive-emerald-600-400",
+            dot: "bg-adaptive-emerald-600-400",
           }
         : null;
 
@@ -396,34 +402,52 @@ function ColabOverviewRow({
         accessibilityRole="button"
         accessibilityLabel={`Google Colab: ${formatComputeUnits(analysis.balance)} compute units left. Show details`}
         onPress={() => setOpen(true)}
-        className={cn("gap-2 py-4 active:opacity-60", !first && "border-separator")}
-        style={first ? undefined : { borderTopWidth: StyleSheet.hairlineWidth }}
+        className="flex-row gap-3 py-3 active:opacity-60"
       >
-        <View className="flex-row items-center gap-2.5">
+        <View className="h-6 justify-center">
           <ColabIcon size={20} />
-          <Text className="min-w-0 flex-1 text-sm font-t3-medium text-foreground">Colab</Text>
-          <Text className="text-sm tabular-nums text-foreground">
-            {formatComputeUnits(analysis.balance)}{" "}
-            <Text className="text-xs text-foreground-muted">CU</Text>
-          </Text>
         </View>
-        <ColabTankBar analysis={analysis} now={now} />
-        <View className="flex-row items-center justify-between gap-3">
-          <Text className={cn("text-xs tabular-nums", secondary?.text)}>
-            {secondary?.label ?? ""}
-          </Text>
-          {firstExpiry ? (
-            <Text className="text-xs font-t3-medium tabular-nums text-warning-foreground">
-              exp {formatDuration(firstExpiry.at - now)}
+        <View className="min-w-0 flex-1 gap-2">
+          <View className="h-6 flex-row items-center gap-2">
+            <Text className="min-w-0 flex-1 text-[15px] font-t3-medium text-foreground">Colab</Text>
+            <Text className="text-xs tabular-nums text-foreground-muted">
+              <Text className="text-[15px] font-t3-medium text-foreground">
+                {formatComputeUnits(analysis.balance)}
+              </Text>{" "}
+              CU
             </Text>
-          ) : analysis.plan.nextRefillAt !== null ? (
-            <View className="flex-row items-center gap-1">
-              <SymbolView name="arrow.clockwise" size={11} tintColorClassName="accent-foreground" />
-              <Text className="text-xs tabular-nums text-foreground">
-                {formatDuration(analysis.plan.nextRefillAt - now)}
+          </View>
+          <ColabTankBar analysis={analysis} now={now} />
+          <View className="flex-row items-center gap-3">
+            {secondary ? (
+              <View className="min-w-0 shrink flex-row items-center gap-1.5">
+                <View className={cn("size-1.5 rounded-full", secondary.dot)} />
+                <Text
+                  numberOfLines={1}
+                  className={cn("text-xs font-t3-medium tabular-nums", secondary.text)}
+                >
+                  {secondary.label}
+                </Text>
+              </View>
+            ) : null}
+            <View className="flex-1" />
+            {firstExpiry ? (
+              <Text className="text-xs font-t3-medium tabular-nums text-warning-foreground">
+                exp {formatDuration(firstExpiry.at - now)}
               </Text>
-            </View>
-          ) : null}
+            ) : analysis.plan.nextRefillAt !== null ? (
+              <View className="flex-row items-center gap-1">
+                <SymbolView
+                  name="arrow.clockwise"
+                  size={11}
+                  tintColorClassName="accent-foreground"
+                />
+                <Text className="text-xs tabular-nums text-foreground">
+                  {formatDuration(analysis.plan.nextRefillAt - now)}
+                </Text>
+              </View>
+            ) : null}
+          </View>
         </View>
       </Pressable>
 

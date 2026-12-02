@@ -474,8 +474,17 @@ export function UsageLimitsSection({
     .filter(([, entry]) => entry.serverConfig !== null)
     .map(([environmentId]) => environmentId);
   const hasColab = useColabUsage(connectedIds) !== null;
+  const colab =
+    connectedIds.length > 0 ? (
+      <ColabUsageSection
+        environmentIds={connectedIds}
+        view={layout.view}
+        now={now}
+        first={pools.length === 0}
+      />
+    ) : null;
   return (
-    <View className="gap-6">
+    <View className="flex-1 gap-6">
       {pools.length === 0 &&
       notices.length === 0 &&
       failedLabels.length === 0 &&
@@ -526,7 +535,9 @@ export function UsageLimitsSection({
             actions: (onLeave) => menuFor(pool, onLeave),
             notes: staleNotes(pool, now),
           }))}
-        />
+        >
+          {colab}
+        </UsageLimitsOverview>
       ) : (
         <View className="gap-5">
           {pools.map((pool, index) => (
@@ -548,14 +559,7 @@ export function UsageLimitsSection({
           ))}
         </View>
       )}
-      {connectedIds.length > 0 ? (
-        <ColabUsageSection
-          environmentIds={connectedIds}
-          view={layout.view}
-          now={now}
-          first={pools.length === 0}
-        />
-      ) : null}
+      {pools.length > 0 && layout.view === "overview" ? null : colab}
       {externalLinks.map((link) => (
         <View key={link.url} className="gap-3 rounded-xl border border-border-subtle p-4">
           <Text className="text-base font-t3-medium text-foreground">{link.label}</Text>

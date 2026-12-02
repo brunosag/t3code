@@ -1,6 +1,8 @@
 import { View } from "react-native";
 
 import { cn } from "../../lib/cn";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { limitBarFill } from "./limitBarFill";
 
 const SIZE = {
   lead: { height: 12, overshoot: 4, tick: 2 },
@@ -27,6 +29,7 @@ export function LimitBar({
 }) {
   const { height, overshoot, tick } = SIZE[size];
   const fill = Math.max(0, Math.min(100, remaining));
+  const scheme = useAppearancePreferences().themeAppearance;
   return (
     <View
       accessible
@@ -38,18 +41,19 @@ export function LimitBar({
       {fill > 0 ? (
         <View
           className="absolute top-0 bottom-0 left-0 rounded-full"
-          style={{ width: `${fill}%`, backgroundColor: color, opacity: 0.72 }}
+          style={{ width: `${fill}%`, backgroundColor: limitBarFill(color, scheme) }}
         />
       ) : null}
       {pace !== null ? (
+        // The outline keeps the tick readable over a fill as light as the tick itself.
         <View
-          className="absolute rounded-full bg-foreground"
+          className="absolute rounded-full border border-screen bg-foreground"
           style={{
-            top: -overshoot,
-            bottom: -overshoot,
-            width: tick,
+            top: -overshoot - 1,
+            bottom: -overshoot - 1,
+            width: tick + 2,
             left: `${Math.max(0.5, Math.min(99.5, pace))}%`,
-            marginLeft: -tick / 2,
+            marginLeft: -tick / 2 - 1,
           }}
         />
       ) : null}

@@ -62,6 +62,7 @@ vp test run \
   apps/mobile/src/features/read-aloud/expoPlaybackAudio.test.ts \
   apps/mobile/src/features/read-aloud/backgroundPlayback.test.ts \
   apps/mobile/src/features/threads/thread-settings-sheet-state.test.ts \
+  apps/mobile/src/features/usage/limitBarFill.test.ts \
   apps/server/src/speech/speechText.test.ts \
   apps/server/src/speech/SpeechSynthesis.test.ts \
   apps/server/src/speech/GeminiSpeech.test.ts \

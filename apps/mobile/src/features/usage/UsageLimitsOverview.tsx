@@ -8,7 +8,6 @@ import {
   paceStandingLabel,
   poolWindowResets,
   sessionShownInline,
-  shortLimitLabel,
 } from "@t3tools/client-runtime/usage-limit-controls";
 import {
   type BankedReset,
@@ -53,39 +52,25 @@ const nextRefill = (window: LimitPoolWindow, now: number) =>
 const providerLabel = (driver: LimitPool["driver"]) =>
   providerClients.get(driver)?.label ?? String(driver);
 
-function inlineRows(windows: readonly LimitPoolWindow[]) {
-  const layout = limitLayout(windows);
-  if (layout === null) return null;
-  return {
-    layout,
-    rows: [
-      ...layout.others,
-      ...layout.sessions.filter((session) => sessionShownInline(session, layout.lead)),
-    ],
-  };
-}
-
-/** Each provider's lead limit as a bar, its other limits under it, and everything else a tap away. */
+/** Each provider's lead limit as a bar, a session that's about to run out under it, and everything else a tap away. */
 export function UsageLimitsOverview({
   pools,
   now,
   wide,
+  children,
 }: {
   readonly pools: readonly OverviewPool[];
   readonly now: number;
   readonly wide: boolean;
+  /** Rows for anything that isn't a provider pool, kept at the bottom of the tab. */
+  readonly children?: ReactNode;
 }) {
   return (
-    <View>
-      {pools.map((entry, index) => (
-        <OverviewProvider
-          key={entry.pool.driver}
-          entry={entry}
-          now={now}
-          wide={wide}
-          first={index === 0}
-        />
+    <View className="flex-1">
+      {pools.map((entry) => (
+        <OverviewProvider key={entry.pool.driver} entry={entry} now={now} wide={wide} />
       ))}
+      {children ? <View className="mt-auto pt-6">{children}</View> : null}
     </View>
   );
 }
@@ -94,24 +79,18 @@ function OverviewProvider({
   entry,
   now,
   wide,
-  first,
 }: {
   readonly entry: OverviewPool;
   readonly now: number;
   readonly wide: boolean;
-  readonly first: boolean;
 }) {
   const { pool, labelOf, color } = entry;
   const [open, setOpen] = useState(false);
   const label = providerLabel(pool.driver);
-  const shown = inlineRows(entry.windows);
-  const separator = first ? undefined : { borderTopWidth: StyleSheet.hairlineWidth };
-  if (shown === null) {
+  const layout = limitLayout(entry.windows);
+  if (layout === null) {
     return (
-      <View
-        className={cn("flex-row items-center gap-3 py-4", !first && "border-separator")}
-        style={separator}
-      >
+      <View className="flex-row items-center gap-3 py-3">
         <ProviderIcon provider={pool.driver} size={ICON_SIZE} />
         <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
           {pool.windows.length === 0 ? "Every hub account is off." : "Every limit is hidden."}
@@ -120,12 +99,12 @@ function OverviewProvider({
       </View>
     );
   }
-  const { layout, rows } = shown;
   const { lead } = layout;
   const leadReset = nextRefill(lead, now);
   const leadStanding = paceStanding(lead);
+  const rows = layout.sessions.filter((session) => sessionShownInline(session, lead));
   return (
-    <View className={cn(!first && "border-separator")} style={separator}>
+    <View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={[
@@ -137,7 +116,7 @@ function OverviewProvider({
           .join(", ")}
         accessibilityHint="Show limit details"
         onPress={() => setOpen(true)}
-        className="flex-row gap-3 py-4 active:opacity-60"
+        className="flex-row gap-3 py-3 active:opacity-60"
       >
         <View className="h-6 justify-center">
           <ProviderIcon provider={pool.driver} size={ICON_SIZE} />
@@ -164,7 +143,7 @@ function OverviewProvider({
                 key={`${window.kind}:${window.id}`}
                 title={
                   <Text numberOfLines={1} className="min-w-0 shrink text-xs text-foreground">
-                    {window.kind === "session" ? labelOf(window) : shortLimitLabel(labelOf(window))}
+                    {labelOf(window)}
                   </Text>
                 }
                 window={window}
@@ -184,7 +163,7 @@ function OverviewProvider({
           })}
         </View>
       </Pressable>
-      {entry.notes ? <View className="-mt-1 pb-3 ps-8">{entry.notes}</View> : null}
+      {entry.notes ? <View className="pb-2 ps-8">{entry.notes}</View> : null}
       {open ? (
         <Sheet title={label} onClose={() => setOpen(false)}>
           <ScrollView
@@ -261,6 +240,8 @@ function Limit({
   const reset = hideReset ? undefined : nextRefill(window, now);
   const banked = bankedSummary(poolWindowResets(window));
   const standing = paceStanding(window);
+  // Even spending is the bar's tick; only a limit that's off it gets words.
+  const offPace = standing && (standing.out || standing.pace !== "on") ? standing : null;
   const meta = lead ? "text-xs" : "text-[11px]";
   return (
     <View className={lead ? "gap-2" : "gap-1.5"}>
@@ -283,12 +264,12 @@ function Limit({
         color={color}
         remaining={window.remainingPercent}
         pace={window.paceRemainingPercent}
-        size={lead ? "lead" : "limit"}
+        size={lead ? "lead" : "slim"}
         label={`${text}: ${window.remainingPercent}% left`}
       />
-      {standing || reset !== undefined || banked ? (
+      {offPace || reset !== undefined || banked ? (
         <View className="flex-row items-center gap-3">
-          {standing ? <PaceTag standing={standing} lead={lead} /> : null}
+          {offPace ? <PaceTag standing={offPace} lead={lead} /> : null}
           <View className="flex-1" />
           {reset !== undefined ? (
             <View className="flex-row items-center gap-1">
