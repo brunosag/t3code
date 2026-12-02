@@ -96,6 +96,7 @@
       --color-adaptive-amber-500-a12-a16: oklch(76.9% 0.188 70.08 / 12%);
       --color-adaptive-amber-500-a10-400-a10: oklch(76.9% 0.188 70.08 / 10%);
       --color-adaptive-amber-500-a25-400-a25: oklch(76.9% 0.188 70.08 / 25%);
+      --color-adaptive-amber-500-400: oklch(76.9% 0.188 70.08);
       --color-adaptive-amber-700-300: oklch(55.5% 0.163 48.998);
       --color-adaptive-amber-700-400: oklch(55.5% 0.163 48.998);
       --color-adaptive-amber-800-200: oklch(47.3% 0.137 46.201);
@@ -259,6 +260,7 @@
       --color-adaptive-amber-500-a12-a16: oklch(76.9% 0.188 70.08 / 16%);
       --color-adaptive-amber-500-a10-400-a10: oklch(82.8% 0.189 84.429 / 10%);
       --color-adaptive-amber-500-a25-400-a25: oklch(82.8% 0.189 84.429 / 25%);
+      --color-adaptive-amber-500-400: oklch(82.8% 0.189 84.429);
       --color-adaptive-amber-700-300: oklch(87.9% 0.169 91.605);
       --color-adaptive-amber-700-400: oklch(82.8% 0.189 84.429);
       --color-adaptive-amber-800-200: oklch(92.4% 0.12 95.746);
@@ -422,6 +424,7 @@
       --color-adaptive-amber-500-a12-a16: oklch(76.9% 0.188 70.08 / 12%);
       --color-adaptive-amber-500-a10-400-a10: oklch(76.9% 0.188 70.08 / 10%);
       --color-adaptive-amber-500-a25-400-a25: oklch(76.9% 0.188 70.08 / 25%);
+      --color-adaptive-amber-500-400: oklch(76.9% 0.188 70.08);
       --color-adaptive-amber-700-300: oklch(55.5% 0.163 48.998);
       --color-adaptive-amber-700-400: oklch(55.5% 0.163 48.998);
       --color-adaptive-amber-800-200: oklch(47.3% 0.137 46.201);
@@ -585,6 +588,7 @@
       --color-adaptive-amber-500-a12-a16: oklch(76.9% 0.188 70.08 / 16%);
       --color-adaptive-amber-500-a10-400-a10: oklch(82.8% 0.189 84.429 / 10%);
       --color-adaptive-amber-500-a25-400-a25: oklch(82.8% 0.189 84.429 / 25%);
+      --color-adaptive-amber-500-400: oklch(82.8% 0.189 84.429);
       --color-adaptive-amber-700-300: oklch(87.9% 0.169 91.605);
       --color-adaptive-amber-700-400: oklch(82.8% 0.189 84.429);
       --color-adaptive-amber-800-200: oklch(92.4% 0.12 95.746);
@@ -748,6 +752,7 @@
       --color-adaptive-amber-500-a12-a16: oklch(76.9% 0.188 70.08 / 12%);
       --color-adaptive-amber-500-a10-400-a10: oklch(76.9% 0.188 70.08 / 10%);
       --color-adaptive-amber-500-a25-400-a25: oklch(76.9% 0.188 70.08 / 25%);
+      --color-adaptive-amber-500-400: oklch(76.9% 0.188 70.08);
       --color-adaptive-amber-700-300: oklch(55.5% 0.163 48.998);
       --color-adaptive-amber-700-400: oklch(55.5% 0.163 48.998);
       --color-adaptive-amber-800-200: oklch(47.3% 0.137 46.201);
@@ -911,6 +916,7 @@
       --color-adaptive-amber-500-a12-a16: oklch(76.9% 0.188 70.08 / 16%);
       --color-adaptive-amber-500-a10-400-a10: oklch(82.8% 0.189 84.429 / 10%);
       --color-adaptive-amber-500-a25-400-a25: oklch(82.8% 0.189 84.429 / 25%);
+      --color-adaptive-amber-500-400: oklch(82.8% 0.189 84.429);
       --color-adaptive-amber-700-300: oklch(87.9% 0.169 91.605);
       --color-adaptive-amber-700-400: oklch(82.8% 0.189 84.429);
       --color-adaptive-amber-800-200: oklch(92.4% 0.12 95.746);
@@ -1074,6 +1080,7 @@
       --color-adaptive-amber-500-a12-a16: oklch(76.9% 0.188 70.08 / 12%);
       --color-adaptive-amber-500-a10-400-a10: oklch(76.9% 0.188 70.08 / 10%);
       --color-adaptive-amber-500-a25-400-a25: oklch(76.9% 0.188 70.08 / 25%);
+      --color-adaptive-amber-500-400: oklch(76.9% 0.188 70.08);
       --color-adaptive-amber-700-300: oklch(55.5% 0.163 48.998);
       --color-adaptive-amber-700-400: oklch(55.5% 0.163 48.998);
       --color-adaptive-amber-800-200: oklch(47.3% 0.137 46.201);
@@ -1237,6 +1244,7 @@
       --color-adaptive-amber-500-a12-a16: oklch(76.9% 0.188 70.08 / 16%);
       --color-adaptive-amber-500-a10-400-a10: oklch(82.8% 0.189 84.429 / 10%);
       --color-adaptive-amber-500-a25-400-a25: oklch(82.8% 0.189 84.429 / 25%);
+      --color-adaptive-amber-500-400: oklch(82.8% 0.189 84.429);
       --color-adaptive-amber-700-300: oklch(87.9% 0.169 91.605);
       --color-adaptive-amber-700-400: oklch(82.8% 0.189 84.429);
       --color-adaptive-amber-800-200: oklch(92.4% 0.12 95.746);
@@ -1400,6 +1408,7 @@
       --color-adaptive-amber-500-a12-a16: oklch(76.9% 0.188 70.08 / 12%);
       --color-adaptive-amber-500-a10-400-a10: oklch(76.9% 0.188 70.08 / 10%);
       --color-adaptive-amber-500-a25-400-a25: oklch(76.9% 0.188 70.08 / 25%);
+      --color-adaptive-amber-500-400: oklch(76.9% 0.188 70.08);
       --color-adaptive-amber-700-300: oklch(55.5% 0.163 48.998);
       --color-adaptive-amber-700-400: oklch(55.5% 0.163 48.998);
       --color-adaptive-amber-800-200: oklch(47.3% 0.137 46.201);
@@ -1563,6 +1572,7 @@
       --color-adaptive-amber-500-a12-a16: oklch(76.9% 0.188 70.08 / 16%);
       --color-adaptive-amber-500-a10-400-a10: oklch(82.8% 0.189 84.429 / 10%);
       --color-adaptive-amber-500-a25-400-a25: oklch(82.8% 0.189 84.429 / 25%);
+      --color-adaptive-amber-500-400: oklch(82.8% 0.189 84.429);
       --color-adaptive-amber-700-300: oklch(87.9% 0.169 91.605);
       --color-adaptive-amber-700-400: oklch(82.8% 0.189 84.429);
       --color-adaptive-amber-800-200: oklch(92.4% 0.12 95.746);
@@ -1726,6 +1736,7 @@
       --color-adaptive-amber-500-a12-a16: oklch(76.9% 0.188 70.08 / 12%);
       --color-adaptive-amber-500-a10-400-a10: oklch(76.9% 0.188 70.08 / 10%);
       --color-adaptive-amber-500-a25-400-a25: oklch(76.9% 0.188 70.08 / 25%);
+      --color-adaptive-amber-500-400: oklch(76.9% 0.188 70.08);
       --color-adaptive-amber-700-300: oklch(55.5% 0.163 48.998);
       --color-adaptive-amber-700-400: oklch(55.5% 0.163 48.998);
       --color-adaptive-amber-800-200: oklch(47.3% 0.137 46.201);
@@ -1889,6 +1900,7 @@
       --color-adaptive-amber-500-a12-a16: oklch(76.9% 0.188 70.08 / 16%);
       --color-adaptive-amber-500-a10-400-a10: oklch(82.8% 0.189 84.429 / 10%);
       --color-adaptive-amber-500-a25-400-a25: oklch(82.8% 0.189 84.429 / 25%);
+      --color-adaptive-amber-500-400: oklch(82.8% 0.189 84.429);
       --color-adaptive-amber-700-300: oklch(87.9% 0.169 91.605);
       --color-adaptive-amber-700-400: oklch(82.8% 0.189 84.429);
       --color-adaptive-amber-800-200: oklch(92.4% 0.12 95.746);

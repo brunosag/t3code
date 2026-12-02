@@ -163,7 +163,9 @@ function ColabTankBar({
   readonly now: number;
 }) {
   const trackStyle = useResolveClassNames("bg-foreground");
-  const fill = limitBarFill(COLAB_COLOR, useAppearancePreferences().themeAppearance);
+  const scheme = useAppearancePreferences().themeAppearance;
+  // The shared light tone turns Colab's yellow into a dark orange, so light mode keeps the brand color.
+  const fill = scheme === "light" ? COLAB_COLOR : limitBarFill(COLAB_COLOR, scheme);
   const warningStyle = useResolveClassNames("text-warning-foreground");
   const warningColor = typeof warningStyle.color === "string" ? warningStyle.color : "#D97706";
   const maxCap =
@@ -380,14 +382,14 @@ function ColabOverviewRow({
   const secondary = burning
     ? {
         label: `${analysis.burnPerHour.toFixed(2)}/h${hwLabel ? ` (${hwLabel})` : ""}`,
-        text: "text-warning-foreground",
-        dot: "bg-warning-foreground",
+        text: "text-adaptive-amber-500-400",
+        dot: "bg-adaptive-amber-500-400",
       }
     : offPace?.pace === "ahead"
       ? {
           label: paceStandingLabel({ ...offPace, out: false }, true),
-          text: "text-warning-foreground",
-          dot: "bg-warning-foreground",
+          text: "text-adaptive-amber-500-400",
+          dot: "bg-adaptive-amber-500-400",
         }
       : offPace
         ? {
@@ -405,8 +407,8 @@ function ColabOverviewRow({
         onPress={() => setOpen(true)}
         className="flex-row gap-3 py-3 active:opacity-60"
       >
-        <View className="h-6 justify-center">
-          <ColabIcon size={20} />
+        <View className="justify-center">
+          <ColabIcon size={28} />
         </View>
         <View className="min-w-0 flex-1 gap-2">
           <View className="h-6 flex-row items-center gap-3">
@@ -429,7 +431,7 @@ function ColabOverviewRow({
             ) : null}
             <View className="flex-1" />
             {firstExpiry ? (
-              <Text className="text-xs font-t3-medium tabular-nums text-warning-foreground">
+              <Text className="text-xs font-t3-medium tabular-nums text-adaptive-amber-500-400">
                 exp {formatDuration(firstExpiry.at - now)}
               </Text>
             ) : analysis.plan.nextRefillAt !== null ? (

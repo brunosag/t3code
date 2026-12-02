@@ -45,6 +45,8 @@ export type OverviewPool = {
 };
 
 const ICON_SIZE = 20;
+/** The logo is the row's only name, so it gets the room the name had. */
+const LOGO_SIZE = 28;
 
 const nextRefill = (window: LimitPoolWindow, now: number) =>
   window.resets.find((reset) => reset.at > now && reset.restoresPercent > 0)?.at;
@@ -91,7 +93,7 @@ function OverviewProvider({
   if (layout === null) {
     return (
       <View className="flex-row items-center gap-3 py-3">
-        <ProviderIcon provider={pool.driver} size={ICON_SIZE} />
+        <ProviderIcon provider={pool.driver} size={LOGO_SIZE} />
         <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
           {pool.windows.length === 0 ? "Every hub account is off." : "Every limit is hidden."}
         </Text>
@@ -118,8 +120,8 @@ function OverviewProvider({
         onPress={() => setOpen(true)}
         className="flex-row gap-3 py-3 active:opacity-60"
       >
-        <View className="h-6 justify-center">
-          <ProviderIcon provider={pool.driver} size={ICON_SIZE} />
+        <View className="justify-center">
+          <ProviderIcon provider={pool.driver} size={LOGO_SIZE} />
         </View>
         <View className="min-w-0 flex-1 gap-4">
           <Limit
@@ -157,7 +159,7 @@ function OverviewProvider({
           })}
         </View>
       </Pressable>
-      {entry.notes ? <View className="pb-2 ps-8">{entry.notes}</View> : null}
+      {entry.notes ? <View className="pb-2 ps-10">{entry.notes}</View> : null}
       {open ? (
         <Sheet title={label} onClose={() => setOpen(false)}>
           <ScrollView
@@ -184,8 +186,8 @@ function OverviewProvider({
 }
 
 const PACE_TONE: Record<LimitPace | "out", { readonly text: string; readonly dot: string }> = {
-  ahead: { text: "text-warning-foreground", dot: "bg-warning-foreground" },
-  out: { text: "text-warning-foreground", dot: "bg-warning-foreground" },
+  ahead: { text: "text-adaptive-amber-500-400", dot: "bg-adaptive-amber-500-400" },
+  out: { text: "text-adaptive-amber-500-400", dot: "bg-adaptive-amber-500-400" },
   on: { text: "text-foreground-muted", dot: "bg-foreground-muted" },
   under: { text: "text-adaptive-emerald-600-400", dot: "bg-adaptive-emerald-600-400" },
 };
