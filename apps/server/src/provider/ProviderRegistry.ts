@@ -32,7 +32,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
-import { withoutFastModeProviders } from "@t3tools/shared/model";
+import { withoutFastModeProviders, withoutMaxEffortProviders } from "@t3tools/shared/model";
 import * as ModelManifest from "./ModelManifest.ts";
 import { applyProviderCompatibility } from "./providerCompatibility.ts";
 import * as ServerConfig from "../config.ts";
@@ -503,17 +503,24 @@ export const layer = Layer.effect(
     );
 
     // The cache and refresh logic keep full snapshots; only what callers read
-    // hides Fast Mode, so turning the setting back off restores it at once.
+    // hides Fast Mode and Max effort, so turning a setting back off restores it at once.
     const settingsChanges = yield* serverSettings.subscribeChanges;
-    const fastModeDisabledRef = yield* Ref.make(
+    const withheldOptions = (settings: {
+      readonly disableFastMode: boolean;
+      readonly disableMaxEffort: boolean;
+    }) => ({ fastMode: settings.disableFastMode, maxEffort: settings.disableMaxEffort });
+    const withheldOptionsRef = yield* Ref.make(
       yield* serverSettings.getSettings.pipe(
-        Effect.map((settings) => settings.disableFastMode),
-        Effect.orElseSucceed(() => false),
+        Effect.map(withheldOptions),
+        Effect.orElseSucceed(() => ({ fastMode: false, maxEffort: false })),
       ),
     );
     const publishable = (providers: ReadonlyArray<ServerProvider>) =>
-      Ref.get(fastModeDisabledRef).pipe(
-        Effect.map((disabled) => (disabled ? withoutFastModeProviders(providers) : providers)),
+      Ref.get(withheldOptionsRef).pipe(
+        Effect.map((withheld) => {
+          const withoutFast = withheld.fastMode ? withoutFastModeProviders(providers) : providers;
+          return withheld.maxEffort ? withoutMaxEffortProviders(withoutFast) : withoutFast;
+        }),
       );
 
     const bootInstances = yield* instanceRegistry.listInstances;
@@ -1438,18 +1445,16 @@ export const layer = Layer.effect(
       ),
     ).pipe(Effect.forkScoped);
 
-    yield* Stream.runForEach(
-      settingsChanges.pipe(Stream.map((settings) => settings.disableFastMode)),
-      (disabled) =>
-        Ref.getAndSet(fastModeDisabledRef, disabled).pipe(
-          Effect.flatMap((previous) =>
-            previous === disabled
-              ? Effect.void
-              : Ref.get(providersRef).pipe(
-                  Effect.flatMap((providers) => PubSub.publish(changesPubSub, providers)),
-                ),
-          ),
+    yield* Stream.runForEach(settingsChanges.pipe(Stream.map(withheldOptions)), (withheld) =>
+      Ref.getAndSet(withheldOptionsRef, withheld).pipe(
+        Effect.flatMap((previous) =>
+          previous.fastMode === withheld.fastMode && previous.maxEffort === withheld.maxEffort
+            ? Effect.void
+            : Ref.get(providersRef).pipe(
+                Effect.flatMap((providers) => PubSub.publish(changesPubSub, providers)),
+              ),
         ),
+      ),
     ).pipe(Effect.forkScoped);
     const runtimeModeLimits = Effect.fn("ProviderRegistry.runtimeModeLimits")(function* (input: {
       readonly instanceId: ProviderInstanceId;

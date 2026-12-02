@@ -936,6 +936,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("fast mode service tier priority speed cost turn off")],
   },
   {
+    id: "disable-max-effort",
+    title: "Disable Max effort",
+    to: "/settings/providers",
+    scope: "environment-defaults",
+    searchTerms: ["max effort reasoning thinking level highest xhigh turn off hide"],
+  },
+  {
     id: "continue-threads-after-server-update",
     title: msg("Continue threads after restarts"),
     to: "/settings/maintenance",

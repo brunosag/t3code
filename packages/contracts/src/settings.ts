@@ -1566,6 +1566,11 @@ export const ServerSettings = Schema.Struct({
    * clients and agents, and strips it from turns that already selected it.
    */
   disableFastMode: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /**
+   * Withholds the Max effort level of every model from clients and agents, and
+   * steps turns that already selected it down to the next level.
+   */
+  disableMaxEffort: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** What T3 Code withholds from agent sessions: tools and the instructions written for them. */
   disabledAgentFeatures: Schema.Array(AgentFeature).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -2123,6 +2128,7 @@ export const ServerSettingsPatch = Schema.Struct({
   compactIdleThreads: Schema.optionalKey(LegacyCompactIdleThreads),
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   disableFastMode: Schema.optionalKey(Schema.Boolean),
+  disableMaxEffort: Schema.optionalKey(Schema.Boolean),
   disabledAgentFeatures: Schema.optionalKey(Schema.Array(AgentFeature)),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),

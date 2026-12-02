@@ -285,8 +285,11 @@ function withoutFastModeDescriptors(
   });
 }
 
-export function withoutFastModeProviders(
+function mapProviderOptionDescriptors(
   providers: ReadonlyArray<ServerProvider>,
+  map: (
+    descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+  ) => ReadonlyArray<ProviderOptionDescriptor>,
 ): ReadonlyArray<ServerProvider> {
   return providers.map((provider) => ({
     ...provider,
@@ -297,7 +300,7 @@ export function withoutFastModeProviders(
             ...model,
             capabilities: {
               ...model.capabilities,
-              optionDescriptors: withoutFastModeDescriptors(model.capabilities.optionDescriptors),
+              optionDescriptors: map(model.capabilities.optionDescriptors),
             },
           },
     ),
@@ -307,13 +310,95 @@ export function withoutFastModeProviders(
           workspaceSnapshots: provider.workspaceSnapshots.map((snapshot) =>
             snapshot.optionDescriptors === undefined
               ? snapshot
-              : {
-                  ...snapshot,
-                  optionDescriptors: withoutFastModeDescriptors(snapshot.optionDescriptors),
-                },
+              : { ...snapshot, optionDescriptors: map(snapshot.optionDescriptors) },
           ),
         }),
   }));
+}
+
+export function withoutFastModeProviders(
+  providers: ReadonlyArray<ServerProvider>,
+): ReadonlyArray<ServerProvider> {
+  return mapProviderOptionDescriptors(providers, withoutFastModeDescriptors);
+}
+
+const EFFORT_DESCRIPTOR_IDS: ReadonlySet<string> = new Set([
+  "effort",
+  "reasoningEffort",
+  "thinking",
+  "variant",
+]);
+const MAX_EFFORT_ID = "max";
+const EFFORT_RANKS = ["off", "none", "minimal", "low", "medium", "high", "xhigh"];
+
+/** The highest known level left, since providers list levels in either order. */
+function stepDownFromMax(options: ReadonlyArray<{ readonly id: string }>): string | undefined {
+  let best: { readonly id: string; readonly rank: number } | undefined;
+  for (const option of options) {
+    const rank = EFFORT_RANKS.indexOf(option.id);
+    if (option.id !== MAX_EFFORT_ID && rank > (best?.rank ?? -1)) best = { id: option.id, rank };
+  }
+  return best?.id ?? options.find((option) => option.id !== MAX_EFFORT_ID)?.id;
+}
+
+function withoutMaxEffortDescriptors(
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+): ReadonlyArray<ProviderOptionDescriptor> {
+  return descriptors.flatMap((descriptor): ProviderOptionDescriptor[] => {
+    if (!EFFORT_DESCRIPTOR_IDS.has(descriptor.id) || descriptor.type !== "select") {
+      return [descriptor];
+    }
+    const options = descriptor.options.filter((option) => option.id !== MAX_EFFORT_ID);
+    if (options.length === descriptor.options.length) return [descriptor];
+    const fallback = stepDownFromMax(options);
+    if (fallback === undefined) return [];
+    const defaultWasMax = descriptor.options.some(
+      (option) => option.id === MAX_EFFORT_ID && option.isDefault,
+    );
+    const currentValue =
+      descriptor.currentValue === MAX_EFFORT_ID ? fallback : descriptor.currentValue;
+    return [
+      {
+        ...descriptor,
+        options: defaultWasMax
+          ? options.map(({ isDefault: _isDefault, ...option }) =>
+              option.id === fallback ? { ...option, isDefault: true } : option,
+            )
+          : options,
+        ...(currentValue === undefined ? {} : { currentValue }),
+      },
+    ];
+  });
+}
+
+export function withoutMaxEffortProviders(
+  providers: ReadonlyArray<ServerProvider>,
+): ReadonlyArray<ServerProvider> {
+  return mapProviderOptionDescriptors(providers, withoutMaxEffortDescriptors);
+}
+
+/**
+ * Steps a selected Max effort down to the highest level `descriptors` offers
+ * below it. With the model's levels unknown, efforts step
+ * down to `high` and an OpenCode variant falls back to the model's default.
+ */
+export function withoutMaxEffortSelection(
+  selection: ModelSelection,
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+): ModelSelection {
+  let changed = false;
+  const options = (selection.options ?? []).flatMap((option): ProviderOptionSelection[] => {
+    if (!EFFORT_DESCRIPTOR_IDS.has(option.id) || option.value !== MAX_EFFORT_ID) return [option];
+    changed = true;
+    const descriptor = descriptors?.find((candidate) => candidate.id === option.id);
+    if (descriptor === undefined) {
+      return option.id === "variant" ? [] : [{ id: option.id, value: "high" }];
+    }
+    if (descriptor.type !== "select") return [];
+    const fallback = stepDownFromMax(descriptor.options);
+    return fallback === undefined ? [] : [{ id: option.id, value: fallback }];
+  });
+  return changed ? { ...selection, options } : selection;
 }
 
 /**

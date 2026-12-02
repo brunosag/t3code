@@ -1424,6 +1424,82 @@ it.effect(
     }),
 );
 
+it.effect("ProviderSessionManagerV2 steps Max effort selections down when Max is disabled", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const fastSelection = {
+      ...modelSelection,
+      options: [{ id: "reasoningEffort", value: "max" }],
+    } satisfies ModelSelection;
+    const standardSelection = {
+      ...modelSelection,
+      options: [{ id: "reasoningEffort", value: "high" }],
+    } satisfies ModelSelection;
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-max-effort");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const providerThread = makeProviderThread({
+        idAllocator,
+        threadId,
+        providerSessionId,
+        now,
+      });
+      const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection: fastSelection,
+        runtimePolicy,
+      });
+      yield* runtime.startTurn({
+        appThread: (yield* projectionStore.getThreadProjection(threadId)).thread,
+        threadId,
+        runId,
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+        rootNodeId: idAllocator.derive.rootNode({ runId }),
+        providerThread,
+        message: {
+          createdBy: "user",
+          creationSource: "web",
+          messageId: yield* idAllocator.allocate.message({ threadId, ordinal: 1 }),
+          text: "hello",
+          attachments: [],
+        },
+        modelSelection: fastSelection,
+        runtimePolicy,
+      });
+      yield* manager.close(providerSessionId);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          serverSettingsLayer: ServerSettings.layerTest({ disableMaxEffort: true }),
+        }),
+      ),
+    );
+
+    assert.deepStrictEqual((yield* Ref.get(state)).modelSelections, [
+      standardSelection,
+      standardSelection,
+    ]);
+  }),
+);
+
 it.effect("ProviderSessionManagerV2 releases sessions when their provider instance retires", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);

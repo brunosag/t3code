@@ -71,6 +71,7 @@ import {
   getProviderOptionCurrentValue,
   withLegacyUltracodeEffort,
   withoutFastModeSelection,
+  withoutMaxEffortSelection,
 } from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -2941,25 +2942,26 @@ const make = Effect.gen(function* () {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
       );
-      const inheritedSelection =
+      const parentSelection =
         parent === undefined || parent === null
           ? undefined
           : settings.disableFastMode
             ? withoutFastModeSelection(parent.thread.modelSelection, { pinServiceTier: false })
             : parent.thread.modelSelection;
+      const inheritedDescriptors = providers
+        .find((provider) => provider.instanceId === parentSelection?.instanceId)
+        ?.models.find((model) => model.slug === parentSelection?.model)
+        ?.capabilities?.optionDescriptors;
+      const inheritedSelection =
+        parentSelection !== undefined && settings.disableMaxEffort
+          ? withoutMaxEffortSelection(parentSelection, inheritedDescriptors)
+          : parentSelection;
       const searchTerms = input.search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inheritedSelection?.instanceId ?? null,
         inheritedModel: inheritedSelection?.model ?? null,
-        inheritedOptions:
-          knownOptions(
-            inheritedSelection?.options,
-            providers
-              .find((provider) => provider.instanceId === inheritedSelection?.instanceId)
-              ?.models.find((model) => model.slug === inheritedSelection?.model)?.capabilities
-              ?.optionDescriptors,
-          ) ?? [],
+        inheritedOptions: knownOptions(inheritedSelection?.options, inheritedDescriptors) ?? [],
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         providers: providers.map((provider) => {

@@ -110,7 +110,7 @@ import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { getProviderReinstallCommand } from "./providerStatus";
 import { providerClients } from "./providerDriverMeta";
 import { useSearchableSetting } from "./settingsSearch";
-import { CompactIdleThreadsRow, DisableFastModeRow } from "./SettingsPanels";
+import { CompactIdleThreadsRow, DisableFastModeRow, DisableMaxEffortRow } from "./SettingsPanels";
 import {
   backgroundActivityOverrideSettings,
   buildProviderInstanceUpdatePatch,
@@ -1227,6 +1227,7 @@ export function EnvironmentProviderSettings({
         />
         <CompactIdleThreadsRow />
         <DisableFastModeRow />
+        <DisableMaxEffortRow />
       </SettingsSection>
 
       {isAddInstanceDialogOpen && !readOnly ? (

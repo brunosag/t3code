@@ -1,6 +1,6 @@
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { withoutFastModeSelection } from "@t3tools/shared/model";
+import { withoutFastModeSelection, withoutMaxEffortSelection } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   type AgentFeedbackMode,
@@ -60,6 +60,7 @@ import {
 } from "../observability/Metrics.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
@@ -505,6 +506,7 @@ export const layerWithOptions = (
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+      const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
@@ -543,25 +545,35 @@ export const layerWithOptions = (
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const agentScope = yield* AgentScope;
       const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
-      // Hiding the option is not enough: threads and delegated tasks keep the
-      // selection they made before the setting was turned on.
-      const withFastModePolicy = Effect.fn("ProviderSessionManagerV2.withFastModePolicy")(
+      // Hiding Fast Mode or Max effort is not enough: threads and delegated tasks keep
+      // the selection they made before the setting was turned on.
+      const withSelectionPolicy = Effect.fn("ProviderSessionManagerV2.withSelectionPolicy")(
         function* <I extends { readonly modelSelection?: ModelSelection | undefined }>(
           input: I,
           driver: ProviderDriverKind,
         ) {
           if (input.modelSelection === undefined || Option.isNone(serverSettings)) return input;
-          const disabled = yield* serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.disableFastMode),
-            Effect.orElseSucceed(() => false),
+          const settings = yield* serverSettings.value.getSettings.pipe(
+            Effect.orElseSucceed(() => ({ disableFastMode: false, disableMaxEffort: false })),
           );
-          if (!disabled) return input;
-          return {
-            ...input,
-            modelSelection: withoutFastModeSelection(input.modelSelection, {
+          let modelSelection = input.modelSelection;
+          if (settings.disableFastMode) {
+            modelSelection = withoutFastModeSelection(modelSelection, {
               pinServiceTier: driver === ProviderDriverKind.make("codex"),
-            }),
-          };
+            });
+          }
+          if (settings.disableMaxEffort) {
+            const selection = modelSelection;
+            // The registry's models are already stripped of Max, so their top level is the step down.
+            const descriptors = Option.isNone(providerRegistry)
+              ? undefined
+              : (yield* providerRegistry.value.getProviders)
+                  .find((provider) => provider.instanceId === selection.instanceId)
+                  ?.models.find((model) => model.slug === selection.model)?.capabilities
+                  ?.optionDescriptors;
+            modelSelection = withoutMaxEffortSelection(selection, descriptors);
+          }
+          return modelSelection === input.modelSelection ? input : { ...input, modelSelection };
         },
       );
       // Labs flag, read live: Codex per turn (its shared session outlives a toggle), Claude per query.
@@ -2994,18 +3006,18 @@ export const layerWithOptions = (
             return runtime.providerSession;
           },
           ensureThread: (input) =>
-            withFastModePolicy(input, runtime.driver).pipe(Effect.flatMap(decorated.ensureThread)),
+            withSelectionPolicy(input, runtime.driver).pipe(Effect.flatMap(decorated.ensureThread)),
           resumeThread: (input) =>
-            withFastModePolicy(input, runtime.driver).pipe(Effect.flatMap(decorated.resumeThread)),
+            withSelectionPolicy(input, runtime.driver).pipe(Effect.flatMap(decorated.resumeThread)),
           forkThread: (input) =>
-            withFastModePolicy(input, runtime.driver).pipe(Effect.flatMap(decorated.forkThread)),
+            withSelectionPolicy(input, runtime.driver).pipe(Effect.flatMap(decorated.forkThread)),
           startTurn: (input) =>
-            withFastModePolicy(input, runtime.driver).pipe(Effect.flatMap(decorated.startTurn)),
+            withSelectionPolicy(input, runtime.driver).pipe(Effect.flatMap(decorated.startTurn)),
           ...(decorated.resumeTurn === undefined
             ? {}
             : {
                 resumeTurn: (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
-                  withFastModePolicy(input, runtime.driver).pipe(
+                  withSelectionPolicy(input, runtime.driver).pipe(
                     Effect.flatMap(decorated.resumeTurn!),
                   ),
               }),
@@ -3013,7 +3025,7 @@ export const layerWithOptions = (
             ? {}
             : {
                 compactThread: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
-                  withFastModePolicy(input, runtime.driver).pipe(
+                  withSelectionPolicy(input, runtime.driver).pipe(
                     Effect.flatMap(decorated.compactThread!),
                   ),
               }),
@@ -3583,7 +3595,7 @@ export const layerWithOptions = (
                   dropMcpCredentialReservation(input.threadId, mcpCredentialId);
                 }
               });
-              const { modelSelection } = yield* withFastModePolicy(
+              const { modelSelection } = yield* withSelectionPolicy(
                 { modelSelection: input.modelSelection },
                 adapter.driver,
               );

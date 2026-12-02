@@ -15,6 +15,8 @@ done
 
 vp test run \
   apps/server/src/provider/ProviderRegistry.test.ts \
+  packages/shared/src/model.test.ts \
+  apps/server/src/orchestration-v2/ProviderSessionManager.test.ts \
   apps/server/src/scheduledTasks/Schedule.test.ts \
   apps/server/src/scheduledTasks/ScheduledTaskService.test.ts \
   apps/server/src/workflows/Workflows.test.ts \

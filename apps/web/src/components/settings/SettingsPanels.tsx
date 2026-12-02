@@ -621,6 +621,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.disableFastMode !== DEFAULT_UNIFIED_SETTINGS.disableFastMode
       ? [gt`Disable Fast Mode`]
       : []),
+    ...(settings.disableMaxEffort !== DEFAULT_UNIFIED_SETTINGS.disableMaxEffort
+      ? ["Disable Max effort"]
+      : []),
     ...(isBackgroundActivityDirty ? [gt`Background activity`] : []),
     ...(settings.keepAwakeWhileAgentsWork !== DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork
       ? [gt`Keep awake while agents work`]
@@ -755,6 +758,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
       continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
       disableFastMode: DEFAULT_UNIFIED_SETTINGS.disableFastMode,
+      disableMaxEffort: DEFAULT_UNIFIED_SETTINGS.disableMaxEffort,
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
       keepAwakeWhileAgentsWork: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork,
       backgroundActivityProfile: DEFAULT_UNIFIED_SETTINGS.backgroundActivityProfile,
@@ -1872,6 +1876,43 @@ function ScopedDisableFastModeRow() {
           checked={settings.disableFastMode}
           onCheckedChange={(checked) => updateSettings({ disableFastMode: Boolean(checked) })}
           aria-label={gt`Disable Fast Mode`}
+        />
+      }
+    />
+  );
+}
+
+export function DisableMaxEffortRow() {
+  return useOptionalSettingsScope() === null ? null : <ScopedDisableMaxEffortRow />;
+}
+
+function ScopedDisableMaxEffortRow() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+
+  return (
+    <SettingsRow
+      {...setting("disable-max-effort")}
+      serverScoped
+      settingKeys={["disableMaxEffort"]}
+      description="Hide the Max effort level of every model from threads, subagents, and delegated tasks, and run turns that had it selected at the next level down."
+      resetAction={
+        settings.disableMaxEffort !== DEFAULT_UNIFIED_SETTINGS.disableMaxEffort ? (
+          <SettingResetButton
+            ariaLabel="Reset disable Max effort to default"
+            onClick={() =>
+              updateSettings({ disableMaxEffort: DEFAULT_UNIFIED_SETTINGS.disableMaxEffort })
+            }
+          />
+        ) : null
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["disableMaxEffort"]}
+          checked={settings.disableMaxEffort}
+          onCheckedChange={(checked) => updateSettings({ disableMaxEffort: Boolean(checked) })}
+          aria-label="Disable Max effort"
         />
       }
     />

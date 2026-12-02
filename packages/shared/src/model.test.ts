@@ -23,6 +23,8 @@ import {
   pickModelSelection,
   withoutFastModeProviders,
   withoutFastModeSelection,
+  withoutMaxEffortProviders,
+  withoutMaxEffortSelection,
   withImplicitFastModeDefault,
 } from "./model.ts";
 
@@ -418,6 +420,107 @@ describe("disabled Fast Mode", () => {
       { id: "effort", value: "max" },
     ]);
     expect(withoutFastModeSelection(selection, { pinServiceTier: false })).toBe(selection);
+  });
+});
+
+describe("disabled Max effort", () => {
+  const instanceId = ProviderInstanceId.make("claudeAgent");
+  const effortProvider = (
+    options: ReadonlyArray<{ id: string; label: string; isDefault?: boolean }>,
+    currentValue?: string,
+  ) =>
+    ({
+      instanceId,
+      driver: ProviderDriverKind.make("claudeAgent"),
+      status: "ready",
+      enabled: true,
+      installed: true,
+      auth: { status: "authenticated" },
+      checkedAt: "2026-06-10T00:00:00.000Z",
+      version: null,
+      slashCommands: [],
+      skills: [],
+      models: [
+        {
+          slug: "claude-opus-5-5",
+          name: "Claude Opus 5.5",
+          isCustom: false,
+          capabilities: createModelCapabilities({
+            optionDescriptors: [
+              {
+                id: "effort",
+                label: "Effort",
+                type: "select",
+                options,
+                ...(currentValue === undefined ? {} : { currentValue }),
+              },
+              { id: "fastMode", label: "Fast Mode", type: "boolean" },
+            ],
+          }),
+        },
+      ],
+    }) as const satisfies ServerProvider;
+
+  it("drops Max and moves its default and current value to the level below", () => {
+    const [stripped] = withoutMaxEffortProviders([
+      effortProvider(
+        [
+          { id: "low", label: "Low" },
+          { id: "high", label: "High" },
+          { id: "xhigh", label: "Extra High" },
+          { id: "max", label: "Max", isDefault: true },
+        ],
+        "max",
+      ),
+    ]);
+    expect(stripped?.models[0]?.capabilities?.optionDescriptors).toEqual([
+      {
+        id: "effort",
+        label: "Effort",
+        type: "select",
+        currentValue: "xhigh",
+        options: [
+          { id: "low", label: "Low" },
+          { id: "high", label: "High" },
+          { id: "xhigh", label: "Extra High", isDefault: true },
+        ],
+      },
+      { id: "fastMode", label: "Fast Mode", type: "boolean" },
+    ]);
+  });
+
+  it("steps a selected Max down by rank, whatever order the levels are listed in", () => {
+    const descriptors = [
+      {
+        id: "effort",
+        label: "Effort",
+        type: "select" as const,
+        options: [
+          { id: "max", label: "Max" },
+          { id: "high", label: "High" },
+          { id: "low", label: "Low" },
+        ],
+      },
+    ];
+    const selection = createModelSelection(instanceId, "claude-opus-5-5", [
+      { id: "effort", value: "max" },
+      { id: "fastMode", value: true },
+    ]);
+    expect(withoutMaxEffortSelection(selection, descriptors).options).toEqual([
+      { id: "effort", value: "high" },
+      { id: "fastMode", value: true },
+    ]);
+    expect(withoutMaxEffortSelection(selection, undefined).options).toEqual([
+      { id: "effort", value: "high" },
+      { id: "fastMode", value: true },
+    ]);
+  });
+
+  it("returns an untouched selection as the same object", () => {
+    const selection = createModelSelection(instanceId, "claude-opus-5-5", [
+      { id: "effort", value: "xhigh" },
+    ]);
+    expect(withoutMaxEffortSelection(selection, undefined)).toBe(selection);
   });
 });
 
