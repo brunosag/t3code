@@ -80,72 +80,81 @@ export function ReadAloudPlayer(props: { readonly threadRef: ScopedThreadRef }) 
       : null);
 
   return (
-    <View accessibilityLabel="Read aloud" className="gap-1 px-4 pb-2">
-      <View className="flex-row items-center gap-2">
-        <SymbolView name="speaker.wave.2" size={14} tintColorClassName="accent-foreground-muted" />
-        {otherThread ? (
-          <Pressable
-            accessibilityRole="link"
-            onPress={() => openThread(otherThread)}
-            className="max-w-[40%] shrink active:opacity-60"
+    <View className="px-4 pb-2">
+      <View
+        accessibilityLabel="Read aloud"
+        className="gap-1 rounded-[20px] border-continuous bg-card px-3 py-1"
+      >
+        <View className="flex-row items-center gap-2">
+          <SymbolView
+            name="speaker.wave.2"
+            size={14}
+            tintColorClassName="accent-foreground-muted"
+          />
+          {otherThread ? (
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => openThread(otherThread)}
+              className="max-w-[40%] shrink active:opacity-60"
+            >
+              <Text className="text-xs text-foreground" numberOfLines={1}>
+                {sourceShell?.title?.trim() || "Other thread"}
+              </Text>
+            </Pressable>
+          ) : null}
+          <Text
+            accessibilityLiveRegion="polite"
+            className="min-w-0 flex-1 text-xs tabular-nums text-foreground-muted"
+            numberOfLines={1}
           >
-            <Text className="text-xs text-foreground" numberOfLines={1}>
-              {sourceShell?.title?.trim() || "Other thread"}
-            </Text>
-          </Pressable>
+            {status ?? `${formatTime(scrub ?? state.position)} / ${total}`}
+          </Text>
+          <Menu
+            title="Reading speed"
+            actions={READ_ALOUD_SPEEDS.map((speed) => ({
+              id: String(speed),
+              title: `${speed}×`,
+              state: speed === state.speed ? "on" : "off",
+            }))}
+            onPressAction={({ nativeEvent }) => readAloud.setSpeed(Number(nativeEvent.event))}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Reading speed, ${state.speed}×`}
+              className="h-9 min-w-9 items-center justify-center px-1 active:opacity-60"
+            >
+              <Text className="text-xs font-t3-medium tabular-nums text-foreground">
+                {state.speed}×
+              </Text>
+            </Pressable>
+          </Menu>
+          <ControlButton
+            label={playing ? "Pause reading" : "Play reading"}
+            icon={playing ? "pause" : "play"}
+            disabled={!playable}
+            onPress={() => {
+              if (playing) readAloud.pause();
+              else void readAloud.resume();
+            }}
+          />
+          <ControlButton label="Stop reading" icon="xmark" onPress={() => readAloud.stop()} />
+        </View>
+        {playable && length > 0 ? (
+          <ReadAloudTimeline
+            position={scrub ?? state.position}
+            length={length}
+            seekable={state.duration}
+            valueLabel={`${formatTime(scrub ?? state.position)} of ${total}`}
+            onScrub={setScrub}
+            onSeek={(position) => readAloud.seek(position)}
+          />
         ) : null}
-        <Text
-          accessibilityLiveRegion="polite"
-          className="min-w-0 flex-1 text-xs tabular-nums text-foreground-muted"
-          numberOfLines={1}
-        >
-          {status ?? `${formatTime(scrub ?? state.position)} / ${total}`}
-        </Text>
-        <Menu
-          title="Reading speed"
-          actions={READ_ALOUD_SPEEDS.map((speed) => ({
-            id: String(speed),
-            title: `${speed}×`,
-            state: speed === state.speed ? "on" : "off",
-          }))}
-          onPressAction={({ nativeEvent }) => readAloud.setSpeed(Number(nativeEvent.event))}
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Reading speed, ${state.speed}×`}
-            className="h-9 min-w-9 items-center justify-center px-1 active:opacity-60"
-          >
-            <Text className="text-xs font-t3-medium tabular-nums text-foreground">
-              {state.speed}×
-            </Text>
-          </Pressable>
-        </Menu>
-        <ControlButton
-          label={playing ? "Pause reading" : "Play reading"}
-          icon={playing ? "pause" : "play"}
-          disabled={!playable}
-          onPress={() => {
-            if (playing) readAloud.pause();
-            else void readAloud.resume();
-          }}
-        />
-        <ControlButton label="Stop reading" icon="xmark" onPress={() => readAloud.stop()} />
+        {state.notice && !state.error ? (
+          <Text className="text-xs text-warning-foreground" numberOfLines={2}>
+            {state.notice}
+          </Text>
+        ) : null}
       </View>
-      {playable && length > 0 ? (
-        <ReadAloudTimeline
-          position={scrub ?? state.position}
-          length={length}
-          seekable={state.duration}
-          valueLabel={`${formatTime(scrub ?? state.position)} of ${total}`}
-          onScrub={setScrub}
-          onSeek={(position) => readAloud.seek(position)}
-        />
-      ) : null}
-      {state.notice && !state.error ? (
-        <Text className="text-xs text-warning-foreground" numberOfLines={2}>
-          {state.notice}
-        </Text>
-      ) : null}
     </View>
   );
 }
