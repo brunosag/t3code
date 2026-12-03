@@ -142,7 +142,10 @@ export function PaceBar({
           </View>
         ) : null}
       </View>
-      <View className="rounded-full bg-foreground/10" style={{ height: sizing.height }}>
+      <View
+        className={cn("rounded-full", scheme === "dark" ? "bg-foreground/10" : "bg-foreground/5")}
+        style={{ height: sizing.height }}
+      >
         {ahead ? (
           // Opaque screen under the faded fill, so the track doesn't gray it.
           <View

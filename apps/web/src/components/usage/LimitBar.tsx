@@ -169,7 +169,9 @@ export function PaceBar({
           </span>
         ) : null}
       </div>
-      <div className={cn("relative rounded-full bg-foreground/10", sizing.bar)}>
+      <div
+        className={cn("relative rounded-full bg-foreground/5 dark:bg-foreground/10", sizing.bar)}
+      >
         {ahead ? (
           <div
             className="absolute inset-y-0 left-0 rounded-s-full"

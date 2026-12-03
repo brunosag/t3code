@@ -401,7 +401,7 @@ function ColabOverviewRow({
         aria-label={`Google Colab: ${formatComputeUnits(analysis.balance)} compute units left. Show details`}
       >
         <span className="flex h-3 items-center">
-          <ColabIcon className="size-6" />
+          <ColabIcon className="size-7" />
         </span>
         <ColabPaceBar analysis={analysis} now={now} />
         <span />
