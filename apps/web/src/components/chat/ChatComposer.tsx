@@ -4123,8 +4123,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               data-chat-composer-body="true"
               className={cn(
                 "relative",
-                // 2px lower than centered: the prompt's larger text otherwise sits above the controls' labels.
-                composerPill ? "order-2 min-w-0 flex-1 px-1 pt-3 pb-2" : "px-4 pb-2 pt-3.5 sm:pt-4",
+                composerPill ? "order-2 min-w-0 flex-1 px-1 py-2.5" : "px-4 pb-2 pt-3.5 sm:pt-4",
                 isComposerCollapsedMobile && "hidden",
               )}
             >
