@@ -1088,6 +1088,8 @@ function UsageOverview({
               rows={sourceRows}
               metric={metric}
               loading={loadingPartial}
+              timeZone={shownWindow.timeZone}
+              hour12={hour12}
               onSelect={(row) => setOpenSources([row])}
             />
             {openSource === undefined ? null : (

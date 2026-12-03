@@ -1,11 +1,5 @@
 import type { UsageSubscription } from "@t3tools/contracts";
-import {
-  formatCount,
-  formatDateTimeShort,
-  formatPercent,
-  formatTokens,
-  formatUsd,
-} from "@t3tools/shared/usageFormat";
+import { formatCount, formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon, FolderIcon, MessagesSquareIcon } from "lucide-react";
 import { useLocale } from "gt-react";
@@ -60,10 +54,55 @@ export function SubscriptionMark({
   );
 }
 
-/** What a row holds, for its second line: a thread's folder and app, a group's thread count. */
-function RowFacts({ row }: { readonly row: SourceRow }) {
+/** "Dec 3, 5:12 PM", and a range on one day as "Dec 3, 5:12 to 5:40 PM". */
+function formatMoment(instant: string, timeZone: string, hour12: boolean, locale: string) {
+  return new Intl.DateTimeFormat(locale, {
+    timeZone,
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12,
+  }).format(new Date(instant));
+}
+
+function formatRange(
+  first: string,
+  last: string,
+  timeZone: string,
+  hour12: boolean,
+  locale: string,
+) {
+  const start = formatMoment(first, timeZone, hour12, locale);
+  const end = formatMoment(last, timeZone, hour12, locale);
+  if (start === end) return start;
+  const day = new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric" });
+  if (day.format(new Date(first)) !== day.format(new Date(last))) return `${start} to ${end}`;
+  const time = new Intl.DateTimeFormat(locale, {
+    timeZone,
+    hour: "numeric",
+    minute: "2-digit",
+    hour12,
+  });
+  return `${start} to ${time.format(new Date(last))}`;
+}
+
+/**
+ * What a row holds, for its second line: a thread's folder and app (when its name isn't the app),
+ * when a session outside T3 ran, a group's thread count.
+ */
+function RowFacts({
+  row,
+  timeZone,
+  hour12,
+}: {
+  readonly row: SourceRow;
+  readonly timeZone: string;
+  readonly hour12: boolean;
+}) {
   const locale = useLocale();
   const threads = row.view === "thread" ? 0 : groupSources(row.items, "thread", "cost").length;
+  const session = row.view === "thread" && row.thread === null;
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
       {row.project !== null ? (
@@ -72,7 +111,14 @@ function RowFacts({ row }: { readonly row: SourceRow }) {
           <span className="truncate">{row.project}</span>
         </span>
       ) : null}
-      {row.app !== null ? <span className="truncate">{row.app}</span> : null}
+      {row.app !== null && row.app !== row.label ? (
+        <span className="truncate">{row.app}</span>
+      ) : null}
+      {session ? (
+        <span className="tabular-nums">
+          {formatRange(row.firstAt, row.lastAt, timeZone, hour12, locale)}
+        </span>
+      ) : null}
       {threads > 0 ? (
         <span className="inline-flex items-center gap-1">
           <MessagesSquareIcon aria-hidden className="size-3 shrink-0" />
@@ -91,11 +137,15 @@ export function UsageSourceTable({
   rows,
   metric,
   loading,
+  timeZone,
+  hour12,
   onSelect,
 }: {
   readonly rows: readonly SourceRow[];
   readonly metric: "cost" | "tokens";
   readonly loading: boolean;
+  readonly timeZone: string;
+  readonly hour12: boolean;
   readonly onSelect: (row: SourceRow) => void;
 }) {
   const locale = useLocale();
@@ -149,7 +199,7 @@ export function UsageSourceTable({
                     <span className="truncate">{row.label}</span>
                   </button>
                   <div className="mt-0.5">
-                    <RowFacts row={row} />
+                    <RowFacts row={row} timeZone={timeZone} hour12={hour12} />
                   </div>
                   {value(row) > 0 && peak > 0 ? (
                     <div aria-hidden className="mt-1.5 h-0.5 max-w-48">
@@ -267,12 +317,16 @@ export function UsageSourceDialog({
             <DialogTitle>{row.label}</DialogTitle>
           </div>
           <DialogDescription render={<div />} className="flex flex-col gap-1">
-            {kind !== null ? <span>{kind}</span> : <RowFacts row={row} />}
-            <span className="text-xs">
-              {formatDateTimeShort(row.firstAt, timeZone, hour12, locale)}
-              {" to "}
-              {formatDateTimeShort(row.lastAt, timeZone, hour12, locale)}
-            </span>
+            {kind !== null ? (
+              <span>{kind}</span>
+            ) : (
+              <RowFacts row={row} timeZone={timeZone} hour12={hour12} />
+            )}
+            {row.view === "thread" && row.thread === null ? null : (
+              <span className="text-xs tabular-nums">
+                {formatRange(row.firstAt, row.lastAt, timeZone, hour12, locale)}
+              </span>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -338,6 +392,8 @@ export function UsageSourceDialog({
                   rows={children}
                   metric={metric}
                   loading={false}
+                  timeZone={timeZone}
+                  hour12={hour12}
                   onSelect={onSelect}
                 />
               </section>

@@ -96,6 +96,11 @@ describe("hub usage", () => {
     expect(parsed?.sessionId).toBe("shin/antigravity/2026-12-03");
     expect(parsed?.rateModel).toBe("gemini-4-neon");
     expect(usageSubscription(parsed!)).toBe("google");
+    const [xhigh] = hubUsageFormat.parseLine(
+      hubLine({ provider: "antigravity", model: "gemini-4-neon-xhigh(low)" }),
+      undefined,
+    );
+    expect(xhigh?.rateModel).toBe("gemini-4-neon");
   });
 });
 

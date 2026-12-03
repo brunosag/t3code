@@ -89,7 +89,11 @@ function parseHubRecord(parsed: unknown): readonly UsageRecord[] {
   // Requests without a client session group per app and day.
   const session = text(line["session_id"]) || new Date(timestampMs).toISOString().slice(0, 10);
   const requestId = text(line["execution_id"]) || text(line["request_id"]);
-  const rateModel = upstream === "antigravity" ? antigravityRateModel(model) : model;
+  // The hub names Gemini with its effort: `gemini-4-neon-xhigh`, `gemini-4-neon-xhigh(low)`.
+  const rateModel =
+    upstream === "antigravity"
+      ? antigravityRateModel(model.replace(/\([^)]*\)$/, "").replace(/-x?(?:high|low)$/, ""))
+      : model;
   return [
     {
       provider: "hub",
