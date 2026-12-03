@@ -70,17 +70,30 @@ export function LimitBar({
   );
 }
 
-/**
- * A provider's bar colors around its pace: the fill, a faded shade for what was spent early and
- * a brighter one for what's to spare. `lighter` lifts fills that read dim at the shared brightness.
- */
-export function paceBarColors(color: string, lighter = false) {
-  const fill = limitBarFill(color);
+function paceShades(fill: string, lighter: boolean) {
   return {
     base: `oklch(from ${fill} calc(l + var(${lighter ? "--limit-lift" : "--limit-base-shift"})) c h)`,
     spent: `color-mix(in oklab, ${fill} 32%, var(--background))`,
     spentNote: `color-mix(in oklab, ${fill} var(--limit-note-mix), var(--background))`,
     spare: `oklch(from ${fill} calc(l + var(--limit-spare-lift)) calc(c * 1.25) h)`,
+  };
+}
+
+/**
+ * A provider's bar colors around its pace: the fill, a faded shade for what was spent early and
+ * a brighter one for what's to spare. `lighter` lifts fills that read dim at the shared
+ * brightness; `brandInLight` keeps the color itself in light mode, where the shared tone would
+ * darken it (Colab's yellow turns brown).
+ */
+export function paceBarColors(color: string, { lighter = false, brandInLight = false } = {}) {
+  const dark = paceShades(limitBarFill(color), lighter);
+  if (!brandInLight) return dark;
+  const light = paceShades(color, false);
+  return {
+    base: `light-dark(${light.base}, ${dark.base})`,
+    spent: `light-dark(${light.spent}, ${dark.spent})`,
+    spentNote: `light-dark(${light.spentNote}, ${dark.spentNote})`,
+    spare: `light-dark(${light.spare}, ${dark.spare})`,
   };
 }
 
@@ -100,6 +113,7 @@ const PACE_SIZE = {
 export function PaceBar({
   color,
   lighter = false,
+  brandInLight = false,
   remaining,
   pace,
   standing,
@@ -111,6 +125,7 @@ export function PaceBar({
 }: {
   readonly color: string;
   readonly lighter?: boolean;
+  readonly brandInLight?: boolean;
   readonly remaining: number;
   /** Share of the window left at even spending; no knob when the window has no clock. */
   readonly pace: number | null;
@@ -122,7 +137,7 @@ export function PaceBar({
   /** Replaces the plain fill, for bars drawn in parts. */
   readonly fill?: ReactNode;
 }) {
-  const colors = paceBarColors(color, lighter);
+  const colors = paceBarColors(color, { lighter, brandInLight });
   const left = Math.max(0, Math.min(100, remaining));
   const even = pace === null ? null : Math.max(0, Math.min(100, pace));
   const ahead = even !== null && standing === "ahead" && even > left;

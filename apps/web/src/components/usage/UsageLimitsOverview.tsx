@@ -122,8 +122,8 @@ function OverviewProvider({
       driverKind={pool.driver}
       displayName={providerLabel}
       indicatorBackground="var(--background)"
-      className="size-5"
-      iconClassName="size-4 text-foreground/80"
+      className="size-6"
+      iconClassName="size-5 text-foreground/80"
     />
   );
   if (layout === null) {

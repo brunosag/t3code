@@ -187,7 +187,7 @@ function ColabPaceBar({
     Math.max(analysis.balance, ...analysis.past.map((p) => p.balance), 100);
   const fillPct = maxCap > 0 ? Math.min(100, (analysis.balance / maxCap) * 100) : 0;
   const pace = analysis.pace;
-  const { base } = paceBarColors(COLAB_COLOR, true);
+  const { base } = paceBarColors(COLAB_COLOR, { lighter: true, brandInLight: true });
   const firstExpiry = analysis.projectedExpiries[0];
   const balance = `${formatComputeUnits(analysis.balance)} compute units left`;
   const refill =
@@ -201,6 +201,7 @@ function ColabPaceBar({
     <PaceBar
       color={COLAB_COLOR}
       lighter
+      brandInLight
       remaining={fillPct}
       pace={pace !== null && maxCap > 0 ? (pace.evenBalance / maxCap) * 100 : null}
       standing={pace?.pace ?? null}
@@ -400,7 +401,7 @@ function ColabOverviewRow({
         aria-label={`Google Colab: ${formatComputeUnits(analysis.balance)} compute units left. Show details`}
       >
         <span className="flex h-3 items-center">
-          <ColabIcon className="size-5" />
+          <ColabIcon className="size-6" />
         </span>
         <ColabPaceBar analysis={analysis} now={now} />
         <span />
