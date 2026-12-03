@@ -196,15 +196,9 @@ const PROVIDER_APPS: Partial<Record<UsageProviderKind, string>> = {
   muse: "Muse Code",
 };
 
-const HUB_CLIENT_LABELS: Readonly<Record<string, string>> = {
-  client: "Other apps on T3's key",
-  "ufrgs-mail": "UFRGS mail",
-  "pi-client": "Pi as Claude Code",
-};
-
+/** The hub log names each app; a bare key name (`tutor-research`) reads as words. */
 export function hubClientLabel(client: string): string {
-  const known = HUB_CLIENT_LABELS[client];
-  if (known !== undefined) return known;
+  if (/[A-Z ]/.test(client)) return client;
   const words = client.replace(/[-_]+/g, " ").trim();
   return words === "" ? "Unknown app" : words[0]!.toUpperCase() + words.slice(1);
 }

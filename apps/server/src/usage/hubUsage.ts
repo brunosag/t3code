@@ -13,7 +13,7 @@ import { antigravityRateModel } from "../provider/Drivers/antigravityUsageReader
 /**
  * A CLIProxyAPI hub's request log: one JSON line per request, as `hub-usage` (the user's config
  * repo, `vps/hub-usage`) drains the hub's usage queue into `<dir>/YYYY-MM.jsonl`. Each line names
- * the calling app (`client`, its key's name) and the upstream provider. Claude Code's own calls
+ * the calling app (`app`, or `client`, its key's name) and the upstream provider. Claude Code's own calls
  * are skipped: its transcripts already count them, with more detail.
  */
 export const HUB_USAGE_DIR_ENV = "T3CODE_HUB_USAGE_DIR";
@@ -21,7 +21,7 @@ export const DEFAULT_HUB_USAGE_DIR = "~/.local/share/cliproxy/usage";
 
 const SEPARATOR = "/";
 
-/** Hub records carry their app and upstream provider in the session id: `client/provider/session`. */
+/** Hub records carry their app and upstream provider in the session id: `app/provider/session`. */
 export function parseHubSessionId(sessionId: string): {
   readonly client: string;
   readonly upstream: string;
@@ -48,6 +48,7 @@ function parseHubRecord(parsed: unknown): readonly UsageRecord[] {
   const client = text(line["client"]);
   const userAgent = text(line["user_agent"]);
   if (client === "" || (client === "client" && userAgent.startsWith("claude-cli/"))) return [];
+  const app = (text(line["app"]) || client).replaceAll(SEPARATOR, " ");
   const timestampMs = parseTimestampMs(line["timestamp"]);
   const model = text(line["model"]);
   if (timestampMs === null || model === "" || model === "unknown") return [];
@@ -95,7 +96,7 @@ function parseHubRecord(parsed: unknown): readonly UsageRecord[] {
       timestampMs,
       model,
       ...(rateModel === model ? {} : { rateModel }),
-      sessionId: [client, upstream, session].join(SEPARATOR),
+      sessionId: [app, upstream, session].join(SEPARATOR),
       totals,
       reportedCostUsd: null,
       speed: "standard",
@@ -106,6 +107,7 @@ function parseHubRecord(parsed: unknown): readonly UsageRecord[] {
 
 export const hubUsageFormat: TranscriptUsageFormat<void> = {
   selectFields: {
+    app: true,
     client: true,
     user_agent: true,
     timestamp: true,

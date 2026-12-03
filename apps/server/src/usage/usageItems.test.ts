@@ -80,6 +80,14 @@ describe("hub usage", () => {
     expect(hubUsageFormat.parseLine(otherApp, undefined)).toHaveLength(1);
   });
 
+  it("names the app the hub log gives", () => {
+    const [parsed] = hubUsageFormat.parseLine(
+      hubLine({ client: "tutor-codex", app: "Tutor" }),
+      undefined,
+    );
+    expect(parseHubSessionId(parsed!.sessionId).client).toBe("Tutor");
+  });
+
   it("groups requests without a session per app and day", () => {
     const [parsed] = hubUsageFormat.parseLine(
       hubLine({ session_id: "", provider: "antigravity", model: "gemini-4-neon-high" }),
@@ -137,5 +145,6 @@ describe("usage items", () => {
     expect(projectFromCwd("/home/bsag/.t3/scratch/2026-12-03-usage")).toBe("Scratch");
     expect(projectFromCwd("/home/bsag/src/shin")).toBe("shin");
     expect(hubClientLabel("tutor-research")).toBe("Tutor research");
+    expect(hubClientLabel("UFRGS mail")).toBe("UFRGS mail");
   });
 });
