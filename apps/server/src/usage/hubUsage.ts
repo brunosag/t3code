@@ -89,6 +89,9 @@ function parseHubRecord(parsed: unknown): readonly UsageRecord[] {
   // Requests without a client session group per app and day.
   const session = text(line["session_id"]) || new Date(timestampMs).toISOString().slice(0, 10);
   const requestId = text(line["execution_id"]) || text(line["request_id"]);
+  // An app's own log may carry the cost its SDK reported, which covers tokens the log leaves out.
+  const reportedCostUsd =
+    typeof line["cost_usd"] === "number" && line["cost_usd"] > 0 ? line["cost_usd"] : null;
   // The hub names Gemini with its effort: `gemini-4-neon-xhigh`, `gemini-4-neon-xhigh(low)`.
   const rateModel =
     upstream === "antigravity"
@@ -102,7 +105,7 @@ function parseHubRecord(parsed: unknown): readonly UsageRecord[] {
       ...(rateModel === model ? {} : { rateModel }),
       sessionId: [app, upstream, session].join(SEPARATOR),
       totals,
-      reportedCostUsd: null,
+      reportedCostUsd,
       speed: "standard",
       dedupeKey: requestId === "" ? null : `hub:${requestId}`,
     },
@@ -122,6 +125,7 @@ export const hubUsageFormat: TranscriptUsageFormat<void> = {
     request_id: true,
     tokens: true,
     token_breakdown: true,
+    cost_usd: true,
   },
   usageMarkers: ['"client"'],
   parseLine: (line) => {

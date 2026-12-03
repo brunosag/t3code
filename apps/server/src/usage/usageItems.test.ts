@@ -99,6 +99,13 @@ describe("hub usage", () => {
     expect(hubSessionLabel("tutor-dev/antigravity/2026-12-03")).toBe("Tutor dev");
   });
 
+  it("keeps the cost an app's own log reported", () => {
+    const [reported] = hubUsageFormat.parseLine(hubLine({ cost_usd: 0.31 }), undefined);
+    const [none] = hubUsageFormat.parseLine(hubLine({ cost_usd: 0 }), undefined);
+    expect(reported?.reportedCostUsd).toBe(0.31);
+    expect(none?.reportedCostUsd).toBeNull();
+  });
+
   it("groups requests without a session per app and day", () => {
     const [parsed] = hubUsageFormat.parseLine(
       hubLine({ session_id: "", provider: "antigravity", model: "gemini-4-neon-high" }),
