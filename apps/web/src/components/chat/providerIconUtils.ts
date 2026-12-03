@@ -42,3 +42,13 @@ export function getTriggerDisplayModelName(
   const shortName = resolveModelShortName(model, driverKind);
   return getDisplayModelName({ ...model, shortName }, { preferShortName: true });
 }
+
+/** The composer names a model without its version, as Tutor does: "Opus 5.5" reads "Opus". */
+export function getComposerModelName(
+  model: ModelEsque,
+  driverKind: ProviderDriverKind | null | undefined,
+): string {
+  const name = getTriggerDisplayModelName(model, driverKind);
+  const words = name.split(/\s+/u).filter((word) => !/^v?\d+(?:\.\d+)*$/iu.test(word));
+  return words.length > 0 ? words.join(" ") : name;
+}

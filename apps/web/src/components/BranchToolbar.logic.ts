@@ -92,17 +92,17 @@ export function offersWorkspaceModes(input: {
 }
 
 export function shouldShowComposerContextStrip(input: {
-  isDraftHeroState: boolean;
   persistInActiveThreads: boolean;
   hasActiveProject: boolean;
   isGitRepo: boolean;
   showEnvironmentIndicator: boolean;
 }): boolean {
-  // A new thread always shows the strip, since it names the permissions the first send uses.
+  // As in Tutor, nothing sits under the composer unless Settings asks for the strip: the thread
+  // details card holds the same controls, and the composer shows the permissions instead.
   return (
     input.hasActiveProject &&
-    (input.isDraftHeroState ||
-      (input.persistInActiveThreads && (input.isGitRepo || input.showEnvironmentIndicator)))
+    input.persistInActiveThreads &&
+    (input.isGitRepo || input.showEnvironmentIndicator)
   );
 }
 

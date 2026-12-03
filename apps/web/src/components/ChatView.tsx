@@ -2069,7 +2069,6 @@ export default function ChatView(props: ChatViewProps) {
   const showComposerContextStrip =
     !embedded &&
     shouldShowComposerContextStrip({
-      isDraftHeroState,
       persistInActiveThreads: settings.persistComposerContextStrip,
       hasActiveProject: activeProject !== null && !showProviderSubagentBar,
       isGitRepo,
@@ -3704,6 +3703,10 @@ export default function ChatView(props: ChatViewProps) {
     <PanelLayoutControls
       {...panelToggleControlProps}
       showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
+      // Tutor keeps one control in the corner: the terminal and right panel toggles
+      // only appear to close what a shortcut or the details card opened.
+      showTerminalControl={terminalUiState.terminalOpen}
+      showRightPanelControl={rightPanelOpen}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;

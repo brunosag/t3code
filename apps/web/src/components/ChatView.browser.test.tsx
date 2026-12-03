@@ -1121,8 +1121,10 @@ it("a shortcut conditioned on rightPanelOpen sees the thread's open right panel"
   });
   const composer = page.getByTestId("composer-editor");
   const toggle = page.getByRole("button", { name: "Toggle right panel", exact: true });
-  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
-  await toggle.click();
+  // The fork's header shows the toggle only to close an open panel.
+  await expect.element(toggle).not.toBeInTheDocument();
+  await composer.click();
+  await userEvent.keyboard("{Meta>}{Alt>}b{/Alt}{/Meta}");
   await page.getByRole("button", { name: /^Files/ }).click();
   await composer.click();
   await userEvent.keyboard("{Meta>}t{/Meta}");
@@ -1448,6 +1450,10 @@ it("opening Settings without a page event closes the composer model picker and p
   await expect.element(search).not.toBeInTheDocument();
 
   await act(() => router.navigate({ to: "/draft/$draftId", params: { draftId } }));
+  // Nothing sits under the fork's composer, so a new thread's permissions are in the model picker.
+  const reopenedTrigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
+  if (!reopenedTrigger) throw new Error("composer model picker trigger missing");
+  await userEvent.click(reopenedTrigger);
   await page.getByRole("button", { name: /^Permissions: / }).click();
   // The modal Settings dialog aria-hides everything outside it, so match text, not role.
   const permissions = page.getByText("Allow commands and edits without prompts.").last();

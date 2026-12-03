@@ -12,8 +12,8 @@ import {
   FileIcon,
   FolderIcon,
   ImageIcon,
-  PaperclipIcon,
   PlayIcon,
+  PlusIcon,
   XIcon,
 } from "lucide-react";
 import { type ComponentProps, type Ref, useLayoutEffect, useRef } from "react";
@@ -777,8 +777,8 @@ export function ComposerAttachButton({
   readonly onPickFolder?: (() => void) | undefined;
 }) {
   const gt = useGT();
-  // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
-  const icon = <PaperclipIcon className="translate-y-px" />;
+  // Tutor's plus: attaching is adding to the message.
+  const icon = <PlusIcon className="size-[18px]" />;
   if (onPickFolder === undefined) {
     return (
       <SharedTooltipTrigger

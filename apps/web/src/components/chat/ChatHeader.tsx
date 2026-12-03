@@ -264,7 +264,8 @@ export const ChatHeader = memo(function ChatHeader({
     >
       <WorkspaceBreadcrumb
         ariaLabel={gt`Thread breadcrumb`}
-        className="flex-1 overflow-clip [overflow-clip-margin:2px]"
+        // As in Tutor, the open sidebar already names the thread, so the title only shows without it.
+        className="flex-1 overflow-clip [overflow-clip-margin:2px] md:[[data-sidebar-state=expanded]:not([data-sidebar-drag-state=collapsed])_&]:invisible"
       >
         {activeProject ? (
           <>
