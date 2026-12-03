@@ -566,6 +566,10 @@ export const codexUsageReader: ProviderUsageReader<
         ? { ...config, homePath: environmentHome }
         : config,
     );
-    return [{ dir: path.resolve(layout.sharedHomePath, "sessions") }];
+    // Archiving a thread moves its rollout out of `sessions`; its usage still counts.
+    return [
+      { dir: path.resolve(layout.sharedHomePath, "sessions") },
+      { dir: path.resolve(layout.sharedHomePath, "archived_sessions") },
+    ];
   }),
 };
