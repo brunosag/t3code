@@ -203,6 +203,13 @@ export function hubClientLabel(client: string): string {
   return words === "" ? "Unknown app" : words[0]!.toUpperCase() + words.slice(1);
 }
 
+/** An app's own log names its sessions (a research stage, a kind of call); ids and days read as the app. */
+export function hubSessionLabel(sessionId: string): string {
+  const { client, session } = parseHubSessionId(sessionId);
+  const named = session !== "" && !/^(?:[0-9a-f-]{20,}|\d{4}-\d{2}-\d{2})$/i.test(session);
+  return named ? session : hubClientLabel(client);
+}
+
 const roundUsd = (value: number) => Math.round(value * 1e6) / 1e6;
 
 /** A worktree counts as its project, and T3's scratch folders as one place. */
@@ -240,9 +247,14 @@ export const buildUsageItems = Effect.fn("UsageItems.build")(function* (
             .toSorted((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens),
         };
         if (session.provider === "hub") {
-          const { client } = parseHubSessionId(session.sessionId);
-          const app = hubClientLabel(client);
-          return { ...common, app, label: app, project: null, projectPath: null };
+          const app = hubClientLabel(parseHubSessionId(session.sessionId).client);
+          return {
+            ...common,
+            app,
+            label: hubSessionLabel(session.sessionId),
+            project: null,
+            projectPath: null,
+          };
         }
         const thread = threads.get(session.sessionId);
         if (thread !== undefined) {

@@ -3,7 +3,12 @@ import type { UsageRecord } from "@t3tools/provider-core/server/usage";
 
 import { hubUsageFormat, parseHubSessionId } from "./hubUsage.ts";
 import { UsageAggregator } from "./usageAggregation.ts";
-import { hubClientLabel, projectFromCwd, usageSubscription } from "./usageItems.ts";
+import {
+  hubClientLabel,
+  hubSessionLabel,
+  projectFromCwd,
+  usageSubscription,
+} from "./usageItems.ts";
 import type { RateTable } from "./usagePricing.ts";
 
 const rate = {
@@ -86,6 +91,12 @@ describe("hub usage", () => {
       undefined,
     );
     expect(parseHubSessionId(parsed!.sessionId).client).toBe("Tutor");
+  });
+
+  it("names a session after its stage, not its id or day", () => {
+    expect(hubSessionLabel("Tutor research/codex/grade")).toBe("grade");
+    expect(hubSessionLabel("shin/claude/5b441efa-11a7-4136-9b56-a0e148efc160")).toBe("Shin");
+    expect(hubSessionLabel("tutor-dev/antigravity/2026-12-03")).toBe("Tutor dev");
   });
 
   it("groups requests without a session per app and day", () => {
