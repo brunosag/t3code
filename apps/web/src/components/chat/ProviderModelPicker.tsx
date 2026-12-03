@@ -175,6 +175,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     (activeEntry?.driverKind === "opencode" || activeEntry?.driverKind === "antigravity"
       ? undefined
       : selectedInstanceOptions[0]);
+  // The composer names its model in words alone, as Tutor does; the picker list keeps the logos.
   const nameModel = props.isComposerOwned ? getComposerModelName : getTriggerDisplayModelName;
   const triggerTitle = selectedModel
     ? nameModel(selectedModel, activeEntry?.driverKind)
@@ -398,7 +399,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         <span
           className={cn("flex min-w-0 flex-1 items-center", size === "xs" ? "gap-1" : "gap-1.5")}
         >
-          {selectedEntries && props.triggerLabel === undefined ? (
+          {props.isComposerOwned || props.triggerLabel !== undefined ? null : selectedEntries ? (
             <span
               data-chat-provider-model-picker-icon
               className="flex shrink-0 items-center -space-x-1"
@@ -426,7 +427,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 </span>
               ) : null}
             </span>
-          ) : activeEntry && props.triggerLabel === undefined ? (
+          ) : activeEntry ? (
             // Narrow compacted composers hide the provider icon before truncating the name.
             <span data-chat-provider-model-picker-icon className="contents">
               <ProviderInstanceIcon

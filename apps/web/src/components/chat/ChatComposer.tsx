@@ -59,7 +59,6 @@ import {
 } from "@t3tools/contracts";
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
@@ -227,8 +226,6 @@ import {
   composerSuggestionOptionId,
 } from "./ComposerCommandMenu";
 import {
-  ComposerAttachButton,
-  ComposerAttachInput,
   ComposerAttachmentFileList,
   ComposerAttachmentMediaRow,
   ComposerFilePreviewDialog,
@@ -297,11 +294,7 @@ import { Kbd } from "../ui/kbd";
 import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { usePanelAnimationSettings } from "../../panelAnimations";
-import {
-  readEnvironmentScope,
-  readPreparedConnection,
-  usePreparedConnection,
-} from "../../state/session";
+import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { useComposerRestingTransition } from "./useComposerRestingTransition";
 import {
@@ -1193,7 +1186,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerEditorRef = useRef<ComposerPromptEditorHandle>(null);
   const pasteAsTextShortcutUntilRef = useRef(0);
   const composerFormRef = useRef<HTMLFormElement>(null);
-  const composerAttachInputRef = useRef<HTMLInputElement>(null);
   const composerSurfaceRef = useRef<HTMLDivElement>(null);
   const providerInputRejectedRef = useRef(false);
   const composerSelectLockRef = useRef(false);
@@ -1343,11 +1335,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
   const showComposerTopDrawer = pendingUserInputs.length > 0;
   const showCollapsedMobilePromptRow = isComposerCollapsedMobile;
-  const showComposerAttachAction =
-    fileStagingLimit !== null &&
-    (!activePendingProgress ||
-      (supportsQuestionAttachments &&
-        activePendingProgress.activeQuestion?.allowCustomAnswer !== false));
   const composerFooterHasWideActions = activePendingProgress !== null;
 
   const editPromptFromTraits = (edit: (prompt: string) => string) => {
@@ -3193,39 +3180,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const addComposerFoldersStable = useStableCallback(addComposerFolders);
 
-  // A synchronous IPC read on desktop; the setting only changes with a restart, so read it once.
-  const [localEnvironmentDisabledAtMount] = useState(isLocalEnvironmentDisabled);
-  const preparedConnection = usePreparedConnection(environmentId);
-  const pickFolder = window.desktopBridge?.pickFolder;
-  // The picker returns a path on this computer, so it is offered under the same rule as dropped
-  // folders. It refuses to open while the local environment is off, even for a loopback server.
-  const canPickLocalFolder =
-    pickFolder !== undefined &&
-    !localEnvironmentDisabledAtMount &&
-    folderDropTarget({
-      localEnvironmentDisabled: localEnvironmentDisabledAtMount,
-      environmentId,
-      primaryEnvironmentId,
-      connection: Option.getOrNull(preparedConnection),
-      isDesktopRenderer: true,
-      // Only "remote" or not matters here; WSL conversion is decided when a folder is picked.
-      primaryRunsInWsl: false,
-    }) !== "remote";
-  const pickComposerFolder = async () => {
-    const target = resolveFolderTarget();
-    if (!pickFolder || target === "remote") return;
-    const draftKey = attachmentTargetKeyRef.current;
-    // gitCwd is a path on the backend; it only names a folder here when no WSL conversion applies.
-    const initialPath = target === "local" ? gitCwd : null;
-    const path = await pickFolder(initialPath ? { initialPath } : undefined).catch(() => {
-      toastManager.add({ type: "error", title: gt`Couldn't open the folder picker` });
-      return null;
-    });
-    if (path === null) return;
-    addFolderPaths([{ name: path, path }], target, draftKey);
-  };
-  const pickComposerFolderStable = useStableCallback(pickComposerFolder);
-
   const onComposerPaste = (
     event: React.ClipboardEvent<HTMLElement>,
     readClipboard: (plainTextOnly: boolean) => PastedComposerClipboard,
@@ -3882,12 +3836,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onRemoveFile={removeComposerFileFromDraft}
       />
     ) : null;
-  const composerAttachButton = showComposerAttachAction ? (
-    <ComposerAttachButton
-      onOpenPicker={() => composerAttachInputRef.current?.click()}
-      onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
-    />
-  ) : null;
   // Anything stacked above or below the prompt needs the card's room.
   const composerPill =
     promptFitsPill &&
@@ -4000,12 +3948,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           onToggleMenu={toggleStashMenuStable}
         />
       </ComposerBanner.Dock>
-      {showComposerAttachAction ? (
-        <ComposerAttachInput
-          ref={composerAttachInputRef}
-          onPickFiles={addComposerAttachmentsAndFocus}
-        />
-      ) : null}
       <div className="relative">
         <ComposerSurface.Main
           ref={composerMainSurfaceRef}
@@ -4123,7 +4065,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               data-chat-composer-body="true"
               className={cn(
                 "relative",
-                composerPill ? "order-2 min-w-0 flex-1 px-1 py-2.5" : "px-4 pb-2 pt-3.5 sm:pt-4",
+                composerPill
+                  ? "order-2 min-w-0 flex-1 ps-4 pe-1 py-2.5"
+                  : "px-4 pb-2 pt-3.5 sm:pt-4",
                 isComposerCollapsedMobile && "hidden",
               )}
             >
@@ -4343,11 +4287,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton && !dictationTakesFooter ? (
-                  <div className={composerPill ? "order-1 ms-2 flex" : "me-2"}>
-                    {composerAttachButton}
-                  </div>
-                ) : null}
                 <div
                   data-chat-composer-actions="right"
                   data-chat-composer-transition-actions="true"
