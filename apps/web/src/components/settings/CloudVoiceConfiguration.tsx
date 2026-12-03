@@ -17,6 +17,7 @@ import {
   AuthSettingsWriteScope,
   CloudSpeechApiKey,
   CloudSpeechModelId,
+  CLOUD_SPEECH_CREDENTIALS,
   CLOUD_SPEECH_LABELS,
   CLOUD_SPEECH_PROVIDER_NAMES,
   isSecretReference,
@@ -194,7 +195,10 @@ export function CloudVoiceConfiguration({
   const [error, setError] = useState("");
   const [model, setModel] = useState(currentModel ?? "");
   const saved = AsyncResult.isSuccess(presence) ? presence.value?.[provider] : undefined;
-  const existing = environment.serverConfig?.settings?.cloudSpeechCredentials?.[provider];
+  const existing =
+    environment.serverConfig?.settings?.cloudSpeechCredentials?.[
+      CLOUD_SPEECH_CREDENTIALS[provider]
+    ];
   const sources =
     canUseReferences &&
     hasFeatureFlag(environment.serverConfig, "secretProviders") &&

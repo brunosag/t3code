@@ -8,8 +8,6 @@ import {
   type UsageRecord,
 } from "@t3tools/provider-core/server/usage";
 
-import { antigravityRateModel } from "../provider/Drivers/antigravityUsageReader.ts";
-
 /**
  * A CLIProxyAPI hub's request log: one JSON line per request, as `hub-usage` (the user's config
  * repo, `vps/hub-usage`) drains the hub's usage queue into `<dir>/YYYY-MM.jsonl`. Each line names
@@ -34,9 +32,6 @@ export function parseHubSessionId(sessionId: string): {
 export function hubSubscription(upstream: string): UsageSubscription {
   if (upstream === "claude") return "claude";
   if (upstream === "codex") return "chatgpt";
-  if (upstream === "antigravity" || upstream === "gemini" || upstream === "gemini-cli") {
-    return "google";
-  }
   return "other";
 }
 
@@ -92,17 +87,11 @@ function parseHubRecord(parsed: unknown): readonly UsageRecord[] {
   // An app's own log may carry the cost its SDK reported, which covers tokens the log leaves out.
   const reportedCostUsd =
     typeof line["cost_usd"] === "number" && line["cost_usd"] > 0 ? line["cost_usd"] : null;
-  // The hub names Gemini with its effort: `gemini-4-neon-xhigh`, `gemini-4-neon-xhigh(low)`.
-  const rateModel =
-    upstream === "antigravity"
-      ? antigravityRateModel(model.replace(/\([^)]*\)$/, "").replace(/-x?(?:high|low)$/, ""))
-      : model;
   return [
     {
       provider: "hub",
       timestampMs,
       model,
-      ...(rateModel === model ? {} : { rateModel }),
       sessionId: [app, upstream, session].join(SEPARATOR),
       totals,
       reportedCostUsd,

@@ -1,5 +1,6 @@
 import { decodeSpeechPcmRequest } from "@t3tools/shared/speech";
 import {
+  CLOUD_SPEECH_CREDENTIALS,
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
@@ -108,7 +109,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
           const { key } = args.payload;
           const value = key === null || Redacted.isRedacted(key) ? "" : key;
           for (const scope of requiredScopesForServerSettingsPatch({
-            cloudSpeechCredentials: { [args.params.provider]: value },
+            cloudSpeechCredentials: { [CLOUD_SPEECH_CREDENTIALS[args.params.provider]]: value },
           })) {
             yield* requireEnvironmentScope(scope);
           }

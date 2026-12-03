@@ -20,7 +20,14 @@ export const CLOUD_SPEECH_PROVIDER_NAMES = {
   openai: "OpenAI",
   xai: "xAI",
   openrouter: "OpenRouter",
-  neon: "CLIProxy",
+  neon: "Gemini",
+} as const;
+/** Where each provider's key lives in `cloudSpeechCredentials`; Neon shares read aloud's Gemini API key. */
+export const CLOUD_SPEECH_CREDENTIALS = {
+  openai: "openai",
+  xai: "xai",
+  openrouter: "openrouter",
+  neon: "gemini",
 } as const;
 /** Servers that predate OpenRouter report only the first two providers. */
 export const CloudSpeechKeys = Schema.Struct({
@@ -55,7 +62,6 @@ export class CloudSpeechError extends Schema.TaggedError<CloudSpeechError>()(
       "rate-limit",
       "model-unavailable",
       "unavailable",
-      "missing-hub",
     ]),
   },
   { httpApiStatus: 422 },
@@ -65,8 +71,6 @@ export class CloudSpeechError extends Schema.TaggedError<CloudSpeechError>()(
     switch (this.reason) {
       case "missing-key":
         return `Add your ${name} API key in Settings → Voice.`;
-      case "missing-hub":
-        return "Add a CLIProxy hub under Usage → Limits to transcribe with Gemini 4 Neon.";
       case "key-changed":
         return `The ${name} key changed before your recording was sent. Try again.`;
       case "unreadable-key":
@@ -76,7 +80,9 @@ export class CloudSpeechError extends Schema.TaggedError<CloudSpeechError>()(
       case "rate-limit":
         return `${name} reached a usage limit. Check the account's quota or try again later.`;
       case "model-unavailable":
-        return `The chosen model isn’t available on ${name}. Choose another model in Settings → Voice.`;
+        return this.provider === "neon"
+          ? "Gemini 4 Neon isn’t available to this Gemini API key. Check the key’s project in Google AI Studio."
+          : `The chosen model isn’t available on ${name}. Choose another model in Settings → Voice.`;
       case "unavailable":
         return `${name} couldn’t transcribe this recording. Try again later.`;
     }

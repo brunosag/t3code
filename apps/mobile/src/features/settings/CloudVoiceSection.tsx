@@ -10,6 +10,7 @@ import {
 import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
+  CLOUD_SPEECH_CREDENTIALS,
   CLOUD_SPEECH_LABELS,
   CLOUD_SPEECH_PROVIDER_NAMES,
   CloudSpeechProvider,
@@ -226,7 +227,10 @@ function CloudChoices({ environment, active, onClose }: Props & { onClose: () =>
     }
   };
   const edit = (provider: CloudSpeechProvider, enable: boolean) => {
-    const stored = environment.serverConfig?.settings.cloudSpeechCredentials?.[provider];
+    const stored =
+      environment.serverConfig?.settings.cloudSpeechCredentials?.[
+        CLOUD_SPEECH_CREDENTIALS[provider]
+      ];
     const ref =
       isSecretReference(stored) && sources.some((candidate) => candidate.id === stored.provider)
         ? stored
@@ -361,7 +365,10 @@ function CloudChoices({ environment, active, onClose }: Props & { onClose: () =>
     const isActive = active?.provider === provider;
     const modelChosen = isModelId(model) && (catalog?.some((entry) => entry.id === model) ?? false);
     const modelChanged = model !== (activeModel ?? "");
-    const original = environment.serverConfig?.settings.cloudSpeechCredentials?.[provider];
+    const original =
+      environment.serverConfig?.settings.cloudSpeechCredentials?.[
+        CLOUD_SPEECH_CREDENTIALS[provider]
+      ];
     const keyChanged =
       credential !== undefined &&
       !(

@@ -17,7 +17,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
 import { compareSemverVersions } from "@t3tools/shared/semver";
-import { antigravityWindowLimitsModel, hubRoutes } from "@t3tools/shared/usageLimits";
+import { hubRoutes } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -293,8 +293,6 @@ export const make = Effect.gen(function* () {
                 (candidate) =>
                   candidate.id === account.id &&
                   candidate.driver === account.driver &&
-                  // Fingerprinted Antigravity readings omit the listed identity, so they are never lent.
-                  candidate.usageLimits.credentialFingerprint === undefined &&
                   candidate.email === account.email &&
                   candidate.workspaceId === account.workspaceId &&
                   !candidate.usageLimits.unavailable &&
@@ -547,10 +545,7 @@ export function hubPoolResetAt(
     // An unread account may be the one still blocked, so its refill is unknown.
     if (account.usageLimits.unavailable) return null;
     const spent = account.usageLimits.windows.filter(
-      (window) =>
-        window.usedPercent >= 100 &&
-        windowLimitsModel(window, model) &&
-        (account.driver !== "antigravity" || antigravityWindowLimitsModel(window, model)),
+      (window) => window.usedPercent >= 100 && windowLimitsModel(window, model),
     );
     if (spent.length === 0) return null;
     const resets = spent.map((window) => Date.parse(window.resetsAt ?? ""));

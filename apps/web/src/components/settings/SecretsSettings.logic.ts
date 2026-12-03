@@ -1,4 +1,5 @@
 import {
+  CLOUD_SPEECH_CREDENTIALS,
   CLOUD_SPEECH_LABELS,
   CloudSpeechProvider,
   EasDeviceHostConfig,
@@ -114,7 +115,7 @@ export function secretProviderUses(
       uses({ settingsSchema: SimlockDeviceHostConfig }, `simlock:${host.id}`, host.label, host),
     ),
     ...CloudSpeechProvider.literals.flatMap((provider) => {
-      const credential = settings.cloudSpeechCredentials[provider];
+      const credential = settings.cloudSpeechCredentials[CLOUD_SPEECH_CREDENTIALS[provider]];
       return isSecretReference(credential) && credential.provider === providerId
         ? [
             {

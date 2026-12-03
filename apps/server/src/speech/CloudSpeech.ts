@@ -1,4 +1,5 @@
 import {
+  CLOUD_SPEECH_CREDENTIALS,
   CloudSpeechApiKey,
   CloudSpeechError,
   CloudSpeechModel,
@@ -32,8 +33,16 @@ const endpoints = {
   xai: { url: "https://api.x.ai/v1/stt", model: "grok-voice-transcribe-2.0" },
   openrouter: { url: "https://openrouter.ai/api/v1/audio/transcriptions" },
 };
-/** Gemini 4 Neon at low thinking effort, as Shin transcribes its voice notes. */
-const NEON_TRANSCRIPTION_MODEL = "gemini-4-neon-xhigh(low)";
+const NEON_TRANSCRIPTION_URL =
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent";
+const GeminiError = Schema.Struct({
+  error: Schema.Struct({
+    status: Schema.optional(Schema.String),
+    details: Schema.optional(
+      Schema.Array(Schema.Struct({ reason: Schema.optional(Schema.String) })),
+    ),
+  }),
+});
 const NeonResponse = Schema.Struct({
   candidates: Schema.optional(
     Schema.Array(
@@ -181,15 +190,16 @@ export const layer = Layer.effect(
     const settings = yield* ServerSettings.ServerSettingsService;
     const resolver = yield* SecretResolver.SecretResolver;
     const http = yield* HttpClient.HttpClient;
-    const credentials = settings.getSettings.pipe(
-      Effect.map((value) => value.cloudSpeechCredentials),
-    );
-    const configured = credentials.pipe(
-      Effect.map(({ openai, xai, openrouter, neon }) => ({
+    const credential = (provider: CloudSpeechProvider) =>
+      settings.getSettings.pipe(
+        Effect.map((value) => value.cloudSpeechCredentials[CLOUD_SPEECH_CREDENTIALS[provider]]),
+      );
+    const configured = settings.getSettings.pipe(
+      Effect.map(({ cloudSpeechCredentials: { openai, xai, openrouter, gemini } }) => ({
         openai: Boolean(openai),
         xai: Boolean(xai),
         openrouter: Boolean(openrouter),
-        neon: Boolean(neon),
+        neon: Boolean(gemini),
       })),
     );
     const execute = (request: HttpClientRequest.HttpClientRequest) =>
@@ -230,7 +240,9 @@ export const layer = Layer.effect(
     ) {
       yield* settings.updateSettings({
         cloudSpeechCredentials: {
-          [provider]: Redacted.isRedacted(key) ? Redacted.value(key) : (key ?? ""),
+          [CLOUD_SPEECH_CREDENTIALS[provider]]: Redacted.isRedacted(key)
+            ? Redacted.value(key)
+            : (key ?? ""),
         },
       });
     });
@@ -241,17 +253,8 @@ export const layer = Layer.effect(
         options: SpeechTranscriptionOptions,
         model?: string,
       ) {
-        const source = (yield* credentials)[provider];
+        const source = yield* credential(provider);
         if (!source) return yield* new CloudSpeechError({ provider, reason: "missing-key" });
-        // The pool's address comes from the CLIProxy hub the Limits view already reads.
-        const hub =
-          provider === "neon"
-            ? Object.values((yield* settings.getSettings).usageLimitSources).find(
-                (source) => source.kind === "cliproxy" && source.enabled,
-              )
-            : undefined;
-        if (provider === "neon" && !hub)
-          return yield* new CloudSpeechError({ provider, reason: "missing-hub" });
         if (provider === "openrouter" && (!model || !isModelId(model)))
           return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
         const samples = yield* Effect.try({
@@ -275,9 +278,7 @@ export const layer = Layer.effect(
         const audio = wave(samples);
         const request =
           provider === "neon"
-            ? HttpClientRequest.post(
-                `${hub!.url.replace(/\/+$/, "")}/v1beta/models/${encodeURIComponent(NEON_TRANSCRIPTION_MODEL)}:generateContent`,
-              ).pipe(
+            ? HttpClientRequest.post(NEON_TRANSCRIPTION_URL).pipe(
                 HttpClientRequest.setHeader("x-goog-api-key", key),
                 HttpClientRequest.bodyJsonUnsafe({
                   contents: [
@@ -294,7 +295,8 @@ export const layer = Layer.effect(
                       ],
                     },
                   ],
-                  generationConfig: { temperature: 0 },
+                  // Low thinking, as Shin transcribes its voice notes.
+                  generationConfig: { temperature: 0, thinkingConfig: { thinkingLevel: "low" } },
                 }),
               )
             : HttpClientRequest.post(endpoints[provider].url).pipe(
@@ -305,25 +307,37 @@ export const layer = Layer.effect(
               );
         const unavailable = () => new CloudSpeechError({ provider, reason: "unavailable" });
         // A catalog fetch or vault lookup may have outlived the credential it started with.
-        const current = (yield* credentials)[provider];
+        const current = yield* credential(provider);
         if (!current || !sameCredential(source, current))
           return yield* new CloudSpeechError({
             provider,
             reason: current ? "key-changed" : "missing-key",
           });
         const response = yield* execute(request).pipe(Effect.mapError(unavailable));
-        if (response.status < 200 || response.status >= 300)
+        if (response.status < 200 || response.status >= 300) {
+          // Gemini reports an invalid key as a 400 and names the cause in its error body.
+          const gemini =
+            provider === "neon"
+              ? yield* HttpClientResponse.schemaBodyJson(GeminiError)(response).pipe(
+                  Effect.map(({ error }) => [
+                    error.status,
+                    ...(error.details ?? []).map((detail) => detail.reason),
+                  ]),
+                  Effect.orElseSucceed(() => []),
+                )
+              : [];
           return yield* new CloudSpeechError({
             provider,
             reason:
-              response.status === 429
+              response.status === 429 || gemini.includes("RESOURCE_EXHAUSTED")
                 ? "rate-limit"
-                : [401, 402, 403].includes(response.status)
+                : [401, 402, 403].includes(response.status) || gemini.includes("API_KEY_INVALID")
                   ? "rejected-key"
-                  : response.status === 404 && provider === "openrouter"
+                  : response.status === 404 && (provider === "openrouter" || provider === "neon")
                     ? "model-unavailable"
                     : "unavailable",
           });
+        }
         if (provider === "neon") {
           const { candidates } = yield* HttpClientResponse.schemaBodyJson(NeonResponse)(
             response,

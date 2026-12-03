@@ -96,7 +96,7 @@ describe("hub usage", () => {
   it("names a session after its stage, not its id or day", () => {
     expect(hubSessionLabel("Tutor research/codex/grade")).toBe("grade");
     expect(hubSessionLabel("shin/claude/5b441efa-11a7-4136-9b56-a0e148efc160")).toBe("Shin");
-    expect(hubSessionLabel("tutor-dev/antigravity/2026-12-03")).toBe("Tutor dev");
+    expect(hubSessionLabel("tutor-dev/codex/2026-12-03")).toBe("Tutor dev");
   });
 
   it("keeps the cost an app's own log reported", () => {
@@ -108,17 +108,11 @@ describe("hub usage", () => {
 
   it("groups requests without a session per app and day", () => {
     const [parsed] = hubUsageFormat.parseLine(
-      hubLine({ session_id: "", provider: "antigravity", model: "gemini-4-neon-high" }),
+      hubLine({ session_id: "", provider: "codex", model: "gpt-5.6-sol" }),
       undefined,
     );
-    expect(parsed?.sessionId).toBe("shin/antigravity/2026-12-03");
-    expect(parsed?.rateModel).toBe("gemini-4-neon");
-    expect(usageSubscription(parsed!)).toBe("google");
-    const [xhigh] = hubUsageFormat.parseLine(
-      hubLine({ provider: "antigravity", model: "gemini-4-neon-xhigh(low)" }),
-      undefined,
-    );
-    expect(xhigh?.rateModel).toBe("gemini-4-neon");
+    expect(parsed?.sessionId).toBe("shin/codex/2026-12-03");
+    expect(usageSubscription(parsed!)).toBe("chatgpt");
   });
 });
 

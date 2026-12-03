@@ -1,9 +1,5 @@
 import { it } from "@effect/vitest";
-import {
-  DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-  SecretProviderId,
-  UsageLimitSourceId,
-} from "@t3tools/contracts";
+import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, SecretProviderId } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -215,7 +211,7 @@ it.effect("removing a key while a catalog read is pending prevents the upload", 
   }),
 );
 
-it.effect("transcribes with Gemini 4 Neon through the enabled CLIProxy hub's Gemini endpoint", () =>
+it.effect("transcribes with Gemini 4 Neon using the Gemini API key read aloud uses", () =>
   Effect.gen(function* () {
     const upstream = vi.fn<typeof fetch>(async () =>
       Response.json({
@@ -228,69 +224,83 @@ it.effect("transcribes with Gemini 4 Neon through the enabled CLIProxy hub's Gem
         ],
       }),
     );
-    const transcribe = (
-      hubs: Parameters<typeof ServerSettings.ServerSettingsService.layerTest>[0],
-    ) =>
-      Effect.gen(function* () {
-        const service = yield* CloudSpeech.CloudSpeech;
-        yield* service.setKey("neon", Redacted.make("pool-client"));
-        return yield* service
-          .transcribe("neon", new Uint8Array(new Float32Array([0, 0.5]).buffer), {
-            ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-            speechCustomWords: [{ term: "T3 Code", aliases: ["tea three code"] }],
-            speechHints: ["genesis"],
-          })
-          .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
-      }).pipe(
-        Effect.provide(
-          CloudSpeech.layer.pipe(
-            Layer.provide(FetchHttpClient.layer),
-            Layer.provide(ServerSettings.ServerSettingsService.layerTest(hubs)),
-            Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
-          ),
-        ),
-      );
-    expect(yield* Effect.flip(transcribe({}))).toMatchObject({ reason: "missing-hub" });
-    expect(
-      yield* Effect.flip(
-        transcribe({
-          usageLimitSources: {
-            [UsageLimitSourceId.make("off")]: {
-              kind: "cliproxy",
-              url: "http://off",
-              managementKey: "",
-              enabled: false,
-            },
-          },
-        }),
-      ),
-    ).toMatchObject({ reason: "missing-hub" });
+    const service = yield* CloudSpeech.CloudSpeech;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const transcribe = () =>
+      service
+        .transcribe("neon", new Uint8Array(new Float32Array([0, 0.5]).buffer), {
+          ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+          speechCustomWords: [{ term: "T3 Code", aliases: ["tea three code"] }],
+          speechHints: ["genesis"],
+        })
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+    expect(yield* Effect.flip(transcribe())).toMatchObject({ reason: "missing-key" });
     expect(upstream).not.toHaveBeenCalled();
-    expect(
-      yield* transcribe({
-        usageLimitSources: {
-          [UsageLimitSourceId.make("pool")]: {
-            kind: "cliproxy",
-            url: "http://127.0.0.1:8317/",
-            managementKey: "",
-            enabled: true,
-          },
-        },
-      }),
-    ).toBe("Hello, T3 Code.");
+    yield* service.setKey("neon", Redacted.make("gemini-key"));
+    expect((yield* settings.getSettings).cloudSpeechCredentials.gemini).toBe("gemini-key");
+    expect((yield* service.configured).neon).toBe(true);
+    expect(yield* transcribe()).toBe("Hello, T3 Code.");
     const [url, init] = upstream.mock.calls[0]!;
     expect(String(url)).toBe(
-      "http://127.0.0.1:8317/v1beta/models/gemini-4-neon-xhigh(low):generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent",
     );
     const headers = new Headers(init?.headers);
-    expect(headers.get("x-goog-api-key")).toBe("pool-client");
+    expect(headers.get("x-goog-api-key")).toBe("gemini-key");
     expect(headers.get("authorization")).toBeNull();
     const body = JSON.parse(yield* Effect.promise(() => new Response(init?.body).text()));
+    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "low" });
     const [audio, prompt] = body.contents[0].parts;
     expect(audio.inlineData.mimeType).toBe("audio/wav");
     expect(Buffer.from(audio.inlineData.data, "base64").toString("ascii", 0, 4)).toBe("RIFF");
     expect(prompt.text).toContain("clean verbatim");
     expect(prompt.text).toContain("  - genesis");
     expect(prompt.text).toContain("  - T3 Code (may sound like: tea three code)");
-  }),
+  }).pipe(
+    Effect.provide(
+      CloudSpeech.layer.pipe(
+        Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
+        Layer.provide(FetchHttpClient.layer),
+        Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
+      ),
+    ),
+  ),
+);
+
+it.effect.each([
+  [400, "INVALID_ARGUMENT", "API_KEY_INVALID", "rejected-key"],
+  [403, "PERMISSION_DENIED", undefined, "rejected-key"],
+  [429, "RESOURCE_EXHAUSTED", undefined, "rate-limit"],
+  [404, "NOT_FOUND", undefined, "model-unavailable"],
+  [503, "UNAVAILABLE", undefined, "unavailable"],
+] as const)(
+  "names why Gemini refused a Neon transcription (%i %s)",
+  ([status, code, cause, reason]) =>
+    Effect.gen(function* () {
+      const service = yield* CloudSpeech.CloudSpeech;
+      yield* service.setKey("neon", Redacted.make("gemini-key"));
+      const upstream = vi.fn<typeof fetch>(async () =>
+        Response.json(
+          { error: { code: status, status: code, details: cause ? [{ reason: cause }] : [] } },
+          { status },
+        ),
+      );
+      const error = yield* Effect.flip(
+        service
+          .transcribe(
+            "neon",
+            new Uint8Array(new Float32Array([0, 0.5]).buffer),
+            DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+          )
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream)),
+      );
+      expect(error).toMatchObject({ _tag: "CloudSpeechError", provider: "neon", reason });
+    }).pipe(
+      Effect.provide(
+        CloudSpeech.layer.pipe(
+          Layer.provide(FetchHttpClient.layer),
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
+          Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
+        ),
+      ),
+    ),
 );
