@@ -44,6 +44,8 @@ import type {
   UsageRecord,
 } from "@t3tools/provider-core/server/usage";
 import { grokUsageFormat } from "./grokTranscriptUsage.ts";
+import { DEFAULT_HUB_USAGE_DIR, HUB_USAGE_DIR_ENV, hubUsageFormat } from "./hubUsage.ts";
+import { buildUsageItems, makeThreadIndex } from "./usageItems.ts";
 import {
   canonicalModelFilter,
   resolveModelAliases,
@@ -109,6 +111,7 @@ const transcriptFormats = new Map(
   transcriptReaders.map(({ reader }) => [reader.provider, reader.format] as const),
 );
 transcriptFormats.set("grok", grokUsageFormat);
+transcriptFormats.set("hub", hubUsageFormat);
 
 interface TranscriptSource {
   readonly provider: UsageProviderKind;
@@ -184,6 +187,7 @@ export const make = Effect.gen(function* () {
   const hostEnvironment = yield* HostProcess.Environment;
   const hostPlatform = yield* HostProcess.Platform;
   const hostScope = hostEnvironment[DESKTOP_HOST_SCOPE_ENV]?.trim();
+  const threadIndex = yield* makeThreadIndex;
   // A mount or a directory's on-disk name does not change under a running server.
   // A miss is not cached: the directory may not exist yet.
   const physicalSourceIds = new Map<string, Promise<string | undefined>>();
@@ -482,6 +486,14 @@ export const make = Effect.gen(function* () {
         }),
     );
     sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
+    // A CLIProxyAPI hub's request log, when this machine keeps one.
+    const home = yield* HostProcess.HomeDirectory;
+    const hubDir = path.resolve(
+      expandHomePath(hostEnvironment[HUB_USAGE_DIR_ENV]?.trim() || DEFAULT_HUB_USAGE_DIR, home),
+    );
+    if (yield* fileSystem.exists(hubDir).pipe(Effect.orElseSucceed(() => false))) {
+      sources.push({ provider: "hub", format: hubUsageFormat, directories: [{ dir: hubDir }] });
+    }
     for (const { provider, format, directories } of sources) {
       for (const { dir: directory, fileName, refreshing } of directories) {
         if (refreshing) {
@@ -1106,6 +1118,7 @@ export const make = Effect.gen(function* () {
       modelAliases,
       rateModel: (provider, model) => providerRateModels.get(provider)?.(model),
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
+      sessions: input.breakdown === true,
     });
 
     let resolvedAny = false;
@@ -1199,7 +1212,7 @@ export const make = Effect.gen(function* () {
             eventOccurrences.set(key, occurrence);
             usageRecord = { ...record, dedupeKey: key + ":" + occurrence };
           }
-          if (aggregator.add(usageRecord, dir)) {
+          if (aggregator.add(usageRecord, dir, file.path)) {
             counted = true;
             if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
           }
@@ -1279,6 +1292,11 @@ export const make = Effect.gen(function* () {
       scanDurationMs: Math.max(0, finishedAtMs - startedAtMs),
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
       accessRequests: yield* accessRequests(settings).pipe(Effect.provideContext(readerContext)),
+      ...(input.breakdown === true
+        ? {
+            items: yield* buildUsageItems(aggregated.sessions, yield* threadIndex(finishedAtMs)),
+          }
+        : {}),
     } satisfies UsageSummary;
     return { summary, fromMemory };
   });
@@ -1313,6 +1331,7 @@ export const make = Effect.gen(function* () {
       input.awaitRefresh === true,
       provisional,
       input.modelFilter ?? null,
+      input.breakdown === true,
     ]);
 
   const readSummary = Effect.fn("UsageService.readSummary")(function* (

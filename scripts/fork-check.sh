@@ -60,6 +60,8 @@ vp test run "${test_scope[@]}" \
   apps/server/src/mobilePush/MobilePush.test.ts \
   apps/server/src/relay/AgentAwarenessRelay.test.ts \
   apps/server/src/usage/UsageLimitSources.test.ts \
+  apps/server/src/usage/usageItems.test.ts \
+  apps/web/src/components/usage/usageSources.test.ts \
   packages/shared/src/usageLimitRunway.test.ts \
   packages/shared/src/usageLimits.test.ts \
   packages/shared/src/colabUsage.test.ts \

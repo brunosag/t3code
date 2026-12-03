@@ -84,6 +84,14 @@ import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import { UsageShareBar } from "./UsageShareBar";
+import { SubscriptionMark, UsageSourceDialog, UsageSourceTable } from "./UsageSources";
+import {
+  collectSourceItems,
+  groupSources,
+  SUBSCRIPTION_LABELS,
+  type SourceRow,
+  type SubscriptionFilter,
+} from "./usageSources";
 import {
   breakdownHourLabel,
   costTypeSegments,
@@ -115,6 +123,10 @@ const LIMITS_VIEW_OPTIONS: readonly { readonly value: LimitsView; readonly label
   { value: "overview", label: "Overview" },
   { value: "runway", label: "Runway" },
 ];
+
+const BREAKDOWN_VIEWS = ["app", "project", "thread", "model", "time"] as const;
+type BreakdownView = (typeof BREAKDOWN_VIEWS)[number];
+const SUBSCRIPTION_FILTERS = ["all", "claude", "chatgpt", "google"] as const;
 
 function isLimitsView(value: string | null | undefined): value is LimitsView {
   return LIMITS_VIEW_OPTIONS.some((option) => option.value === value);
@@ -663,6 +675,10 @@ export function UsagePage() {
                 refreshingUsage={refreshingUsage}
                 showChatGptSharing={showChatGptSharing}
                 onSelectModel={selectUsageModel}
+                breakdown={preferences.breakdown ?? "app"}
+                onBreakdown={(breakdown) => updatePreferences({ breakdown })}
+                subscription={preferences.subscription ?? "all"}
+                onSubscription={(subscription) => updatePreferences({ subscription })}
               />
             )}
           </WorkspacePageContainer>
@@ -711,6 +727,10 @@ function UsageOverview({
   refreshingUsage,
   showChatGptSharing,
   onSelectModel,
+  breakdown,
+  onBreakdown,
+  subscription,
+  onSubscription,
 }: {
   readonly merged: MergedUsage;
   readonly shownWindow: UsageSummaryInput;
@@ -724,11 +744,17 @@ function UsageOverview({
   readonly refreshingUsage: boolean;
   readonly showChatGptSharing: boolean;
   readonly onSelectModel: (key: string) => void;
+  readonly breakdown: BreakdownView;
+  readonly onBreakdown: (view: BreakdownView) => void;
+  readonly subscription: SubscriptionFilter;
+  readonly onSubscription: (subscription: SubscriptionFilter) => void;
 }) {
   const gt = useGT();
   const locale = useLocale();
   const m = useMessages();
-  const [breakdown, setBreakdown] = useState<"model" | "time">("model");
+  // The source rows opened from the breakdown, newest last, so a thread opened from its app goes back.
+  const [openSources, setOpenSources] = useState<readonly SourceRow[]>([]);
+  const openSource = openSources.at(-1);
   const shownHourly = shownWindow.resolution === "hour";
   const loading = usageLoading(showingKept, selectedEnvironments, refreshingUsage, hiddenProviders);
   // Copy the primitive; JSX reads of loading.partial would merge all derivations into one compiler cache
@@ -767,6 +793,17 @@ function UsageOverview({
     0,
   );
   const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
+  const sourceView = breakdown === "model" || breakdown === "time" ? null : breakdown;
+  const sourceItems =
+    sourceView === null
+      ? []
+      : collectSourceItems(selectedEnvironments, hiddenProviders, subscription);
+  const sourceRows = sourceView === null ? [] : groupSources(sourceItems, sourceView, metric);
+  const sourcesMissing =
+    sourceView !== null &&
+    selectedEnvironments.some(
+      (environment) => environment.summary !== null && environment.summary.items === undefined,
+    );
 
   return (
     <div aria-busy={loadingPartial} className="flex flex-col gap-6">
@@ -1000,12 +1037,15 @@ function UsageOverview({
             variant="segmented"
             value={[breakdown]}
             onValueChange={(next) => {
-              const value = next[0];
-              if (value === "model" || value === "time") setBreakdown(value);
+              const value = BREAKDOWN_VIEWS.find((view) => view === next[0]);
+              if (value !== undefined) onBreakdown(value);
             }}
           >
             {(
               [
+                { value: "app", label: "App" },
+                { value: "project", label: "Project" },
+                { value: "thread", label: "Thread" },
                 { value: "model", label: gt`Model` },
                 { value: "time", label: shownHourly ? gt`Hour` : gt`Day` },
               ] as const
@@ -1017,7 +1057,54 @@ function UsageOverview({
           </ToggleGroup>
         </div>
 
-        {breakdown === "model" ? (
+        {sourceView !== null ? (
+          <div className="flex flex-col gap-3">
+            <ToggleGroup
+              aria-label="Subscription"
+              variant="segmented"
+              className="self-start"
+              value={[subscription]}
+              onValueChange={(next) => {
+                const value = SUBSCRIPTION_FILTERS.find((filter) => filter === next[0]);
+                if (value !== undefined) onSubscription(value);
+              }}
+            >
+              {SUBSCRIPTION_FILTERS.map((filter) => (
+                <Toggle key={filter} value={filter}>
+                  <span className="inline-flex items-center gap-1.5">
+                    {filter === "all" ? null : <SubscriptionMark subscription={filter} />}
+                    {filter === "all" ? "All plans" : SUBSCRIPTION_LABELS[filter]}
+                  </span>
+                </Toggle>
+              ))}
+            </ToggleGroup>
+            {sourcesMissing ? (
+              <p className="text-xs text-muted-foreground">
+                An environment runs an older server that can't say what used its usage yet.
+              </p>
+            ) : null}
+            <UsageSourceTable
+              key={`${sourceView}:${subscription}`}
+              rows={sourceRows}
+              metric={metric}
+              loading={loadingPartial}
+              onSelect={(row) => setOpenSources([row])}
+            />
+            {openSource === undefined ? null : (
+              <UsageSourceDialog
+                key={openSource.key}
+                row={openSource}
+                metric={metric}
+                timeZone={shownWindow.timeZone}
+                hour12={hour12}
+                canGoBack={openSources.length > 1}
+                onBack={() => setOpenSources((stack) => stack.slice(0, -1))}
+                onSelect={(row) => setOpenSources((stack) => [...stack, row])}
+                onClose={() => setOpenSources([])}
+              />
+            )}
+          </div>
+        ) : breakdown === "model" ? (
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-right text-xs text-muted-foreground">

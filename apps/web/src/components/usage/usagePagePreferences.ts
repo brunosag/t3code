@@ -17,6 +17,8 @@ const UsagePagePreferencesSchema = Schema.Struct({
   hiddenAccountRows: Schema.optional(Schema.Array(UsageProviderKind)),
   // Renamed from `limitsView` ("fork" | "upstream"), which older saves still carry and decoding ignores.
   limitsTab: Schema.optional(LimitsView),
+  breakdown: Schema.optional(Schema.Literals(["app", "project", "thread", "model", "time"])),
+  subscription: Schema.optional(Schema.Literals(["all", "claude", "chatgpt", "google"])),
 });
 export type UsagePagePreferences = typeof UsagePagePreferencesSchema.Type;
 

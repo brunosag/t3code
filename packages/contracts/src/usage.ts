@@ -22,6 +22,8 @@ export const UsageProviderKind = Schema.Literals([
   "antigravity",
   "pi",
   "muse",
+  // Apps that reach a subscription through a local CLIProxyAPI hub, from the hub's request log.
+  "hub",
 ]);
 export type UsageProviderKind = typeof UsageProviderKind.Type;
 
@@ -151,6 +153,8 @@ export const UsageSummaryInput = Schema.Struct({
   /** Accept an immediate answer from the last scan; its sources are marked refreshing. */
   provisional: Schema.optional(Schema.Boolean),
   modelFilter: Schema.optional(UsageModelFilter),
+  /** Also answer `items`: usage per thread or session, for the breakdown by what used it. */
+  breakdown: Schema.optional(Schema.Boolean),
 });
 export type UsageSummaryInput = typeof UsageSummaryInput.Type;
 
@@ -163,6 +167,44 @@ export const UsageAccessRequest = Schema.Struct({
   paths: Schema.Array(TrimmedNonEmptyString),
 });
 export type UsageAccessRequest = typeof UsageAccessRequest.Type;
+
+/** The plan a request drew from, whatever harness or app sent it. */
+export const UsageSubscription = Schema.Literals(["claude", "chatgpt", "google", "other"]);
+export type UsageSubscription = typeof UsageSubscription.Type;
+
+export const UsageItemModel = Schema.Struct({
+  model: TrimmedNonEmptyString,
+  costUsd: Schema.Number,
+  totalTokens: NonNegativeInt,
+});
+export type UsageItemModel = typeof UsageItemModel.Type;
+
+/**
+ * One thread or session's usage in the window, on one subscription. A T3 thread names itself and
+ * its root thread (the one a delegated or subagent thread descends from); anything else is a
+ * session of an app outside T3, labelled by its folder or the app.
+ */
+export const UsageItem = Schema.Struct({
+  provider: UsageProviderKind,
+  subscription: UsageSubscription,
+  /** "T3", or the app outside it: "Claude Code", "Codex", a hub client's name. */
+  app: TrimmedNonEmptyString,
+  key: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+  project: Schema.NullOr(TrimmedNonEmptyString),
+  projectPath: Schema.NullOr(TrimmedNonEmptyString),
+  threadId: Schema.optional(TrimmedNonEmptyString),
+  rootThreadId: Schema.optional(TrimmedNonEmptyString),
+  rootThreadTitle: Schema.optional(TrimmedNonEmptyString),
+  totals: UsageTokenTotals,
+  costUsd: Schema.Number,
+  records: NonNegativeInt,
+  unpricedRecords: NonNegativeInt,
+  firstAt: TrimmedNonEmptyString,
+  lastAt: TrimmedNonEmptyString,
+  models: Schema.Array(UsageItemModel),
+});
+export type UsageItem = typeof UsageItem.Type;
 
 export const UsageSummary = Schema.Struct({
   contractVersion: Schema.Number,
@@ -178,6 +220,8 @@ export const UsageSummary = Schema.Struct({
   modelFilter: Schema.optional(UsageModelFilter),
   /** Absent from servers that read every provider without asking. */
   accessRequests: Schema.optional(ForwardCompatibleArray(UsageAccessRequest)),
+  /** Present when the input asked for `breakdown`. */
+  items: Schema.optional(ForwardCompatibleArray(UsageItem)),
 });
 export type UsageSummary = typeof UsageSummary.Type;
 

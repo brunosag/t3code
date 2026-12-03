@@ -10,5 +10,6 @@ export function providerColors(scheme: "light" | "dark"): Record<UsageProviderKi
     antigravity: "#3186f0",
     pi: "#4d9f8a",
     muse: "#0866ff",
+    hub: "#a77bd4",
   };
 }

@@ -11,6 +11,7 @@ import type {
 
 import { EMPTY_TOTALS, type UsageRecord } from "@t3tools/provider-core/server/usage";
 import { cacheSavingsUsd, lookupRate, priceUsage, type RateTable } from "./usagePricing.ts";
+import { usageSubscription, type SessionUsage } from "./usageItems.ts";
 
 // en-CA gives ISO-ordered parts in the requested zone; Date getters are host-local.
 function makeDayFormatter(timeZone: string): (timestampMs: number) => string | null {
@@ -79,6 +80,8 @@ export interface AggregateOptions {
   readonly resolution?: UsageResolution;
   readonly sinceTimeMs?: number;
   readonly untilTimeMs?: number;
+  /** Also total usage per session, for the breakdown by what used it. */
+  readonly sessions?: boolean;
 }
 
 export function usageTimestampFilter(
@@ -158,6 +161,7 @@ export function canonicalModelFilter(
 
 export interface AggregateResult {
   readonly buckets: readonly UsageBucket[];
+  readonly sessions: readonly SessionUsage[];
   readonly duplicatesDropped: number;
   readonly outOfWindow: number;
 }
@@ -240,12 +244,14 @@ interface Contribution {
   record: UsageRecord;
   /** Null when the first copy fell outside the window. */
   readonly bucket: MutableBucket | null;
+  readonly filePath: string;
 }
 
 /** Deduplicates across the whole scan; Claude copies records into resumed/forked transcripts. */
 export class UsageAggregator {
   readonly #buckets = new Map<string, MutableBucket>();
   readonly #seen = new Map<string, Contribution>();
+  readonly #sessions = new Map<string, SessionUsage>();
   readonly #toDay: (timestampMs: number) => string | null;
   readonly #hourlyWindow: { readonly sinceTimeMs: number; readonly untilTimeMs: number } | null;
   readonly #options: AggregateOptions;
@@ -276,7 +282,7 @@ export class UsageAggregator {
     }
   }
 
-  add(input: UsageRecord, sourcePath?: string): boolean {
+  add(input: UsageRecord, sourcePath?: string, filePath = ""): boolean {
     if (!keepsUsageRecord(this.#options.modelFilter, input)) return false;
     const record = this.#mapModel(input);
     if (record.dedupeKey !== null) {
@@ -294,13 +300,13 @@ export class UsageAggregator {
     }
 
     const bucket = this.#placeInWindow(record, sourcePath ?? "");
-    if (record.dedupeKey !== null) this.#seen.set(record.dedupeKey, { record, bucket });
+    if (record.dedupeKey !== null) this.#seen.set(record.dedupeKey, { record, bucket, filePath });
     if (bucket === null) {
       this.#outOfWindow += 1;
       return false;
     }
     // Keyed usage is counted in finish(), once all its copies are merged.
-    if (record.dedupeKey === null) this.#accumulate(bucket, record);
+    if (record.dedupeKey === null) this.#accumulate(bucket, record, filePath);
     if (record.sessionId.length > 0) bucket.sessions.add(record.sessionId);
     return true;
   }
@@ -330,8 +336,11 @@ export class UsageAggregator {
     return this.#bucketFor(day, hourIndex, record.provider, record.model, source);
   }
 
-  #accumulate(bucket: MutableBucket, record: UsageRecord): void {
+  #accumulate(bucket: MutableBucket, record: UsageRecord, filePath: string): void {
     const priced = priceUsage(this.#options.rates, record, this.#options.priceOverrides);
+    if (this.#options.sessions === true) {
+      this.#accumulateSession(record, filePath, priced.costUsd, priced.costSource === "unpriced");
+    }
 
     const totals = bucket.totals;
     totals.uncachedInputTokens += record.totals.uncachedInputTokens;
@@ -371,6 +380,53 @@ export class UsageAggregator {
         record.totals.outputTokens;
     }
     if (priced.costSource === "providerReported") bucket.providerReportedRecords += 1;
+  }
+
+  #accumulateSession(
+    record: UsageRecord,
+    filePath: string,
+    costUsd: number,
+    unpriced: boolean,
+  ): void {
+    const subscription = usageSubscription(record);
+    const sessionId = record.sessionId || filePath;
+    const key = `${record.provider}\u0000${sessionId}\u0000${subscription}`;
+    let session = this.#sessions.get(key);
+    if (session === undefined) {
+      session = {
+        provider: record.provider,
+        sessionId,
+        subscription,
+        filePath,
+        totals: { ...EMPTY_TOTALS },
+        costUsd: 0,
+        records: 0,
+        unpricedRecords: 0,
+        firstMs: record.timestampMs,
+        lastMs: record.timestampMs,
+        models: new Map(),
+      };
+      this.#sessions.set(key, session);
+    }
+    const tokens =
+      record.totals.uncachedInputTokens +
+      record.totals.cachedInputTokens +
+      record.totals.cacheCreationTokens +
+      record.totals.outputTokens;
+    session.totals.uncachedInputTokens += record.totals.uncachedInputTokens;
+    session.totals.cachedInputTokens += record.totals.cachedInputTokens;
+    session.totals.cacheCreationTokens += record.totals.cacheCreationTokens;
+    session.totals.outputTokens += record.totals.outputTokens;
+    session.totals.reasoningTokens += record.totals.reasoningTokens;
+    session.costUsd += costUsd;
+    session.records += 1;
+    if (unpriced) session.unpricedRecords += 1;
+    session.firstMs = Math.min(session.firstMs, record.timestampMs);
+    session.lastMs = Math.max(session.lastMs, record.timestampMs);
+    const model = session.models.get(record.model) ?? { costUsd: 0, totalTokens: 0 };
+    model.costUsd += costUsd;
+    model.totalTokens += tokens;
+    session.models.set(record.model, model);
   }
 
   // Aliases use the target's rate. Only an unpriced target goes through the provider's own rate naming.
@@ -431,8 +487,8 @@ export class UsageAggregator {
   }
 
   finish(): AggregateResult {
-    for (const { record, bucket } of this.#seen.values()) {
-      if (bucket !== null) this.#accumulate(bucket, record);
+    for (const { record, bucket, filePath } of this.#seen.values()) {
+      if (bucket !== null) this.#accumulate(bucket, record, filePath);
     }
     this.#seen.clear();
     const buckets: UsageBucket[] = [];
@@ -485,6 +541,7 @@ export class UsageAggregator {
 
     return {
       buckets,
+      sessions: [...this.#sessions.values()],
       duplicatesDropped: this.#duplicatesDropped,
       outOfWindow: this.#outOfWindow,
     };

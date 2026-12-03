@@ -186,6 +186,8 @@ export function useUsage(
     resolution: input.resolution,
     sinceTime: input.sinceTime,
     untilTime: input.untilTime,
+    // The Usage page always shows what used it, so each scan also totals its threads.
+    breakdown: true,
   });
   const atom = usageByWindowAtom(windowKey);
   const environments = useAtomValue(atom);
