@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { limitBarFill } from "./limitBarFill";
+import { limitBarFill, paceBarColors } from "./limitBarFill";
 
 it("gives a colorless fill the shared bar lightness", () => {
   // Dark checked against culori's oklch conversion of web's `limitBarFill` formula.
@@ -16,4 +16,14 @@ it("dims warm colors more than cool ones and keeps their hue", () => {
 
 it("passes colors it can't parse through", () => {
   expect(limitBarFill("rgb(1, 2, 3)", "dark")).toBe("rgb(1, 2, 3)");
+});
+
+it("darkens the fill and brightens what's to spare, lifting dim fills instead", () => {
+  const lightness = (hex: string) => Number.parseInt(hex.slice(1, 3), 16);
+  const claude = paceBarColors("#d97757", "dark");
+  expect(claude.fill).toBe(limitBarFill("#d97757", "dark"));
+  expect(lightness(claude.base)).toBeLessThan(lightness(claude.fill));
+  expect(lightness(claude.spare)).toBeGreaterThan(lightness(claude.fill));
+  const codex = paceBarColors("#e6e6e6", "dark", true);
+  expect(lightness(codex.base)).toBeGreaterThan(lightness(codex.fill));
 });

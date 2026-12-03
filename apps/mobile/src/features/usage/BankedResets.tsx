@@ -50,6 +50,7 @@ export function BankedTicket({
   now,
   showExpiry = false,
   expiryClassName,
+  quiet = false,
 }: {
   readonly count: number | string;
   readonly expiresAt: number | undefined;
@@ -57,21 +58,34 @@ export function BankedTicket({
   /** Whether the countdown to the soonest expiry shows. */
   readonly showExpiry?: boolean;
   readonly expiryClassName?: string;
+  /** A solid, dimmer gray until the soonest expiry is close, for rows where the bars come first. */
+  readonly quiet?: boolean;
 }) {
   const urgent = expiresSoon(expiresAt, now);
-  const tone = urgent ? "font-t3-medium text-foreground" : "text-foreground-muted opacity-75";
+  const calm = quiet ? "text-foreground-tertiary" : "text-foreground-muted opacity-75";
+  const tone = urgent ? "font-t3-medium text-foreground" : calm;
   return (
     <>
-      <View className={cn("flex-row items-center gap-1", !urgent && "opacity-75")}>
+      <View className={cn("flex-row items-center gap-1", !urgent && !quiet && "opacity-75")}>
         <SymbolView
           name="ticket"
           size={14}
-          tintColorClassName={urgent ? "accent-warning-foreground" : "accent-foreground-muted"}
+          tintColorClassName={
+            urgent
+              ? "accent-warning-foreground"
+              : quiet
+                ? "accent-foreground-tertiary"
+                : "accent-foreground-muted"
+          }
         />
         <Text
           className={cn(
             "text-xs tabular-nums",
-            urgent ? "font-t3-medium text-foreground" : "text-foreground-muted",
+            urgent
+              ? "font-t3-medium text-foreground"
+              : quiet
+                ? "text-foreground-tertiary"
+                : "text-foreground-muted",
           )}
         >
           {count}

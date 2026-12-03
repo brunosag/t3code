@@ -19,6 +19,7 @@ import {
   orderedProviders,
   paceStanding,
   paceStandingLabel,
+  paceStretchLabel,
   pendingRoutingSettled,
   reorderedHubAccounts,
   sessionShownInline,
@@ -112,6 +113,18 @@ describe("pace standing", () => {
     expect(timed(80, 88, week)).toBe("13h ahead of pace");
     expect(timed(60, 40, week)).toBe("1d 10h under pace");
     expect(timed(40, 50, 5 * 3_600_000)).toBe("30m ahead of pace");
+  });
+
+  it("notes a stretch as time to hold off when ahead and the share to spare when under", () => {
+    const week = 7 * 24 * 3_600_000;
+    expect(
+      paceStretchLabel(
+        paceStanding({ remainingPercent: 63, paceRemainingPercent: 79, windowMs: week })!,
+      ),
+    ).toBe("−1d 3h");
+    expect(paceStretchLabel(at(21, 50)!)).toBe("−29%");
+    expect(paceStretchLabel(at(70, 55)!)).toBe("+15%");
+    expect(paceStretchLabel(at(98, 95)!)).toBeNull();
   });
 });
 

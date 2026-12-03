@@ -49,6 +49,14 @@ function oklchToHex(lightness: number, chroma: number, hue: number) {
     .join("")}`;
 }
 
+function fillLch(color: string, scheme: "light" | "dark") {
+  const { c, h } = hexToOklch(color);
+  const tone = LIMIT_BAR_TONE[scheme];
+  const lightness =
+    tone.lightness - tone.warmDim * c * (0.2 + 0.6 * Math.cos(h - (355 * Math.PI) / 180));
+  return { l: lightness, c: c * tone.chroma, h };
+}
+
 /**
  * A provider's `#rrggbb` color at the shared bar brightness, keeping its hue, as web's
  * `limitBarFill` does in CSS. Saturated colors look brighter than a gray of equal lightness,
@@ -56,9 +64,21 @@ function oklchToHex(lightness: number, chroma: number, hue: number) {
  */
 export function limitBarFill(color: string, scheme: "light" | "dark") {
   if (!/^#[0-9a-f]{6}$/i.test(color)) return color;
-  const { c, h } = hexToOklch(color);
-  const tone = LIMIT_BAR_TONE[scheme];
-  const lightness =
-    tone.lightness - tone.warmDim * c * (0.2 + 0.6 * Math.cos(h - (355 * Math.PI) / 180));
-  return oklchToHex(lightness, c * tone.chroma, h);
+  const { l, c, h } = fillLch(color, scheme);
+  return oklchToHex(l, c, h);
+}
+
+/**
+ * The fill and the brighter shade for what's to spare, as web's `paceBarColors`; the faded shade
+ * for what was spent early is the fill over the screen at low opacity. `lighter` lifts fills that
+ * read dim at the shared brightness.
+ */
+export function paceBarColors(color: string, scheme: "light" | "dark", lighter = false) {
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return { fill: color, base: color, spare: color };
+  const { l, c, h } = fillLch(color, scheme);
+  return {
+    fill: oklchToHex(l, c, h),
+    base: oklchToHex(l + (lighter ? 0.05 : -0.07), c, h),
+    spare: oklchToHex(l + (scheme === "dark" ? 0.06 : -0.05), c * 1.25, h),
+  };
 }

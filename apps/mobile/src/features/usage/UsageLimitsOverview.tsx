@@ -6,6 +6,7 @@ import {
   type PaceStanding,
   paceStanding,
   paceStandingLabel,
+  paceStretchLabel,
   poolWindowResets,
   sessionShownInline,
 } from "@t3tools/client-runtime/usage-limit-controls";
@@ -19,7 +20,7 @@ import {
   remainingPercent,
 } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import { ProviderIcon } from "../../components/ProviderIcon";
@@ -29,7 +30,7 @@ import { Sheet } from "../../components/ui/Sheet";
 import { cn } from "../../lib/cn";
 import { AccountChip } from "./AccountChip";
 import { BankedTicket, confirmRedeem, expiresSoon, useRedeemBankedReset } from "./BankedResets";
-import { LimitBar } from "./LimitBar";
+import { LimitBar, PaceBar } from "./LimitBar";
 
 export type OverviewPool = {
   readonly pool: LimitPool;
@@ -47,6 +48,29 @@ export type OverviewPool = {
 const ICON_SIZE = 20;
 /** The logo is the row's only name, so it gets the room the name had. */
 const LOGO_SIZE = 28;
+
+/** The lead bar's height and the note line plus gap above it, to line the logo up with the bar. */
+const LEAD_BAR = 12;
+const ABOVE_LEAD_BAR = 22;
+
+/**
+ * Width kept beside every bar for banked resets, so bars stay one length; zero when no provider
+ * has any. Rows passed in as children (Colab) read it too.
+ */
+const BankedColumn = createContext(0);
+
+export function useBankedColumn() {
+  return useContext(BankedColumn);
+}
+
+/** Lines a row's logo up with its lead bar. */
+export function OverviewLogo({ children }: { readonly children: ReactNode }) {
+  return (
+    <View className="justify-center" style={{ marginTop: ABOVE_LEAD_BAR, height: LEAD_BAR }}>
+      {children}
+    </View>
+  );
+}
 
 const nextRefill = (window: LimitPoolWindow, now: number) =>
   window.resets.find((reset) => reset.at > now && reset.restoresPercent > 0)?.at;
@@ -67,13 +91,18 @@ export function UsageLimitsOverview({
   /** Rows for anything that isn't a provider pool, kept at the bottom of the tab. */
   readonly children?: ReactNode;
 }) {
+  const anyBanked = pools.some((entry) =>
+    entry.windows.some((window) => bankedSummary(poolWindowResets(window)) !== null),
+  );
   return (
-    <View className="flex-1">
-      {pools.map((entry) => (
-        <OverviewProvider key={entry.pool.driver} entry={entry} now={now} wide={wide} />
-      ))}
-      {children ? <View className="mt-auto pt-6">{children}</View> : null}
-    </View>
+    <BankedColumn.Provider value={anyBanked ? (wide ? 64 : 30) : 0}>
+      <View className="flex-1">
+        {pools.map((entry) => (
+          <OverviewProvider key={entry.pool.driver} entry={entry} now={now} wide={wide} />
+        ))}
+        {children ? <View className="mt-auto pt-6">{children}</View> : null}
+      </View>
+    </BankedColumn.Provider>
   );
 }
 
@@ -105,6 +134,8 @@ function OverviewProvider({
   const leadReset = nextRefill(lead, now);
   const leadStanding = paceStanding(lead);
   const rows = layout.sessions.filter((session) => sessionShownInline(session, lead));
+  // The contrast color reads dim at the shared bar brightness.
+  const lighter = pool.driver === "codex";
   return (
     <View>
       <Pressable
@@ -118,45 +149,38 @@ function OverviewProvider({
           .join(", ")}
         accessibilityHint="Show limit details"
         onPress={() => setOpen(true)}
-        className="flex-row gap-3 py-3 active:opacity-60"
+        className="flex-row items-start gap-3 pt-1 pb-3 active:opacity-60"
       >
-        <View className="justify-center">
+        <OverviewLogo>
           <ProviderIcon provider={pool.driver} size={LOGO_SIZE} />
-        </View>
-        <View className="min-w-0 flex-1 gap-4">
+        </OverviewLogo>
+        <View className="min-w-0 flex-1 gap-2">
           <Limit
             window={lead}
             color={color}
+            lighter={lighter}
             now={now}
             wide={wide}
             lead
             text={`${label} ${labelOf(lead)}`}
           />
-          {rows.map((window) => {
-            const reset = nextRefill(window, now);
-            return (
-              <Limit
-                key={`${window.kind}:${window.id}`}
-                title={
-                  <Text numberOfLines={1} className="min-w-0 shrink text-xs text-foreground">
-                    {labelOf(window)}
-                  </Text>
-                }
-                window={window}
-                color={color}
-                now={now}
-                wide={wide}
-                lead={false}
-                text={labelOf(window)}
-                // A limit that resets with the lead would only repeat its countdown.
-                hideReset={
-                  reset !== undefined &&
-                  leadReset !== undefined &&
-                  Math.abs(reset - leadReset) < 60_000
-                }
-              />
-            );
-          })}
+          {rows.map((window) => (
+            <Limit
+              key={`${window.kind}:${window.id}`}
+              title={
+                <Text numberOfLines={1} className="min-w-0 shrink text-2xs text-foreground-muted">
+                  {labelOf(window)}
+                </Text>
+              }
+              window={window}
+              color={color}
+              lighter={lighter}
+              now={now}
+              wide={wide}
+              lead={false}
+              text={labelOf(window)}
+            />
+          ))}
         </View>
       </Pressable>
       {entry.notes ? <View className="pb-2 ps-10">{entry.notes}</View> : null}
@@ -221,77 +245,67 @@ function PaceTag({
   );
 }
 
-/** One limit: share left, pace, banked resets and reset on one line over its bar; the logo names the lead. */
+/** One limit's bar, its pace note above and banked resets beside it; the logo names the lead. */
 function Limit({
   title,
   window,
   color,
+  lighter,
   now,
   wide,
   lead,
   text,
-  hideReset = false,
 }: {
   readonly title?: ReactNode;
   readonly window: LimitPoolWindow;
   readonly color: string;
+  readonly lighter: boolean;
   readonly now: number;
   readonly wide: boolean;
   readonly lead: boolean;
   readonly text: string;
-  readonly hideReset?: boolean;
 }) {
-  const reset = hideReset ? undefined : nextRefill(window, now);
+  const column = useBankedColumn();
   const banked = bankedSummary(poolWindowResets(window));
   const standing = paceStanding(window);
-  // Even spending is the bar's tick; only a limit that's off it gets words.
-  const offPace = standing && (standing.out || standing.pace !== "on") ? standing : null;
-  const meta = lead ? "text-xs" : "text-[11px]";
+  const reset = nextRefill(window, now);
   return (
-    <View className={lead ? "gap-2" : "gap-1.5"}>
-      <View className="h-6 flex-row items-center gap-3">
-        {title}
-        <Text className={cn("tabular-nums", meta, "text-foreground-muted")}>
-          <Text
-            className={cn(
-              "text-foreground",
-              lead ? "text-[15px] font-t3-medium" : "text-xs font-t3-medium",
-            )}
-          >
-            {window.remainingPercent}%
-          </Text>{" "}
-          left
-        </Text>
-        {offPace ? <PaceTag standing={offPace} lead={lead} short /> : null}
-        <View className="flex-1" />
-        {banked ? (
-          <BankedTicket
-            count={banked.count}
-            expiresAt={banked.soonest}
-            now={now}
-            showExpiry={wide}
-          />
-        ) : null}
-        {reset !== undefined ? (
-          <View className="flex-row items-center gap-1">
-            <SymbolView
-              name="arrow.clockwise"
-              size={lead ? 11 : 10}
-              tintColorClassName="accent-foreground-muted"
-            />
-            <Text numberOfLines={1} className={cn("tabular-nums text-foreground-muted", meta)}>
-              {formatDuration(reset - now)}
-            </Text>
-          </View>
-        ) : null}
+    <View className="flex-row items-end gap-3">
+      <View className="min-w-0 flex-1">
+        <PaceBar
+          color={color}
+          lighter={lighter}
+          remaining={window.remainingPercent}
+          pace={window.paceRemainingPercent}
+          standing={standing && !standing.out ? standing.pace : null}
+          note={standing ? paceStretchLabel(standing) : null}
+          size={lead ? "lead" : "slim"}
+          title={title}
+          label={[
+            `${text}: ${window.remainingPercent}% left`,
+            standing ? paceStandingLabel(standing).toLowerCase() : null,
+            reset !== undefined ? `resets in ${formatDuration(reset - now)}` : null,
+          ]
+            .filter(Boolean)
+            .join(", ")}
+        />
       </View>
-      <LimitBar
-        color={color}
-        remaining={window.remainingPercent}
-        pace={window.paceRemainingPercent}
-        size={lead ? "lead" : "slim"}
-        label={`${text}: ${window.remainingPercent}% left`}
-      />
+      {column > 0 ? (
+        <View
+          className="flex-row items-center justify-end gap-1.5"
+          style={{ width: column, height: lead ? LEAD_BAR : 6 }}
+        >
+          {banked ? (
+            <BankedTicket
+              count={banked.count}
+              expiresAt={banked.soonest}
+              now={now}
+              showExpiry={wide}
+              quiet
+            />
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }

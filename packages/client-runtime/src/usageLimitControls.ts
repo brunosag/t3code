@@ -356,6 +356,16 @@ function paceGap(ms: number): string {
   return hours % 24 === 0 ? `${hours / 24}d` : `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
+/**
+ * The note over a bar's pace stretch: how long to hold off when ahead ("−1d 3h"), the share to
+ * spare when under ("+15%"); null on pace.
+ */
+export function paceStretchLabel(standing: Omit<PaceStanding, "out">): string | null {
+  if (standing.pace === "on") return null;
+  if (standing.pace === "under") return `+${Math.round(standing.by)}%`;
+  return `−${standing.byMs === null ? `${Math.round(standing.by)}%` : paceGap(standing.byMs)}`;
+}
+
 /** "On pace", "13h under pace", "1d 2h ahead of pace" (or "8% …" without a clock length), or shorter for tight columns. */
 export function paceStandingLabel(standing: PaceStanding, short = false): string {
   if (standing.out) return "Used up";

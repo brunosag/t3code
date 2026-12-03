@@ -10,10 +10,10 @@ import {
   formatComputeUnits,
   mergeColabUsageSnapshots,
 } from "@t3tools/shared/colabUsage";
-import { paceStandingLabel } from "@t3tools/client-runtime/usage-limit-controls";
+import { paceStandingLabel, paceStretchLabel } from "@t3tools/client-runtime/usage-limit-controls";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { RotateCwIcon, SlidersHorizontalIcon } from "lucide-react";
+import { SlidersHorizontalIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -25,7 +25,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { LIMIT_BAR_TONE, limitBarFill } from "./LimitBar";
+import { PaceBar, paceBarColors } from "./LimitBar";
 import type { LimitsView } from "./usagePagePreferences";
 
 const COLAB_COLOR = "#F9AB00";
@@ -174,88 +174,96 @@ export function ColabUsageSection({
 }
 
 /** Stacked 90-day FIFO bar when batches are known, or a single balance bar otherwise. */
-function ColabTankBar({
+/** The balance against the bank's cap, in batches oldest first, around the billing month's pace. */
+function ColabPaceBar({
   analysis,
   now,
-  size,
 }: {
   readonly analysis: ColabAnalysis;
   readonly now: number;
-  readonly size: "lead" | "slim";
 }) {
   const maxCap =
     analysis.plan.maxBank ??
     Math.max(analysis.balance, ...analysis.past.map((p) => p.balance), 100);
   const fillPct = maxCap > 0 ? Math.min(100, (analysis.balance / maxCap) * 100) : 0;
-  const heightClass = size === "lead" ? "h-3" : "h-1.5";
-  const hasMonthlyTicks = analysis.plan.maxBank !== null;
-
+  const pace = analysis.pace;
+  const { base } = paceBarColors(COLAB_COLOR, true);
+  const firstExpiry = analysis.projectedExpiries[0];
+  const balance = `${formatComputeUnits(analysis.balance)} compute units left`;
+  const refill =
+    analysis.plan.nextRefillAt !== null
+      ? `refills in ${formatDuration(analysis.plan.nextRefillAt - now)}`
+      : null;
+  const expiring = firstExpiry
+    ? `${formatComputeUnits(firstExpiry.amount)} expire in ${formatDuration(firstExpiry.at - now)}`
+    : null;
   return (
-    <div
-      role="img"
-      aria-label={`Google Colab: ${formatComputeUnits(analysis.balance)} compute units left`}
-      className={cn("relative rounded-full bg-foreground/10", LIMIT_BAR_TONE, heightClass)}
-    >
-      {analysis.batches.length > 0 && maxCap > 0 ? (
-        <div
-          className="absolute inset-y-0 left-0 flex overflow-hidden rounded-full"
-          style={{ width: `${fillPct}%` }}
-        >
-          {analysis.batches.map((batch, index) => {
-            const batchWidth =
-              analysis.balance > 0 ? (batch.remaining / analysis.balance) * 100 : 0;
-            const expiringSoon = batch.expiresAt !== null && batch.expiresAt - now <= 21 * DAY;
-            const opacity = expiringSoon ? 0.95 : Math.max(0.45, 1 - index * 0.16);
-            return (
-              <div
-                key={batch.id}
-                className="h-full border-r border-background/50 last:border-r-0"
-                style={{
-                  width: `${batchWidth}%`,
-                  backgroundColor: expiringSoon
-                    ? "var(--color-warning)"
-                    : `color-mix(in oklab, ${limitBarFill(COLAB_COLOR)} ${Math.round(opacity * 100)}%, var(--background))`,
-                }}
-              />
-            );
-          })}
-        </div>
-      ) : fillPct > 0 ? (
-        <div
-          className="absolute inset-y-0 left-0 rounded-full"
-          style={{
-            width: `${fillPct}%`,
-            backgroundColor: limitBarFill(COLAB_COLOR),
-          }}
-        />
-      ) : null}
-      {analysis.pace !== null && maxCap > 0 ? (
-        <span
-          aria-hidden
-          className={cn(
-            "absolute -translate-x-1/2 rounded-full bg-foreground ring-1 ring-background",
-            size === "lead" ? "-inset-y-1 w-0.5" : "-inset-y-[3px] w-[1.5px]",
-          )}
-          style={{
-            left: `clamp(1px, ${(analysis.pace.evenBalance / maxCap) * 100}%, calc(100% - 1px))`,
-          }}
-        />
-      ) : null}
-      {hasMonthlyTicks ? (
+    <PaceBar
+      color={COLAB_COLOR}
+      lighter
+      remaining={fillPct}
+      pace={pace !== null && maxCap > 0 ? (pace.evenBalance / maxCap) * 100 : null}
+      standing={pace?.pace ?? null}
+      note={pace ? paceStretchLabel(pace) : null}
+      size="lead"
+      label={[
+        `Google Colab: ${balance}`,
+        pace ? paceStandingLabel({ ...pace, out: false }).toLowerCase() : null,
+        expiring,
+        refill,
+      ]
+        .filter(Boolean)
+        .join(", ")}
+      title={[balance, expiring, refill].filter(Boolean).join(", ")}
+      fill={
         <>
-          <span
-            aria-hidden
-            className="absolute inset-y-0 w-px bg-background/70"
-            style={{ left: "33.333%" }}
-          />
-          <span
-            aria-hidden
-            className="absolute inset-y-0 w-px bg-background/70"
-            style={{ left: "66.666%" }}
-          />
+          {analysis.batches.length > 0 && maxCap > 0 ? (
+            <div
+              className="absolute inset-y-0 left-0 flex overflow-hidden rounded-full"
+              style={{ width: `${fillPct}%` }}
+            >
+              {analysis.batches.map((batch, index) => {
+                const batchWidth =
+                  analysis.balance > 0 ? (batch.remaining / analysis.balance) * 100 : 0;
+                const expiringSoon = batch.expiresAt !== null && batch.expiresAt - now <= 21 * DAY;
+                const opacity = expiringSoon ? 0.95 : Math.max(0.45, 1 - index * 0.16);
+                return (
+                  <div
+                    key={batch.id}
+                    className="h-full border-r border-background/50 last:border-r-0"
+                    style={{
+                      width: `${batchWidth}%`,
+                      backgroundColor: expiringSoon
+                        ? "var(--color-warning)"
+                        : `color-mix(in oklab, ${base} ${Math.round(opacity * 100)}%, var(--background))`,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          ) : fillPct > 0 ? (
+            <div
+              className="absolute inset-y-0 left-0 rounded-full"
+              style={{ width: `${fillPct}%`, backgroundColor: base }}
+            />
+          ) : null}
+          {analysis.plan.maxBank !== null ? (
+            <>
+              <span
+                aria-hidden
+                className="absolute inset-y-0 w-px bg-background/70"
+                style={{ left: "33.333%" }}
+              />
+              <span
+                aria-hidden
+                className="absolute inset-y-0 w-px bg-background/70"
+                style={{ left: "66.666%" }}
+              />
+            </>
+          ) : null}
         </>
-      ) : null}
-    </div>
+      }
+    />
   );
 }
 
@@ -374,32 +382,6 @@ function ColabOverviewRow({
   const [editingPlan, setEditingPlan] = useState(false);
   const analysis = analyzeColabUsage(snapshot, now, 30);
   const hwLabel = formatHardwareSummary(analysis.hardware);
-  const firstExpiry = analysis.projectedExpiries[0];
-  const nextBatchExpiry = analysis.batches.find((b) => b.expiresAt !== null)?.expiresAt ?? null;
-
-  // A VM can be assigned without spending units; only a rate that shows as non-zero counts.
-  const burning = analysis.activeVms > 0 && analysis.burnPerHour >= 0.005;
-  const offPace = analysis.pace !== null && analysis.pace.pace !== "on" ? analysis.pace : null;
-  const secondary = burning
-    ? {
-        label: `${analysis.burnPerHour.toFixed(2)}/h`,
-        text: "font-medium text-warning",
-        dot: "bg-warning",
-      }
-    : offPace?.pace === "ahead"
-      ? {
-          label: paceStandingLabel({ ...offPace, out: false }, true),
-          text: "font-medium text-warning",
-          dot: "bg-warning",
-        }
-      : offPace
-        ? {
-            label: paceStandingLabel({ ...offPace, out: false }, true),
-            text: "font-medium text-success",
-            dot: "bg-success",
-          }
-        : null;
-
   return (
     <Popover
       open={open}
@@ -412,47 +394,16 @@ function ColabOverviewRow({
         render={
           <button
             type="button"
-            className="col-span-full -mx-2 mt-8 grid cursor-pointer grid-cols-subgrid items-center rounded-lg px-2 py-2.5 text-start outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/40"
+            className="col-span-full -mx-2 mt-6 grid cursor-pointer grid-cols-subgrid items-end rounded-lg px-2 pt-1.5 pb-3.5 text-start outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/40"
           />
         }
         aria-label={`Google Colab: ${formatComputeUnits(analysis.balance)} compute units left. Show details`}
       >
-        <span className="flex items-center">
+        <span className="flex h-3 items-center">
           <ColabIcon className="size-5" />
         </span>
-        <ColabTankBar analysis={analysis} now={now} size="lead" />
-        {/* One cell across the figure columns, so a balance never widens the providers' percent column. */}
-        <span className="col-[3/-1] flex items-center gap-x-3 @lg/limits:gap-x-4">
-          <span className="text-sm text-foreground tabular-nums">
-            {formatComputeUnits(analysis.balance)}{" "}
-            <span className="text-2xs text-muted-foreground">CU</span>
-          </span>
-          {secondary ? (
-            <span
-              className={cn(
-                "flex items-center gap-1.5 whitespace-nowrap text-xs tabular-nums",
-                secondary.text,
-              )}
-            >
-              <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", secondary.dot)} />
-              {secondary.label}
-            </span>
-          ) : null}
-          <span className="flex items-center gap-1 whitespace-nowrap text-xs tabular-nums">
-            {firstExpiry ? (
-              <span className="font-medium text-warning">
-                exp {formatDuration(firstExpiry.at - now)}
-              </span>
-            ) : analysis.plan.nextRefillAt !== null ? (
-              <span className="flex items-center gap-1 text-foreground">
-                <RotateCwIcon aria-hidden className="size-3" />
-                {formatDuration(analysis.plan.nextRefillAt - now)}
-              </span>
-            ) : nextBatchExpiry !== null ? (
-              <span className="text-muted-foreground">{formatDuration(nextBatchExpiry - now)}</span>
-            ) : null}
-          </span>
-        </span>
+        <ColabPaceBar analysis={analysis} now={now} />
+        <span />
       </PopoverTrigger>
       <PopoverPopup side="bottom" width="md" className="max-w-[calc(100vw-2rem)]">
         <div className="flex flex-col gap-4">

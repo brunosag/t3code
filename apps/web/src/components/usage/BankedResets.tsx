@@ -57,30 +57,45 @@ export function BankedTicket({
   expiresAt,
   now,
   expiryClassName,
+  quiet = false,
 }: {
   readonly count: number;
   readonly expiresAt: number | undefined;
   readonly now: number;
   /** Where the countdown to the soonest expiry shows; hidden when omitted. */
   readonly expiryClassName?: string;
+  /** Dimmer until the soonest expiry is close, for rows where the bars come first. */
+  readonly quiet?: boolean;
 }) {
   const urgent = expiresSoon(expiresAt, now);
+  const calm = quiet ? "text-muted-foreground/55" : "text-muted-foreground/75";
   return (
     <>
       <span
         className={cn(
           "inline-flex items-center gap-1 text-xs tabular-nums",
-          urgent ? "font-medium text-foreground" : "text-muted-foreground/75",
+          urgent ? "font-medium text-foreground" : calm,
         )}
       >
-        <TicketIcon aria-hidden className={cn("size-3.5 shrink-0", urgent && "text-warning")} />
+        {/* The icon fades as one layer (opacity, not a translucent color), so its strokes don't
+            darken where they cross; the widths match the regular and medium text beside it. */}
+        <TicketIcon
+          aria-hidden
+          strokeWidth={urgent ? 2.2 : 1.9}
+          className={cn(
+            "size-3.5 shrink-0",
+            urgent
+              ? "text-warning"
+              : cn("text-muted-foreground", quiet ? "opacity-55" : "opacity-75"),
+          )}
+        />
         {count}
       </span>
       {expiryClassName !== undefined ? (
         <span
           className={cn(
             "text-xs tabular-nums",
-            urgent ? "font-medium text-foreground" : "text-muted-foreground/75",
+            urgent ? "font-medium text-foreground" : calm,
             expiryClassName,
           )}
         >

@@ -31,12 +31,15 @@ export function AppRouteModal({
   label,
   actionsRef,
   fitContent = false,
+  narrow = false,
   children,
 }: {
   label: string;
   actionsRef?: RefObject<DialogPrimitive.Root.Actions | null>;
   /** Narrower, and only as tall as its content (up to the usual cap). Below sm it still fills the window. */
   fitContent?: boolean;
+  /** With `fitContent`, narrower still, for pages of short rows. */
+  narrow?: boolean;
   children: ReactNode;
 }) {
   const closeAppModal = useCloseAppModal();
@@ -159,6 +162,7 @@ export function AppRouteModal({
             className={cn(
               "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-sm:pt-(--app-modal-top-inset) max-sm:pb-safe text-foreground outline-none transition-[opacity,scale] duration-150 ease-out [-webkit-app-region:no-drag] data-ending-style:scale-[0.985] data-ending-style:opacity-0 data-starting-style:scale-[0.985] data-starting-style:opacity-0 sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border sm:shadow-2xl/40",
               fitContent && "sm:h-auto sm:max-h-[min(60rem,100%)] sm:max-w-5xl",
+              fitContent && narrow && "sm:max-w-4xl",
             )}
           >
             {/* The emptied strip still moves the window, as the titlebar it replaces does. */}

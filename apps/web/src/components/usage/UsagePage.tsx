@@ -399,7 +399,13 @@ export function UsagePage() {
   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
   const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
   const topbarContent = (
-    <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
+    <div
+      className={cn(
+        "grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2",
+        // Limits have shorter controls and a narrower window, so their full header fits sooner.
+        showingLimits ? "@3xl/usage-header:flex" : "@4xl/usage-header:flex",
+      )}
+    >
       <WorkspaceBreadcrumb ariaLabel={gt`Usage breadcrumb`} className="min-w-0">
         <WorkspaceBreadcrumbItem>
           <h1>
@@ -435,7 +441,12 @@ export function UsagePage() {
           {windowLabel}
         </span>
       ) : null}
-      <div className="ms-auto hidden shrink-0 items-center justify-end gap-2 @4xl/usage-header:flex">
+      <div
+        className={cn(
+          "ms-auto hidden shrink-0 items-center justify-end gap-2",
+          showingLimits ? "@3xl/usage-header:flex" : "@4xl/usage-header:flex",
+        )}
+      >
         {/* Limits are always current, so they have no period; the limits view takes its place
             before the metric tabs so switching never moves them. */}
         {showingLimits ? (
@@ -497,7 +508,12 @@ export function UsagePage() {
           <RefreshIcon size="sm" refreshing={isRefreshing} />
         </Button>
       </div>
-      <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
+      <div
+        className={cn(
+          "ms-auto flex shrink-0 items-center justify-end gap-1",
+          showingLimits ? "@3xl/usage-header:hidden" : "@4xl/usage-header:hidden",
+        )}
+      >
         {showingLimits ? (
           <Select
             value={limitsView}
@@ -583,7 +599,7 @@ export function UsagePage() {
   );
 
   return (
-    <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef} fitContent>
+    <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef} fitContent narrow={showingLimits}>
       {/* A grid, so the scroll area gets a definite height while the modal sizes to its content. */}
       <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)]">
         <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">

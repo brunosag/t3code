@@ -292,8 +292,9 @@ describe("UsageLimitsPooled overview", () => {
     await using screen = await render(
       <UsageLimitsPooled presentations={presentationsWith(claude(2))} now={now} view="overview" />,
     );
-    await expect.element(screen.getByText("14%", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText("1h 40m", { exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByRole("img", { name: /: 14% left, .*resets in 1h 40m$/ }))
+      .toBeVisible();
     await expect.element(screen.getByText("Fable", { exact: true })).not.toBeInTheDocument();
     await expect.element(screen.getByText("Session", { exact: true })).not.toBeInTheDocument();
 
@@ -301,7 +302,7 @@ describe("UsageLimitsPooled overview", () => {
       <UsageLimitsPooled presentations={presentationsWith(claude(95))} now={now} view="overview" />,
     );
     await expect.element(screen.getByText("Session", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText("5%", { exact: true })).toBeVisible();
+    await expect.element(screen.getByRole("img", { name: /^Session: 5% left/ })).toBeVisible();
   });
 
   it("opens every limit and redeems a banked reset after confirming", async () => {

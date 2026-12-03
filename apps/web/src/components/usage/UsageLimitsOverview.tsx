@@ -5,6 +5,7 @@ import {
   type PaceStanding,
   paceStanding,
   paceStandingLabel,
+  paceStretchLabel,
   poolWindowResets,
   sessionShownInline,
 } from "@t3tools/client-runtime/usage-limit-controls";
@@ -18,7 +19,7 @@ import {
   remainingPercent,
 } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
-import { RotateCwIcon, TicketIcon } from "lucide-react";
+import { TicketIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -38,7 +39,7 @@ import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { AccountChip } from "./AccountChip";
 import { BankedTicket, expiresSoon, useRedeemBankedReset } from "./BankedResets";
-import { LimitBar } from "./LimitBar";
+import { LimitBar, PaceBar } from "./LimitBar";
 import { barColor } from "./UsageLimits";
 
 type Redeeming = {
@@ -61,7 +62,7 @@ export type OverviewPool = {
 const nextRefill = (window: LimitPoolWindow, now: number) =>
   window.resets.find((reset) => reset.at > now && reset.restoresPercent > 0)?.at;
 
-/** Each provider's lead limit as a bar, a session that's about to run out under it, and everything else a tap away. */
+/** Each provider's lead limit as a bar, a session that's about to run out under it, and everything else a click away. */
 export function UsageLimitsOverview({
   pools,
   now,
@@ -76,7 +77,7 @@ export function UsageLimitsOverview({
   const [confirming, setConfirming] = useState(false);
   return (
     <div className="@container/limits flex flex-col">
-      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto] items-center gap-x-3 @lg/limits:grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto_auto] @lg/limits:gap-x-4">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-4">
         <div className="col-span-full grid grid-cols-subgrid items-center">
           {pools.map((entry) => (
             <OverviewProvider
@@ -112,6 +113,8 @@ function OverviewProvider({
   const { pool, windows, labelOf } = entry;
   const [open, setOpen] = useState(false);
   const color = barColor(pool.driver);
+  // The contrast color reads dim at the shared bar brightness.
+  const lighter = pool.driver === "codex";
   const providerLabel = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const layout = limitLayout(windows);
   const icon = (
@@ -144,7 +147,7 @@ function OverviewProvider({
           render={
             <button
               type="button"
-              className="col-span-full -mx-2 grid cursor-pointer grid-cols-subgrid items-center gap-y-2.5 rounded-lg px-2 py-2.5 text-start outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/40"
+              className="col-span-full -mx-2 grid cursor-pointer grid-cols-subgrid items-end gap-y-2 rounded-lg px-2 pt-1.5 pb-3.5 text-start outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/40"
             />
           }
           aria-label={`${[
@@ -159,34 +162,27 @@ function OverviewProvider({
             label={icon}
             window={lead}
             color={color}
+            lighter={lighter}
             now={now}
             size="lead"
             text={`${providerLabel} ${labelOf(lead)}`}
           />
-          {rows.map((window) => {
-            const reset = nextRefill(window, now);
-            return (
-              <Row
-                key={`${window.kind}:${window.id}`}
-                label={
-                  <span className="max-w-24 truncate text-2xs text-muted-foreground">
-                    {labelOf(window)}
-                  </span>
-                }
-                window={window}
-                color={color}
-                now={now}
-                size="slim"
-                text={labelOf(window)}
-                // A limit that resets with the lead would only repeat its countdown.
-                hideReset={
-                  reset !== undefined &&
-                  leadReset !== undefined &&
-                  Math.abs(reset - leadReset) < 60_000
-                }
-              />
-            );
-          })}
+          {rows.map((window) => (
+            <Row
+              key={`${window.kind}:${window.id}`}
+              label={
+                <span className="max-w-24 truncate text-2xs text-muted-foreground">
+                  {labelOf(window)}
+                </span>
+              }
+              window={window}
+              color={color}
+              lighter={lighter}
+              now={now}
+              size="slim"
+              text={labelOf(window)}
+            />
+          ))}
         </PopoverTrigger>
         <PopoverPopup side="bottom" width="md" className="max-w-[calc(100vw-2rem)]">
           <div className="flex items-center gap-2">
@@ -218,74 +214,58 @@ function Row({
   label,
   window,
   color,
+  lighter,
   now,
   size,
   text,
-  hideReset = false,
 }: {
   readonly label: ReactNode;
   readonly window: LimitPoolWindow;
   readonly color: string;
+  readonly lighter: boolean;
   readonly now: number;
   readonly size: "lead" | "slim";
   readonly text: string;
-  readonly hideReset?: boolean;
 }) {
   const reset = nextRefill(window, now);
   const banked = bankedSummary(poolWindowResets(window));
   const standing = paceStanding(window);
-  const lead = size === "lead";
+  const left = `${window.remainingPercent}% left`;
+  const resets = reset !== undefined ? `resets in ${formatDuration(reset - now)}` : null;
   return (
-    <span className="col-span-full grid grid-cols-subgrid items-center">
-      <span className="flex min-w-0 items-center">{label}</span>
-      <LimitBar
+    <span className="col-span-full grid grid-cols-subgrid items-end">
+      {/* Each side cell is the bar's height, so what's in it centers on the bar. */}
+      <span className={cn("flex items-center", size === "lead" ? "h-3" : "h-1.5")}>{label}</span>
+      <PaceBar
         color={color}
+        lighter={lighter}
         remaining={window.remainingPercent}
         pace={window.paceRemainingPercent}
+        standing={standing && !standing.out ? standing.pace : null}
+        note={standing ? paceStretchLabel(standing) : null}
         size={size}
-        label={`${text}: ${window.remainingPercent}% left`}
+        label={[
+          `${text}: ${left}`,
+          standing ? paceStandingLabel(standing).toLowerCase() : null,
+          resets,
+        ]
+          .filter(Boolean)
+          .join(", ")}
+        title={[left, resets].filter(Boolean).join(", ")}
       />
       <span
-        className={cn(
-          "text-end tabular-nums",
-          lead ? "text-sm text-foreground" : "text-2xs text-muted-foreground",
-        )}
+        className={cn("flex items-center justify-end gap-1.5", size === "lead" ? "h-3" : "h-1.5")}
       >
-        {window.remainingPercent}%
-      </span>
-      {/* Even spending is the bar's tick; only a limit that's off it gets words. */}
-      {standing && (standing.out || standing.pace !== "on") ? (
-        <PaceTag standing={standing} short size={lead ? "lead" : "limit"} />
-      ) : (
-        <span />
-      )}
-      <span
-        className={cn(
-          "flex items-center gap-1 whitespace-nowrap tabular-nums",
-          lead ? "text-xs text-foreground" : "text-2xs text-muted-foreground",
-        )}
-      >
-        {reset !== undefined && !hideReset ? (
-          <>
-            <RotateCwIcon aria-hidden className={lead ? "size-3" : "size-2.5"} />
-            {formatDuration(reset - now)}
-          </>
+        {banked ? (
+          <BankedTicket
+            count={banked.count}
+            expiresAt={banked.soonest}
+            now={now}
+            quiet
+            expiryClassName="ms-1"
+          />
         ) : null}
       </span>
-      {banked ? (
-        <BankedTicket
-          count={banked.count}
-          expiresAt={banked.soonest}
-          now={now}
-          // Pulled in so the count and its expiry read as one figure.
-          expiryClassName="-ms-2.5 hidden text-end @lg/limits:block"
-        />
-      ) : (
-        <>
-          <span />
-          <span className="hidden @lg/limits:block" />
-        </>
-      )}
     </span>
   );
 }

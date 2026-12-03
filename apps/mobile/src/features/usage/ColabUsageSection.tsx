@@ -11,7 +11,7 @@ import {
   formatComputeUnits,
   mergeColabUsageSnapshots,
 } from "@t3tools/shared/colabUsage";
-import { paceStandingLabel } from "@t3tools/client-runtime/usage-limit-controls";
+import { paceStandingLabel, paceStretchLabel } from "@t3tools/client-runtime/usage-limit-controls";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -28,7 +28,8 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { limitBarFill } from "./limitBarFill";
+import { PaceBar } from "./LimitBar";
+import { OverviewLogo, useBankedColumn } from "./UsageLimitsOverview";
 
 const COLAB_COLOR = "#F9AB00";
 const DAY = 24 * 3_600_000;
@@ -155,105 +156,92 @@ export function ColabUsageSection({
   );
 }
 
-function ColabTankBar({
+/** The balance against the bank's cap, in batches oldest first, around the billing month's pace. */
+function ColabPaceBar({
   analysis,
   now,
 }: {
   readonly analysis: ColabAnalysis;
   readonly now: number;
 }) {
-  const trackStyle = useResolveClassNames("bg-foreground");
   const scheme = useAppearancePreferences().themeAppearance;
-  // The shared light tone turns Colab's yellow into a dark orange, so light mode keeps the brand color.
-  const fill = scheme === "light" ? COLAB_COLOR : limitBarFill(COLAB_COLOR, scheme);
   const warningStyle = useResolveClassNames("text-warning-foreground");
   const warningColor = typeof warningStyle.color === "string" ? warningStyle.color : "#D97706";
   const maxCap =
     analysis.plan.maxBank ??
     Math.max(analysis.balance, ...analysis.past.map((p) => p.balance), 100);
   const fillPct = maxCap > 0 ? Math.min(100, (analysis.balance / maxCap) * 100) : 0;
-
+  const pace = analysis.pace;
+  const firstExpiry = analysis.projectedExpiries[0];
   return (
-    <View
-      className="relative h-3 overflow-hidden rounded-full"
-      style={{ backgroundColor: "rgba(128,128,128,0.16)" }}
-    >
-      {analysis.batches.length > 0 && maxCap > 0 ? (
-        <View
-          className="h-full flex-row overflow-hidden rounded-full"
-          style={{ width: `${fillPct}%` }}
-        >
-          {analysis.batches.map((batch, index) => {
-            const share = analysis.balance > 0 ? (batch.remaining / analysis.balance) * 100 : 0;
-            const expiringSoon = batch.expiresAt !== null && batch.expiresAt - now <= 21 * DAY;
-            return (
+    <PaceBar
+      color={COLAB_COLOR}
+      lighter
+      remaining={fillPct}
+      pace={pace !== null && maxCap > 0 ? (pace.evenBalance / maxCap) * 100 : null}
+      standing={pace?.pace ?? null}
+      note={pace ? paceStretchLabel(pace) : null}
+      size="lead"
+      label={[
+        `Google Colab: ${formatComputeUnits(analysis.balance)} compute units left`,
+        pace ? paceStandingLabel({ ...pace, out: false }).toLowerCase() : null,
+        firstExpiry
+          ? `${formatComputeUnits(firstExpiry.amount)} expire in ${formatDuration(firstExpiry.at - now)}`
+          : null,
+        analysis.plan.nextRefillAt !== null
+          ? `refills in ${formatDuration(analysis.plan.nextRefillAt - now)}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(", ")}
+      renderFill={(base) => {
+        // The shared light tone turns Colab's yellow into a dark orange, so light mode keeps the brand color.
+        const fill = scheme === "light" ? COLAB_COLOR : base;
+        return (
+          <>
+            {analysis.batches.length > 0 && maxCap > 0 ? (
               <View
-                key={batch.id}
-                style={{
-                  width: `${share}%`,
-                  height: "100%",
-                  backgroundColor: expiringSoon ? warningColor : fill,
-                  opacity: expiringSoon ? 0.95 : Math.max(0.45, 1 - index * 0.16),
-                }}
+                className="absolute top-0 bottom-0 left-0 flex-row overflow-hidden rounded-full"
+                style={{ width: `${fillPct}%` }}
+              >
+                {analysis.batches.map((batch, index) => {
+                  const share =
+                    analysis.balance > 0 ? (batch.remaining / analysis.balance) * 100 : 0;
+                  const expiringSoon =
+                    batch.expiresAt !== null && batch.expiresAt - now <= 21 * DAY;
+                  return (
+                    <View
+                      key={batch.id}
+                      style={{
+                        width: `${share}%`,
+                        height: "100%",
+                        backgroundColor: expiringSoon ? warningColor : fill,
+                        opacity: expiringSoon ? 0.95 : Math.max(0.45, 1 - index * 0.16),
+                      }}
+                    />
+                  );
+                })}
+              </View>
+            ) : fillPct > 0 ? (
+              <View
+                className="absolute top-0 bottom-0 left-0 rounded-full"
+                style={{ width: `${fillPct}%`, backgroundColor: fill }}
               />
-            );
-          })}
-        </View>
-      ) : fillPct > 0 ? (
-        <View
-          className="h-full rounded-full"
-          style={{ width: `${fillPct}%`, backgroundColor: fill }}
-        />
-      ) : null}
-      {analysis.pace !== null && maxCap > 0 ? (
-        <View
-          pointerEvents="none"
-          className="border-x border-screen bg-foreground"
-          style={{
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: `${Math.max(0.5, Math.min(99.5, (analysis.pace.evenBalance / maxCap) * 100))}%`,
-            width: 4,
-            marginLeft: -2,
-          }}
-        />
-      ) : null}
-      {analysis.plan.maxBank !== null ? (
-        <>
-          <View
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              top: 0,
-              bottom: 0,
-              left: "33.333%",
-              width: 1,
-              backgroundColor:
-                typeof trackStyle.backgroundColor === "string"
-                  ? trackStyle.backgroundColor
-                  : "#000",
-              opacity: 0.25,
-            }}
-          />
-          <View
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              top: 0,
-              bottom: 0,
-              left: "66.666%",
-              width: 1,
-              backgroundColor:
-                typeof trackStyle.backgroundColor === "string"
-                  ? trackStyle.backgroundColor
-                  : "#000",
-              opacity: 0.25,
-            }}
-          />
-        </>
-      ) : null}
-    </View>
+            ) : null}
+            {analysis.plan.maxBank !== null
+              ? ["33.333%", "66.666%"].map((left) => (
+                  <View
+                    key={left}
+                    pointerEvents="none"
+                    className="absolute top-0 bottom-0 bg-screen"
+                    style={{ left: left as `${number}%`, width: 1, opacity: 0.7 }}
+                  />
+                ))
+              : null}
+          </>
+        );
+      }}
+    />
   );
 }
 
@@ -374,30 +362,7 @@ function ColabOverviewRow({
   const [editingPlan, setEditingPlan] = useState(false);
   const analysis = analyzeColabUsage(snapshot, now, 30);
   const hwLabel = formatHardwareSummary(analysis.hardware);
-  const firstExpiry = analysis.projectedExpiries[0];
-
-  // A VM can be assigned without spending units; only a rate that shows as non-zero counts.
-  const burning = analysis.activeVms > 0 && analysis.burnPerHour >= 0.005;
-  const offPace = analysis.pace !== null && analysis.pace.pace !== "on" ? analysis.pace : null;
-  const secondary = burning
-    ? {
-        label: `${analysis.burnPerHour.toFixed(2)}/h${hwLabel ? ` (${hwLabel})` : ""}`,
-        text: "text-adaptive-amber-500-400",
-        dot: "bg-adaptive-amber-500-400",
-      }
-    : offPace?.pace === "ahead"
-      ? {
-          label: paceStandingLabel({ ...offPace, out: false }, true),
-          text: "text-adaptive-amber-500-400",
-          dot: "bg-adaptive-amber-500-400",
-        }
-      : offPace
-        ? {
-            label: paceStandingLabel({ ...offPace, out: false }, true),
-            text: "text-adaptive-emerald-600-400",
-            dot: "bg-adaptive-emerald-600-400",
-          }
-        : null;
+  const bankedColumn = useBankedColumn();
 
   return (
     <View>
@@ -405,50 +370,15 @@ function ColabOverviewRow({
         accessibilityRole="button"
         accessibilityLabel={`Google Colab: ${formatComputeUnits(analysis.balance)} compute units left. Show details`}
         onPress={() => setOpen(true)}
-        className="flex-row gap-3 py-3 active:opacity-60"
+        className="flex-row items-start gap-3 pt-1 pb-3 active:opacity-60"
       >
-        <View className="justify-center">
+        <OverviewLogo>
           <ColabIcon size={28} />
+        </OverviewLogo>
+        <View className="min-w-0 flex-1">
+          <ColabPaceBar analysis={analysis} now={now} />
         </View>
-        <View className="min-w-0 flex-1 gap-2">
-          <View className="h-6 flex-row items-center gap-3">
-            <Text className="text-xs tabular-nums text-foreground-muted">
-              <Text className="text-[15px] font-t3-medium text-foreground">
-                {formatComputeUnits(analysis.balance)}
-              </Text>{" "}
-              CU
-            </Text>
-            {secondary ? (
-              <View className="min-w-0 shrink flex-row items-center gap-1.5">
-                <View className={cn("size-1.5 rounded-full", secondary.dot)} />
-                <Text
-                  numberOfLines={1}
-                  className={cn("text-xs font-t3-medium tabular-nums", secondary.text)}
-                >
-                  {secondary.label}
-                </Text>
-              </View>
-            ) : null}
-            <View className="flex-1" />
-            {firstExpiry ? (
-              <Text className="text-xs font-t3-medium tabular-nums text-adaptive-amber-500-400">
-                exp {formatDuration(firstExpiry.at - now)}
-              </Text>
-            ) : analysis.plan.nextRefillAt !== null ? (
-              <View className="flex-row items-center gap-1">
-                <SymbolView
-                  name="arrow.clockwise"
-                  size={11}
-                  tintColorClassName="accent-foreground-muted"
-                />
-                <Text className="text-xs tabular-nums text-foreground-muted">
-                  {formatDuration(analysis.plan.nextRefillAt - now)}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-          <ColabTankBar analysis={analysis} now={now} />
-        </View>
+        {bankedColumn > 0 ? <View style={{ width: bankedColumn }} /> : null}
       </Pressable>
 
       {open ? (
