@@ -292,7 +292,7 @@ function Limit({
       </View>
       {column > 0 ? (
         <View
-          className="flex-row items-center justify-end gap-1.5"
+          className="flex-row items-center gap-1.5"
           style={{ width: column, height: lead ? LEAD_BAR : 6 }}
         >
           {banked ? (

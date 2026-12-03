@@ -78,7 +78,8 @@ export function paceBarColors(color: string, scheme: "light" | "dark", lighter =
   const { l, c, h } = fillLch(color, scheme);
   return {
     fill: oklchToHex(l, c, h),
-    base: oklchToHex(l + (lighter ? 0.05 : -0.07), c, h),
+    // Light mode keeps the shared fill: darkening it browns warm colors, lifting it fades them.
+    base: oklchToHex(scheme === "dark" ? l + (lighter ? 0.05 : -0.07) : l, c, h),
     spare: oklchToHex(l + (scheme === "dark" ? 0.06 : -0.05), c * 1.25, h),
   };
 }

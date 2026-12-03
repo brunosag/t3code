@@ -77,15 +77,16 @@ export function LimitBar({
 export function paceBarColors(color: string, lighter = false) {
   const fill = limitBarFill(color);
   return {
-    base: `oklch(from ${fill} calc(l ${lighter ? "+ 0.05" : "- 0.07"}) c h)`,
+    base: `oklch(from ${fill} calc(l + var(${lighter ? "--limit-lift" : "--limit-base-shift"})) c h)`,
     spent: `color-mix(in oklab, ${fill} 32%, var(--background))`,
     spentNote: `color-mix(in oklab, ${fill} var(--limit-note-mix), var(--background))`,
     spare: `oklch(from ${fill} calc(l + var(--limit-spare-lift)) calc(c * 1.25) h)`,
   };
 }
 
+// Light mode keeps the shared fill: darkening it browns warm colors, lifting it fades them on white.
 const PACE_BAR_TONE =
-  "[--limit-note-mix:85%] [--limit-spare-lift:-0.05] dark:[--limit-note-mix:65%] dark:[--limit-spare-lift:0.06]";
+  "[--limit-note-mix:85%] [--limit-spare-lift:-0.05] [--limit-base-shift:0] [--limit-lift:0] dark:[--limit-note-mix:65%] dark:[--limit-spare-lift:0.06] dark:[--limit-base-shift:-0.07] dark:[--limit-lift:0.05]";
 
 const PACE_SIZE = {
   lead: { bar: "h-3", knob: "h-[18px] w-1.5", note: "text-xs" },

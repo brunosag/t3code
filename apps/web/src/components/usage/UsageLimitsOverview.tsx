@@ -253,9 +253,7 @@ function Row({
           .join(", ")}
         title={[left, resets].filter(Boolean).join(", ")}
       />
-      <span
-        className={cn("flex items-center justify-end gap-1.5", size === "lead" ? "h-3" : "h-1.5")}
-      >
+      <span className={cn("flex items-center gap-1.5", size === "lead" ? "h-3" : "h-1.5")}>
         {banked ? (
           <BankedTicket
             count={banked.count}
