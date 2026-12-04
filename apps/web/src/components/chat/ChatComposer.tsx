@@ -4200,7 +4200,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : // Tutor style: an empty composer stays blank; the caret says where to type.
+                                (offeredPromptSuggestion ?? "")
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
