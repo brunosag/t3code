@@ -68,9 +68,9 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       onPressedChange={threadPanelPresentation === "popover" ? undefined : onToggleThreadPanel}
       aria-label={gt`Toggle thread details panel`}
       variant="ghost"
-      size="sm"
+      size="lg"
     >
-      <SquareMenuIcon className="size-4" />
+      <SquareMenuIcon className="size-5" />
     </Toggle>
   );
   // Hover shows the card unless it is docked open; the tooltip would only cover it.
@@ -118,10 +118,10 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
             onPressedChange={onToggleTerminal}
             aria-label={gt`Toggle terminal drawer`}
             variant="ghost"
-            size="sm"
+            size="lg"
             disabled={!terminalAvailable}
           >
-            <PanelBottomIcon className="size-4" />
+            <PanelBottomIcon className="size-5" />
           </Toggle>
         </SharedTooltipTrigger>
       ) : null}
@@ -156,10 +156,10 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
             aria-label={gt`Toggle right panel`}
             data-right-panel-toggle
             variant="ghost"
-            size="sm"
+            size="lg"
             disabled={!rightPanelAvailable}
           >
-            <PanelRightIcon className="size-4" />
+            <PanelRightIcon className="size-5" />
           </Toggle>
         </SharedTooltipTrigger>
       ) : null}
@@ -192,9 +192,9 @@ export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl
           onPressedChange={onToggle}
           aria-label={label}
           variant="ghost"
-          size="sm"
+          size="lg"
         >
-          {maximized ? <Minimize2Icon className="size-4" /> : <Maximize2Icon className="size-4" />}
+          {maximized ? <Minimize2Icon className="size-5" /> : <Maximize2Icon className="size-5" />}
         </Toggle>
       }
       label={tooltipLabel}

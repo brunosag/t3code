@@ -48,7 +48,7 @@ export function SidebarThreadHeaderActions({
         aria-pressed={searchOpen}
         onClick={onOpenSearch}
       >
-        <SearchIcon />
+        <SearchIcon className="size-5" />
       </SidebarHeaderIconButton>
       {hasProjects ? projectScope : null}
       <SidebarHeaderIconButton
@@ -70,7 +70,7 @@ export function SidebarThreadHeaderActions({
         disabled={newThreadDisabled}
         onClick={onNewThread}
       >
-        <SquarePenIcon />
+        <SquarePenIcon className="size-5" />
       </SidebarHeaderIconButton>
     </div>
   );
@@ -174,7 +174,7 @@ export function SidebarHeaderIconButton({
           type="button"
           aria-label={label}
           {...rest}
-          className={cn("relative size-7 shrink-0", className)}
+          className={cn("relative size-9 shrink-0", className)}
         />
       }
       label={tooltip}

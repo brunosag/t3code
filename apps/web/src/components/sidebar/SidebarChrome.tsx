@@ -132,7 +132,7 @@ function SidebarUtilityItem({
     <SidebarMenuItem className="shrink-0">
       <SharedTooltipTrigger
         render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon" className="size-9">
             {icon}
           </SidebarMenuButton>
         }
@@ -175,7 +175,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       ) : (
         <>
           <SidebarUtilityItem
-            icon={<SettingsIcon />}
+            icon={<SettingsIcon className="size-5" />}
             label={gt`Settings`}
             onClick={() => {
               closeMobileSidebar();
@@ -183,7 +183,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             }}
           />
           <SidebarUtilityItem
-            icon={<ChartNoAxesColumnIcon />}
+            icon={<ChartNoAxesColumnIcon className="size-5" />}
             label={gt`Usage`}
             onClick={() => {
               closeMobileSidebar();

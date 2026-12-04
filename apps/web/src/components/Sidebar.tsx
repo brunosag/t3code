@@ -3281,7 +3281,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           <ProjectFavicon
                             project={project}
                             fallbackProjects={groupIconFallbacks(project.memberProjects, project)}
-                            className="size-3.5"
+                            className="size-4.5"
                           />
                         </span>
                       ))}
@@ -3294,11 +3294,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           scopedProjectGroups[0].memberProjects,
                           scopedProjectGroups[0],
                         )}
-                        className="size-4"
+                        className="size-5"
                       />
                     </span>
                   ) : (
-                    <FolderIcon className="size-4" />
+                    <FolderIcon className="size-5" />
                   )}
                 </ComboboxTrigger>
                 {/* Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip. */}
