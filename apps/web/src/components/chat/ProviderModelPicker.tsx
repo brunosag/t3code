@@ -404,6 +404,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               props.compact
                 ? "max-w-42 shrink-0"
                 : !props.isComposerOwned && "max-w-48 sm:max-w-56",
+              // As tall as the mic and send buttons beside it.
+              props.isComposerOwned && "h-9 px-3",
               props.triggerClassName,
             )}
             disabled={props.disabled}
