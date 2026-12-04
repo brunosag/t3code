@@ -22,6 +22,10 @@ export function cn(...inputs: CxOptions) {
 
 export { isMacPlatform };
 
+export function isLinuxPlatform(platform: string): boolean {
+  return /linux/i.test(platform);
+}
+
 export function isWindowsPlatform(platform: string): boolean {
   return /^win(dows)?/i.test(platform);
 }

@@ -59,6 +59,7 @@ import {
   pasteAsText,
   probeRemoteEditors,
   revealWindow,
+  closeWindow,
   resetWindowZoom,
   pickFolder,
   toLocalBackendPath,
@@ -179,6 +180,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(removeSpellCheckWord);
   yield* ipc.handle(pasteAsText);
   yield* ipc.handle(revealWindow);
+  yield* ipc.handle(closeWindow);
   yield* ipc.handle(resetWindowZoom);
   yield* ipc.handle(syncHtmlFullscreen);
   yield* ipc.handle(probeRemoteEditors);

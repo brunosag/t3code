@@ -65,6 +65,9 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { Button } from "./ui/button";
+import { XIcon } from "lucide-react";
+import { hasPageDrawnWindowControls } from "../lib/windowControlsOverlay";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -416,6 +419,31 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   );
 }
 
+/** Linux windows have no native caption buttons; this close button sits where they would. */
+function WindowCloseControl() {
+  const gt = useGT();
+  if (!hasPageDrawnWindowControls()) return null;
+  return (
+    <div className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-3 z-50 flex h-[var(--workspace-topbar-height)] items-center">
+      <SharedTooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            className="pointer-events-auto [-webkit-app-region:no-drag]"
+            aria-label={gt`Close window`}
+            onClick={() => void window.desktopBridge?.closeWindow?.()}
+          />
+        }
+        label={gt`Close window`}
+        side="bottom"
+      >
+        <XIcon className="size-5" />
+      </SharedTooltipTrigger>
+    </div>
+  );
+}
+
 export function AppSidebarLayout({
   children,
   showSidebar = true,
@@ -505,6 +533,7 @@ export function AppSidebarLayout({
         {children}
         <BackgroundThreadAnnouncer />
         <SidebarControl showSidebar={showSidebar} />
+        <WindowCloseControl />
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>
   );

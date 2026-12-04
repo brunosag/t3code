@@ -520,6 +520,18 @@ export const revealWindow = DesktopIpc.makeIpcMethod({
   }),
 });
 
+export const closeWindow = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CLOSE_WINDOW_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.closeWindow")(function* (_input, event) {
+    if (event === undefined) return;
+    Electron.BrowserWindow.getAllWindows()
+      .find((window) => window.webContents.id === event.sender.id)
+      ?.close();
+  }),
+});
+
 export const resetWindowZoom = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.RESET_WINDOW_ZOOM_CHANNEL,
   payload: Schema.Undefined,

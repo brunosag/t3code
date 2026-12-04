@@ -370,6 +370,8 @@ function getWindowTitleBarOptions(
       },
     };
   }
+  // Linux draws no caption buttons; the page renders its own close button to match its icons.
+  if (platform === "linux") return { titleBarStyle: "hidden" };
 
   return {
     titleBarStyle: "hidden",
@@ -483,7 +485,7 @@ export const make = Effect.gen(function* () {
     const webContents = window.webContents;
     webContents.setZoomFactor(nextMainWindowZoomFactor(webContents.getZoomFactor(), direction));
     if (environment.platform === "darwin") syncMacosWindowButtons(window);
-    else syncTitleBarOverlayHeight(window);
+    else if (environment.platform === "win32") syncTitleBarOverlayHeight(window);
     // App zoom propagates to guests; restore each preview's own zoom.
     yield* previewManager.reapplyZoom();
   });
@@ -1015,7 +1017,7 @@ export const make = Effect.gen(function* () {
       clearDevelopmentLoadRetry();
       developmentLoadRetryIndex = 0;
       if (environment.platform === "darwin") syncMacosWindowButtons(window);
-      else syncTitleBarOverlayHeight(window);
+      else if (environment.platform === "win32") syncTitleBarOverlayHeight(window);
     });
     window.webContents.on(
       "did-fail-load",
