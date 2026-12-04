@@ -3968,7 +3968,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
               "rounded-2xl transition-[background-color] duration-200",
-              composerPill && "flex items-center",
+              // Tutor's 48px pill: room above and below the line, not a tight bar.
+              composerPill && "flex min-h-12 items-center",
               "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
               isDragOverComposer ? "bg-accent/45 ring-1 ring-inset ring-primary/70" : null,
               projectSelectionRequired ? "opacity-75" : null,
@@ -4296,7 +4297,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   }
                   className={cn(
                     "flex min-w-0 flex-nowrap items-center justify-end gap-2",
-                    composerPill ? "order-3 me-2 flex-none" : "flex-1",
+                    composerPill ? "order-3 me-2 flex-none gap-3" : "flex-1",
                   )}
                 >
                   <div
