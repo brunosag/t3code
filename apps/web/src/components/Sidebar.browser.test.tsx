@@ -30,7 +30,7 @@ import {
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { AsyncResult } from "effect/reactivity";
-import { useSyncExternalStore } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -99,7 +99,8 @@ vi.mock("../commandPaletteBus", () => ({
   isCommandPaletteOpen: () => false,
 }));
 vi.mock("./sidebar/SidebarChrome", () => ({
-  SidebarChromeHeader: () => null,
+  // The header's icons (search, projects, new thread) live in the chrome header's top row.
+  SidebarChromeHeader: ({ actions }: { actions?: ReactNode }) => actions ?? null,
   SidebarChromeFooter: () => null,
 }));
 

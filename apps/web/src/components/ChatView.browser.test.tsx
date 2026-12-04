@@ -1404,6 +1404,7 @@ it("opening Settings without a page event closes the composer model picker and p
   const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
   if (!trigger) throw new Error("composer model picker trigger missing");
   await userEvent.click(trigger);
+  await page.getByRole("button", { name: "More models…" }).click();
   const search = page.getByPlaceholder("Search models...");
   await expect.element(search).toBeVisible();
 
@@ -1417,6 +1418,7 @@ it("opening Settings without a page event closes the composer model picker and p
   const reopenedTrigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
   if (!reopenedTrigger) throw new Error("composer model picker trigger missing");
   await userEvent.click(reopenedTrigger);
+  await page.getByRole("button", { name: "More models…" }).click();
   await page.getByRole("button", { name: /^Permissions: / }).click();
   // The modal Settings dialog aria-hides everything outside it, so match text, not role.
   const permissions = page.getByText("Allow commands and edits without prompts.").last();

@@ -32,8 +32,11 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
+  actions,
 }: {
   isElectron: boolean;
+  /** Sits at the row's right end, level with the window's sidebar toggle. */
+  actions?: ReactNode;
 }) {
   const stageLabel = useEnvironmentStageLabel();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -62,7 +65,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           aria-label={gt`Toggle main sidebar`}
         />
       </div>
-      <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
+      {/* Offset like the toggle above, so the zoom pill and icons share its center line. */}
+      <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 flex h-8 min-w-0 flex-1 items-center gap-x-2">
         {isElectron ? (
           <div className="ml-[var(--workspace-titlebar-content-left)] hidden shrink-0 items-center md:flex">
             <WindowZoomIndicator onBackdrop={backdropVariant !== null} />
@@ -75,6 +79,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
             </Badge>
           </div>
         ) : null}
+        {actions ? <div className="ms-auto flex shrink-0 items-center">{actions}</div> : null}
       </div>
     </div>
   );

@@ -1429,8 +1429,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
         <TimelineRowActivityCtx value={activityState}>
           <TooltipScrollDismissArea
             ref={attachTimelineViewportElement}
-            className="relative h-full min-h-0"
+            className={cn(
+              "relative h-full min-h-0",
+              // Tutor style: the conversation runs up under the header and fades out beneath it.
+              topFadeEnabled &&
+                "mt-[calc(-1*var(--chat-header-height,0px))] h-[calc(100%+var(--chat-header-height,0px))] [--workspace-titlebar-scroll-fade-height:calc(1.5rem+var(--chat-header-height,0px))]",
+            )}
             data-assistant-citation-viewport="true"
+            data-timeline-under-header={topFadeEnabled || undefined}
           >
             {onCiteAssistantText && citationThreadRef ? (
               <AssistantSelectionToolbar

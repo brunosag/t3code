@@ -17,6 +17,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { ChevronDownIcon } from "lucide-react";
+import { flushSync } from "react-dom";
 import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
@@ -24,6 +26,7 @@ import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPick
 import { focusesModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
+import { ComposerFavoriteModels } from "./ComposerFavoriteModels";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import {
   ModelEsque,
@@ -91,7 +94,11 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
 }
 
 /** What a docked effort column needs from its picker: the model it serves. */
-export const DockedPickerContext = createContext<{ modelLabel: string }>({ modelLabel: "" });
+export const DockedPickerContext = createContext<{
+  modelLabel: string;
+  /** Tutor's compact view: favorites beside the levels alone, options left to the full picker. */
+  compact: boolean;
+}>({ modelLabel: "", compact: false });
 
 export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   environmentId: EnvironmentId | null;
@@ -159,6 +166,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const popupRef = useRef<HTMLDivElement | null>(null);
   const size = props.size ?? "sm";
   const docked = props.effortColumn !== undefined;
+  const [showAllModels, setShowAllModels] = useState(false);
+  const compact =
+    props.isComposerOwned === true &&
+    docked &&
+    props.selectedModels === undefined &&
+    !showAllModels;
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -358,6 +371,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         setIsMenuOpen(open);
       }}
       onOpenChangeComplete={(open) => {
+        if (!open) setShowAllModels(false);
         const target = takeOpenTarget(triggerRef.current);
         if (open && docked && target) openTarget(target);
       }}
@@ -458,6 +472,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             </SharedTooltipTrigger>
           )}
           {props.triggerSuffix}
+          {props.isComposerOwned ? (
+            <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          ) : null}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">
               <T context="badge on a model that cannot be selected">Unavailable</T>
@@ -476,7 +493,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           };
         }}
         initialFocus={(openType) =>
-          focusesModelPickerSearch(openType) ? searchInputRef.current : popupRef.current
+          compact
+            ? (popupRef.current?.querySelector<HTMLElement>(
+                '[data-favorite-model][aria-checked="true"]',
+              ) ??
+              popupRef.current?.querySelector<HTMLElement>("[data-favorite-model]") ??
+              popupRef.current)
+            : focusesModelPickerSearch(openType)
+              ? searchInputRef.current
+              : popupRef.current
         }
         align={props.popupAlign ?? "start"}
         // Docked, the popup opens above the composer and slides over it when that space is short,
@@ -489,28 +514,76 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         touchBackdrop
       >
         {props.effortColumn ? (
-          <DockedPickerContext value={{ modelLabel: triggerTitle }}>
-            <div className="flex max-h-(--available-height) flex-col">
-              {/* One fixed height, so a model with more options never resizes the popup. Short
-                  windows shrink it and keep the footer. */}
-              <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
-                {picker}
+          <DockedPickerContext value={{ modelLabel: triggerTitle, compact }}>
+            {compact ? (
+              <div
+                data-model-picker-compact
+                className="grid max-h-(--available-height) w-[min(25rem,calc(100vw-1rem))] grid-cols-[minmax(0,1fr)_9.5rem]"
+              >
+                <ComposerFavoriteModels
+                  environmentId={props.environmentId}
+                  activeInstanceId={activeInstanceId}
+                  activeModel={selectedModel?.slug ?? props.model}
+                  lockedProvider={props.lockedProvider}
+                  lockedContinuationGroupKey={props.lockedContinuationGroupKey ?? null}
+                  instanceEntries={props.instanceEntries}
+                  modelOptionsByInstance={props.modelOptionsByInstance}
+                  getModelDisabledReason={(instanceId, model) =>
+                    props.disabled
+                      ? gt`Model picker is disabled`
+                      : (props.getModelDisabledReason?.(instanceId, model) ?? null)
+                  }
+                  onPick={handleInstanceModelChange}
+                  onShowAllModels={() => {
+                    flushSync(() => setShowAllModels(true));
+                    searchInputRef.current?.focus();
+                  }}
+                  onFocusEffort={() => void focusEffort("any")}
+                />
                 <div
                   data-model-picker-effort
-                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                  className="flex min-h-0 min-w-0 flex-col border-l border-border/70 bg-muted/40"
                   onKeyDown={(event) => {
                     if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
                       return;
                     event.preventDefault();
                     event.stopPropagation();
-                    searchInputRef.current?.focus();
+                    popupRef.current
+                      ?.querySelector<HTMLElement>('[data-favorite-model][aria-checked="true"]')
+                      ?.focus();
                   }}
                 >
                   {props.effortColumn}
                 </div>
               </div>
-              {props.footer}
-            </div>
+            ) : (
+              <div className="flex max-h-(--available-height) flex-col">
+                {/* One fixed height, so a model with more options never resizes the popup. Short
+                  windows shrink it and keep the footer. */}
+                <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
+                  {picker}
+                  <div
+                    data-model-picker-effort
+                    className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                    onKeyDown={(event) => {
+                      if (
+                        event.key !== "ArrowLeft" ||
+                        event.altKey ||
+                        event.ctrlKey ||
+                        event.metaKey
+                      )
+                        return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      searchInputRef.current?.focus();
+                    }}
+                  >
+                    {props.effortColumn}
+                  </div>
+                </div>
+                {props.footer}
+              </div>
+            )}
           </DockedPickerContext>
         ) : (
           picker

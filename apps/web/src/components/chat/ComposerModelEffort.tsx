@@ -273,9 +273,11 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   next.scrollIntoView({ block: "nearest" });
 }
 
-function EffortLevels(props: { traits: TraitsSelectionInput }) {
+function EffortLevels(props: { traits: TraitsSelectionInput; levelsOnly: boolean }) {
   const traits = useTraitsSelection(props.traits);
-  const { effort, others } = columnControls(traits.selectDescriptors, traits.booleanDescriptors);
+  const controls = columnControls(traits.selectDescriptors, traits.booleanDescriptors);
+  const effort = controls.effort;
+  const others = props.levelsOnly ? [] : controls.others;
   if (traits.modelIsUnavailable) {
     return (
       <>
@@ -524,7 +526,7 @@ function OptionSwitchRow(props: {
 
 function NoEffortRow() {
   return (
-    <div className="flex h-8 items-center px-2 text-muted-foreground text-sm">
+    <div data-no-effort-row className="flex h-8 items-center px-2 text-muted-foreground text-sm">
       <T>No effort levels</T>
     </div>
   );
@@ -542,6 +544,19 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
     props.traits && visibility
       ? columnControls(visibility.selectDescriptors, visibility.booleanDescriptors)
       : null;
+  if (picker.compact) {
+    return (
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5 [&_[data-effort-row]]:h-9 [&_[data-effort-row]]:rounded-md [&_[data-effort-row]]:px-2.5 [&_[data-effort-row]]:hover:bg-foreground/[0.06] [&_[data-no-effort-row]]:h-9 [&_[data-no-effort-row]]:px-2.5"
+        onKeyDownCapture={moveBetweenRows}
+      >
+        <div className="px-2.5 pt-1.5 pb-1 text-muted-foreground text-xs">
+          {gt({ context: "heading for reasoning effort levels" })`Effort`}
+        </div>
+        {props.traits ? <EffortLevels traits={props.traits} levelsOnly /> : <NoEffortRow />}
+      </div>
+    );
+  }
   return (
     <>
       {/* Matches the search row's box, so one rule runs across the top of the popup. */}
@@ -564,7 +579,7 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
         // Capture, so Up and Down on an option row move rows instead of opening its menu.
         onKeyDownCapture={moveBetweenRows}
       >
-        {props.traits ? <EffortLevels traits={props.traits} /> : <NoEffortRow />}
+        {props.traits ? <EffortLevels traits={props.traits} levelsOnly={false} /> : <NoEffortRow />}
       </div>
     </>
   );
