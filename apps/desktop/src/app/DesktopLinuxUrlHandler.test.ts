@@ -27,9 +27,16 @@ interface RecordedRegistration {
   readonly commands: Array<{ readonly command: string; readonly args: ReadonlyArray<string> }>;
   readonly copies: Array<{ readonly source: string; readonly destination: string }>;
   readonly icons: Array<{ readonly path: string; readonly bytes: ReadonlyArray<number> }>;
+  readonly renames: Array<{ readonly from: string; readonly to: string }>;
 }
 
 const ICON_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+const HANDLER_PATH = "/home/alice/.local/share/t3code/open-url";
+const CURRENT_HANDLER = DesktopLinuxUrlHandler.renderAppImageUrlHandler({
+  appImagePath: "/home/alice/Applications/T3-Code.AppImage",
+  executablePath: process.execPath,
+  pid: process.pid,
+});
 
 const makeEnvironment = (path: Path.Path, overrides: Record<string, unknown> = {}) =>
   DesktopEnvironment.DesktopEnvironment.of({
@@ -75,6 +82,7 @@ const layerHandler = (
     readonly xdgMimeExitCode?: number;
     readonly writeError?: PlatformError.PlatformError;
     readonly existingEntry?: string;
+    readonly existingHandler?: string;
     readonly iconSource?: string;
     readonly iconWriteError?: PlatformError.PlatformError;
   } = {},
@@ -119,7 +127,16 @@ const layerHandler = (
               : Effect.sync(() => {
                   recorded.icons.push({ path, bytes: [...bytes] });
                 }),
-          readFileString: () => Effect.succeed(input.existingEntry ?? ""),
+          readFileString: (path) =>
+            Effect.succeed(
+              path === HANDLER_PATH
+                ? (input.existingHandler ?? CURRENT_HANDLER)
+                : (input.existingEntry ?? ""),
+            ),
+          rename: (from, to) =>
+            Effect.sync(() => {
+              recorded.renames.push({ from, to });
+            }),
           makeDirectory: (path) =>
             Effect.sync(() => {
               recorded.directories.push(path);
@@ -185,6 +202,7 @@ const emptyRecording = (): RecordedRegistration => ({
   commands: [],
   copies: [],
   icons: [],
+  renames: [],
 });
 
 describe("DesktopLinuxUrlHandler", () => {
@@ -332,10 +350,7 @@ describe("DesktopLinuxUrlHandler", () => {
           recorded.files[0]?.path,
           "/home/alice/.local/share/applications/t3code.desktop",
         );
-        assert.include(
-          recorded.files[0]?.content,
-          "Exec=/home/alice/Applications/T3-Code.AppImage %U",
-        );
+        assert.include(recorded.files[0]?.content, `Exec=${HANDLER_PATH} %U`);
         assert.include(recorded.files[0]?.content, "MimeType=x-scheme-handler/t3code;");
         assert.deepEqual(recorded.commands, [
           {
@@ -350,6 +365,18 @@ describe("DesktopLinuxUrlHandler", () => {
       });
     },
   );
+
+  it.effect("routes AppImage links through a handler that reuses the running mount", () => {
+    const recorded = emptyRecording();
+
+    return Effect.gen(function* () {
+      yield* runRegister(recorded, { existingHandler: "" });
+
+      assert.equal(recorded.files[0]?.content, CURRENT_HANDLER);
+      assert.deepEqual(recorded.renames, [{ from: recorded.files[0]?.path, to: HANDLER_PATH }]);
+      assert.include(recorded.files[1]?.content, `Exec=${HANDLER_PATH} %U`);
+    });
+  });
 
   it.effect("falls back to the process executable outside an AppImage", () => {
     const recorded = emptyRecording();
@@ -391,7 +418,7 @@ describe("DesktopLinuxUrlHandler", () => {
       yield* runRegister(recorded, {
         existingEntry: DesktopLinuxUrlHandler.renderLinuxDesktopEntry({
           displayName: "T3 Code (Alpha)",
-          execTarget: "/home/alice/Applications/T3-Code.AppImage",
+          execTarget: HANDLER_PATH,
           scheme: "t3code",
           wmClass: "t3code",
           isDevelopment: false,
@@ -423,7 +450,7 @@ describe("DesktopLinuxUrlHandler", () => {
         iconSource: "/tmp/.mount_T3/resources/icon.png",
         existingEntry: DesktopLinuxUrlHandler.renderLinuxDesktopEntry({
           displayName: "T3 Code (Alpha)",
-          execTarget: "/home/alice/Applications/T3-Code.AppImage",
+          execTarget: HANDLER_PATH,
           scheme: "t3code",
           wmClass: "t3code",
           isDevelopment: false,
@@ -468,6 +495,7 @@ describe("DesktopLinuxUrlHandler", () => {
         environment: {
           isPackaged: false,
           linuxDesktopEntryName: "t3code-dev.desktop",
+          appImagePath: Option.none(),
         },
       });
 

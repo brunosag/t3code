@@ -4,6 +4,7 @@ import { memo, type ReactNode } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { formatShortcutLabel } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import {
@@ -150,6 +151,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
+  const [hiddenEntries] = useHiddenNavigationEntries();
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -182,14 +184,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               void navigate({ to: "/settings" });
             }}
           />
-          <SidebarUtilityItem
-            icon={<ChartNoAxesColumnIcon className="size-5" />}
-            label={gt`Usage`}
-            onClick={() => {
-              closeMobileSidebar();
-              void navigate({ to: "/usage" });
-            }}
-          />
+          {!hiddenEntries.includes("usage") ? (
+            <SidebarUtilityItem
+              icon={<ChartNoAxesColumnIcon className="size-5" />}
+              label={gt`Usage`}
+              onClick={() => {
+                closeMobileSidebar();
+                void navigate({ to: "/usage" });
+              }}
+            />
+          ) : null}
         </>
       )}
       <SidebarThreadUndoNotice />
