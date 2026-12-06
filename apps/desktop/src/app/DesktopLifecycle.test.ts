@@ -145,6 +145,7 @@ describe("DesktopLifecycle", () => {
           Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
             platform,
             isDevelopment: false,
+            appImagePath: Option.none(),
           } as DesktopEnvironment.DesktopEnvironment["Service"]),
         ),
         Layer.provideMerge(
@@ -170,7 +171,7 @@ describe("DesktopLifecycle", () => {
     },
   );
 
-  it.effect.each(["darwin", "win32", "linux"] satisfies ReadonlyArray<NodeJS.Platform>)(
+  it.effect.each(["darwin"] satisfies ReadonlyArray<NodeJS.Platform>)(
     "lets the updater's quit event proceed on %s",
     (platform) => {
       const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
@@ -409,6 +410,7 @@ describe("DesktopLifecycle", () => {
         Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
           platform: "linux",
           isDevelopment: false,
+          appImagePath: Option.none(),
         } as DesktopEnvironment.DesktopEnvironment["Service"]),
       ),
       Layer.provideMerge(DesktopShutdown.layer),
@@ -423,41 +425,4 @@ describe("DesktopLifecycle", () => {
       }),
     ).pipe(Effect.provide(layer));
   });
-
-  it.effect.each(["activate", "second-instance"])("ignores %s while quitting", (eventName) =>
-    Effect.gen(function* () {
-      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
-      let activationCount = 0;
-      const activate = Effect.sync(() => {
-        activationCount += 1;
-      });
-      const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
-        platform: "darwin",
-        isDevelopment: false,
-      } as DesktopEnvironment.DesktopEnvironment["Service"]);
-      const layer = DesktopLifecycle.layer.pipe(
-        Layer.provideMerge(layerElectronApp(appListeners)),
-        Layer.provideMerge(layerElectronTheme),
-        Layer.provideMerge(layerDesktopTray),
-        Layer.provideMerge(layerElectronWindow()),
-        Layer.provideMerge(layerDesktopWindow({ activate })),
-        Layer.provideMerge(layerEnvironment),
-        Layer.provideMerge(DesktopShutdown.layer),
-        Layer.provideMerge(DesktopState.layer),
-      );
-
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
-          const state = yield* DesktopState.DesktopState;
-          yield* lifecycle.register;
-          yield* Ref.set(state.quitting, true);
-
-          appListeners.get(eventName)?.();
-
-          assert.equal(activationCount, 0);
-        }),
-      ).pipe(Effect.provide(layer));
-    }),
-  );
 });

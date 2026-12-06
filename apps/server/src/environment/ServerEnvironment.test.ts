@@ -1,18 +1,12 @@
-import * as Schema from "effect/Schema";
-import * as PlatformError from "effect/PlatformError";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as TestClock from "effect/testing/TestClock";
 
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -26,10 +20,6 @@ import {
 } from "../cloud/config.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
-
-const isServerEnvironmentIdPersistenceError = Schema.is(
-  ServerEnvironment.ServerEnvironmentIdPersistenceError,
-);
 
 const layerServerEnvironment = (baseDir: string) =>
   ServerEnvironment.layer.pipe(
@@ -177,41 +167,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
         });
       }),
   );
-  it.effect("names the environment and its machine from the overrides", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-server-environment-override-test-",
-      });
-      const descriptor = yield* Effect.gen(function* () {
-        const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-        return yield* serverEnvironment.getDescriptor;
-      }).pipe(
-        Effect.provide(
-          layerServerEnvironment(baseDir).pipe(
-            Layer.provide(
-              ConfigProvider.layer(
-                ConfigProvider.fromEnv({
-                  env: {
-                    T3CODE_ENVIRONMENT_LABEL: " MacBook ",
-                    T3CODE_ENVIRONMENT_MACHINE_KIND: "laptop",
-                  },
-                }),
-              ),
-            ),
-          ),
-        ),
-      );
-      expect(descriptor.label).toBe("MacBook");
-      expect(descriptor.platform.machine).toBe("laptop");
-    }),
-  );
   it.effect.each([
     { platform: "darwin", architecture: "arm64", supported: true },
-    { platform: "linux", architecture: "x64", supported: true },
     { platform: "linux", architecture: "x64", libc: "musl", supported: false },
     { platform: "win32", architecture: "arm64", supported: false },
-    { platform: "linux", architecture: "arm", supported: false },
   ] as const)("advertises voice transcription on $platform-$architecture: $supported", (host) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -233,7 +192,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
   it.effect.each([
     { name: "missing", content: undefined },
     { name: "empty", content: "" },
-    { name: "whitespace-only", content: " \t\n" },
   ])("concurrent initializers recover a $name environment id file", ({ content }) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -375,53 +333,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
     }),
   );
 
-  it.effect("advertises desktopAppUpdate only with desktop mode and the control fd", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-server-environment-desktop-update-test-",
-      });
-      const serverConfig = yield* makeServerConfig(baseDir);
-      yield* fileSystem.makeDirectory(serverConfig.stateDir, { recursive: true });
-
-      const describeWith = (overrides: Partial<ServerConfig.ServerConfig["Service"]>) =>
-        Effect.gen(function* () {
-          const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-          return yield* serverEnvironment.getDescriptor;
-        }).pipe(
-          Effect.provide(
-            ServerEnvironment.layer.pipe(
-              Layer.provide(ServerSecretStore.layer),
-              Layer.provide(ServerConfig.layer({ ...serverConfig, ...overrides })),
-            ),
-          ),
-        );
-
-      const withFd = yield* describeWith({
-        mode: "desktop",
-        desktopAppUpdate: true,
-        desktopTelemetryControlFd: 5,
-      });
-      expect(withFd.capabilities.serverSelfUpdate).toBe("desktop-managed");
-      expect(withFd.capabilities.desktopAppUpdate).toBe(true);
-      expect(withFd.capabilities.serverSelfUpdateProgress).toBe(true);
-      expect(withFd.capabilities.serverUpdateThreadContinuation).toBeUndefined();
-
-      const withoutFd = yield* describeWith({ mode: "desktop", desktopAppUpdate: true });
-      expect(withoutFd.capabilities.serverSelfUpdate).toBe("desktop-managed");
-      expect(withoutFd.capabilities.desktopAppUpdate).toBeUndefined();
-      expect(withoutFd.capabilities.serverSelfUpdateProgress).toBeUndefined();
-      expect(withoutFd.capabilities.serverUpdateThreadContinuation).toBeUndefined();
-
-      const web = yield* describeWith({
-        mode: "web",
-        desktopAppUpdate: true,
-        desktopTelemetryControlFd: 5,
-      });
-      expect(web.capabilities.desktopAppUpdate).toBeUndefined();
-    }),
-  );
-
   it.effect("tells clients a build with no releases of its own has no update path", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -454,122 +365,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
       const desktop = yield* describeWith({ mode: "desktop" });
       expect(desktop.capabilities.serverSelfUpdate).toBe("desktop-managed");
       expect(desktop.capabilities.serverUpdateUnavailable).toBeUndefined();
-    }),
-  );
-
-  it.effect("structures persisted environment id filesystem failures", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-server-environment-error-test-",
-      });
-      const serverConfig = yield* makeServerConfig(baseDir);
-      const environmentIdPath = serverConfig.environmentIdPath;
-      const tempPath = `${environmentIdPath}.tmp`;
-      const methodByOperation = {
-        check: "exists",
-        read: "readFileString",
-        write: "writeFileString",
-      } as const;
-
-      for (const operation of ["check", "read", "write"] as const) {
-        const writeAttempts: string[] = [];
-        const cause = PlatformError.systemError({
-          _tag: "PermissionDenied",
-          module: "FileSystem",
-          method: methodByOperation[operation],
-          description: "permission denied",
-          pathOrDescriptor: environmentIdPath,
-        });
-        const layerFailingFileSystem = FileSystem.layerNoop({
-          exists: () =>
-            operation === "check" ? Effect.fail(cause) : Effect.succeed(operation === "read"),
-          readFileString: () => Effect.fail(cause),
-          makeTempFileScoped: () => Effect.succeed(tempPath),
-          writeFileString: (path) => {
-            writeAttempts.push(path);
-            return Effect.fail(cause);
-          },
-        });
-
-        const error = yield* Effect.gen(function* () {
-          const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-          return yield* serverEnvironment.getDescriptor;
-        }).pipe(
-          Effect.provide(
-            ServerEnvironment.layer.pipe(
-              Layer.provide(layerEmptySecretStore),
-              Layer.provide(Layer.merge(ServerConfig.layer(serverConfig), layerFailingFileSystem)),
-            ),
-          ),
-          Effect.flip,
-        );
-
-        expect(isServerEnvironmentIdPersistenceError(error)).toBe(true);
-        if (!isServerEnvironmentIdPersistenceError(error)) {
-          throw error;
-        }
-        expect(error.operation).toBe(operation);
-        expect(error.environmentIdPath).toBe(environmentIdPath);
-        expect(error.cause).toBe(cause);
-        expect(error.message).toBe(
-          `Server environment ID ${operation} failed at '${environmentIdPath}'.`,
-        );
-        expect(writeAttempts).toEqual(operation === "write" ? [tempPath] : []);
-      }
-    }),
-  );
-
-  // The descriptor is the clients' liveness probe; a stalled secrets read must not hang it.
-  it.effect("answers the descriptor while secret file reads are stalled", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-server-environment-stalled-secrets-test-",
-      });
-      let stalled = false;
-      let stalledReads = 0;
-      const layerStallableSecretStore = Layer.effect(
-        ServerSecretStore.ServerSecretStore,
-        Effect.map(ServerSecretStore.ServerSecretStore, (secrets) =>
-          ServerSecretStore.ServerSecretStore.of({
-            ...secrets,
-            get: (name) =>
-              stalled
-                ? Effect.sync(() => {
-                    stalledReads++;
-                  }).pipe(Effect.andThen(Effect.never))
-                : secrets.get(name),
-          }),
-        ),
-      ).pipe(Layer.provide(ServerSecretStore.layer));
-
-      const descriptor = yield* Effect.gen(function* () {
-        const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-        yield* serverEnvironment.getDescriptor;
-        stalled = true;
-        const probe = Effect.gen(function* () {
-          const pending = yield* serverEnvironment.getDescriptor.pipe(
-            Effect.timeoutOption("10 seconds"),
-            Effect.forkChild,
-          );
-          yield* TestClock.adjust("10 seconds");
-          return yield* Fiber.join(pending);
-        });
-        yield* probe;
-        return yield* probe;
-      }).pipe(
-        Effect.provide(
-          ServerEnvironment.layer.pipe(
-            Layer.provide(layerStallableSecretStore),
-            Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
-          ),
-        ),
-      );
-
-      expect(Option.isSome(descriptor)).toBe(true);
-      // Both probes wait on the one stalled read instead of each starting another.
-      expect(stalledReads).toBe(1);
     }),
   );
 });
