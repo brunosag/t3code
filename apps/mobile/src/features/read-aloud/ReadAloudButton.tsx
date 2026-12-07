@@ -1,65 +1,77 @@
-import { speechInputFromMarkdown } from "@t3tools/client-runtime/read-aloud";
-import { DEFAULT_UNIFIED_SETTINGS, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
-import { memo, useSyncExternalStore } from "react";
-import { Pressable, type ColorValue } from "react-native";
-
+import { useEffect, useSyncExternalStore } from "react";
+import { useGT } from "gt-react-native";
+import { Pressable } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { mobilePreferencesAtom } from "../../state/preferences";
-import { readAloud, readAloudMessageKey } from "./readAloud";
+import * as Dialog from "../../components/ui/Dialog";
+import { readAloudButtonAction, type ReadAloudHighlight } from "@t3tools/client-runtime/read-aloud";
+import { readAloudController, warmReadAloud } from "./playback";
+import { useReadAloudSettings } from "./useReadAloudSettings";
 
-function readAloudVoice() {
-  const preferences = appAtomRegistry.get(mobilePreferencesAtom);
-  return (
-    (AsyncResult.isSuccess(preferences) ? preferences.value.readAloudVoice : undefined) ??
-    DEFAULT_UNIFIED_SETTINGS.readAloudVoice
-  );
+/**
+ * The block and word being read in message `id` (the button's id), as markdown ranges of the
+ * text that message renders plus text cues, or null while another message or none is read.
+ */
+export function useReadAloudHighlight(id: string): ReadAloudHighlight | null {
+  return useSyncExternalStore(readAloudController.subscribeHighlight, () => {
+    const highlight = readAloudController.getHighlight();
+    return highlight?.id === id ? highlight : null;
+  });
 }
 
-export const ReadAloudButton = memo(function ReadAloudButton(props: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  readonly messageId: string;
-  readonly markdown: string;
-  readonly tintColor: ColorValue;
-  readonly buttonSize: number;
-  readonly iconSize: number;
+/** Shows `title` and the error when reading message `id` failed. */
+export function alertReadAloudError(id: string, title: string) {
+  const result = readAloudController.getSnapshot();
+  if (result.id === id && result.status === "error") Dialog.alert(title, result.error);
+}
+
+export function ReadAloudButton({
+  id,
+  text,
+  buttonSize,
+  iconSize,
+}: {
+  id: string;
+  text: string;
+  buttonSize: number;
+  iconSize: number;
 }) {
-  const key = readAloudMessageKey(props.environmentId, props.threadId, props.messageId);
-  const state = useSyncExternalStore(readAloud.subscribe, () => readAloud.getSnapshot(key));
-  if (!props.markdown.trim()) return null;
-  const active = state !== null && state.status !== "error";
+  const settings = useReadAloudSettings();
+  const state = useSyncExternalStore(
+    readAloudController.subscribe,
+    readAloudController.getSnapshot,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loading the environment's local model while replies are on screen hides its startup from the first click.
+  useEffect(() => warmReadAloud(settings), [settings]);
+  const gt = useGT();
+  if (settings.provider === "off") return null;
+  const action = readAloudButtonAction(state, id);
+  const reading = action !== "read";
+  const label =
+    action === "cancel"
+      ? gt`Cancel speech generation`
+      : action === "stop"
+        ? gt`Stop reading`
+        : action === "resume"
+          ? gt`Resume reading`
+          : gt`Read aloud`;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={active ? "Stop reading aloud" : "Read aloud"}
-      hitSlop={8}
-      onPress={() => {
-        if (active) {
-          readAloud.stopMessage(key);
-          return;
-        }
-        void readAloud.start(key, {
-          environmentId: props.environmentId,
-          ...speechInputFromMarkdown(props.markdown),
-          voice: readAloudVoice(),
-        });
+      accessibilityLabel={label}
+      accessibilityState={{ selected: reading }}
+      className="items-center justify-center"
+      style={{ width: buttonSize, height: buttonSize }}
+      onPress={async () => {
+        await readAloudController.toggle(id, text, settings);
+        alertReadAloudError(id, gt`Could not read aloud`);
       }}
-      style={({ pressed }) => ({
-        width: props.buttonSize,
-        height: props.buttonSize,
-        alignItems: "center",
-        justifyContent: "center",
-        opacity: pressed ? 0.52 : 1,
-      })}
     >
+      {/* The same speaker as web; the player above the composer shows what is being read. */}
       <SymbolView
-        name={active ? "stop.fill" : "speaker.wave.2"}
-        size={props.iconSize}
-        tintColor={props.tintColor}
-        type="monochrome"
+        name="speaker.wave.2"
+        size={iconSize}
+        tintColorClassName={reading ? "accent-foreground" : "accent-foreground-secondary"}
       />
     </Pressable>
   );
-});
+}

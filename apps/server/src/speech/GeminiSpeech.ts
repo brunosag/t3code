@@ -1,130 +1,66 @@
+// Fork: Gemini voices for read aloud, spoken with the host's Gemini API key (`cloudSpeechCredentials.gemini`).
 import {
-  CloudSpeechApiKey,
-  GEMINI_STUDIO_VOICES,
-  GeminiVoice,
-  isSecretReference,
+  GEMINI_SPEECH_MODELS,
+  SpeechSynthesisError,
   type GeminiLibraryVoice,
-  type GeminiSpeechModel,
+  type SpeechSynthesisCatalog,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as Sse from "effect/encoding/Sse";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import * as Layer from "effect/Layer";
+import { HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 
-import * as ServerSettings from "../serverSettings.ts";
-import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
-import { SPEECH_SAMPLE_RATE } from "./speechText.ts";
-
-const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
-const STREAM_ENDPOINT = `${ENDPOINT}?alt=sse`;
-const VOICES_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/voices";
-const isApiKey = Schema.is(CloudSpeechApiKey);
-const isGeminiVoice = Schema.is(GeminiVoice);
+const INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions?alt=sse";
+export const GEMINI_VOICES_URL = "https://generativelanguage.googleapis.com/v1beta/voices";
+export const GEMINI_SPEECH_RATE = 24_000;
+/** Pieces stream over SSE, so large ones start as fast as small ones and spend fewer requests. */
+export const GEMINI_SYNTHESIS_TEXT_LIMIT = 4000;
+export const [GEMINI_FLASH_TTS, GEMINI_FLASH_LITE_TTS] = GEMINI_SPEECH_MODELS;
+export const GEMINI_DEFAULT_VOICE = "Kore";
 // Hundreds of voices in a few pages; a bound keeps a looping page token from running forever.
-const MAX_VOICE_PAGES = 10;
-const VOICE_LIBRARY_TTL_MS = 6 * 60 * 60_000;
-const RATE_LIMIT_MAX_RETRIES = 3;
-const RATE_LIMIT_MIN_DELAY_MS = 500;
-const RATE_LIMIT_BASE_DELAY_MS = 1_500;
-const RATE_LIMIT_MAX_DELAY_MS = 15_000;
-const STREAM_IDLE_TIMEOUT = Duration.minutes(1);
+export const GEMINI_MAX_VOICE_PAGES = 10;
+const RATE_LIMIT_RETRIES = 3;
 
-export class GeminiSpeechError extends Schema.TaggedError<GeminiSpeechError>()(
-  "GeminiSpeechError",
-  {
-    reason: Schema.Literals([
-      "missing-key",
-      "unreadable-key",
-      "rejected",
-      "rate-limit",
-      "unavailable",
-      "no-audio",
-    ]),
-    /** Gemini's own explanation of a rejected or rate-limited request. */
-    detail: Schema.optional(Schema.String),
-    /** Server-requested wait from `Retry-After`, in milliseconds. */
-    retryAfterMs: Schema.optional(Schema.Number),
-  },
-) {
-  override get message(): string {
-    switch (this.reason) {
-      case "missing-key":
-        return "This environment has no Gemini API key.";
-      case "unreadable-key":
-        return "This environment couldn't read its Gemini API key.";
-      case "rejected":
-        return this.detail
-          ? `Gemini refused the request: ${this.detail}`
-          : "Gemini refused the request.";
-      case "rate-limit":
-        return this.detail
-          ? `Gemini's rate limit or quota was reached: ${this.detail}`
-          : "Gemini's rate limit or quota was reached.";
-      case "unavailable":
-        return "Gemini couldn't be reached.";
-      case "no-audio":
-        return "Gemini returned no audio.";
-    }
-  }
-}
+/** Gemini's 30 studio voices, offered even when the voice library can't be listed. */
+const STUDIO_VOICES = [
+  "Zephyr",
+  "Puck",
+  "Charon",
+  "Kore",
+  "Fenrir",
+  "Leda",
+  "Orus",
+  "Aoede",
+  "Callirrhoe",
+  "Autonoe",
+  "Enceladus",
+  "Iapetus",
+  "Umbriel",
+  "Algieba",
+  "Despina",
+  "Erinome",
+  "Algenib",
+  "Rasalgethi",
+  "Laomedeia",
+  "Achernar",
+  "Alnilam",
+  "Schedar",
+  "Gacrux",
+  "Pulcherrima",
+  "Achird",
+  "Zubenelgenubi",
+  "Vindemiatrix",
+  "Sadachbia",
+  "Sadaltager",
+  "Sulafat",
+];
 
-const isGeminiSpeechError = Schema.is(GeminiSpeechError);
-
-const AudioResponse = Schema.Struct({
-  steps: Schema.Array(
-    Schema.Struct({
-      type: Schema.String,
-      content: Schema.optional(
-        Schema.Array(Schema.Struct({ type: Schema.String, data: Schema.optional(Schema.String) })),
-      ),
-    }),
-  ),
-});
-const ErrorResponse = Schema.Struct({
-  error: Schema.Struct({ message: Schema.String }),
-});
-const StreamEvent = Schema.Struct({
-  event_type: Schema.optional(Schema.String),
-  delta: Schema.optional(
-    Schema.Struct({
-      type: Schema.optional(Schema.String),
-      data: Schema.optional(Schema.String),
-    }),
-  ),
-  error: Schema.optional(
-    Schema.Struct({
-      code: Schema.optional(Schema.Union([Schema.String, Schema.Number])),
-      status: Schema.optional(Schema.String),
-      message: Schema.optional(Schema.String),
-    }),
-  ),
-});
-const decodeStreamEvent = Schema.decodeUnknownSync(Schema.fromJsonString(StreamEvent));
-
-/** Gemini reads `<…>` as vocal tags and `|…|` as listener reactions, so neither may reach it. */
-const geminiSpeechText = (text: string) => text.replace(/[<>|]/g, " ");
-
-const studioVoiceOf = (id: string) =>
-  GEMINI_STUDIO_VOICES.find((voice) => voice === `gemini-${id.toLowerCase()}`);
-
-/** Gemini's id for a voice: studio voices are saved lowercase, so `gemini-kore` is `Kore`. */
-const geminiVoiceName = (voice: GeminiVoice) => {
-  const id = voice.slice("gemini-".length);
-  return studioVoiceOf(id) ? id[0]!.toUpperCase() + id.slice(1) : id;
-};
-
-/** The saved voice for a library id, which keeps the studio voices on their lowercase ids. */
-const libraryVoiceOf = (id: string) => studioVoiceOf(id) ?? `gemini-${id}`;
-
-const VoicesResponse = Schema.Struct({
+const VoicesPage = Schema.Struct({
   voices: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -140,342 +76,219 @@ const VoicesResponse = Schema.Struct({
   ),
   next_page_token: Schema.optional(Schema.String),
 });
-type ListedVoice = NonNullable<typeof VoicesResponse.Type.voices>[number];
+export const decodeGeminiVoicesPage = Schema.decodeUnknownEffect(Schema.fromJsonString(VoicesPage));
+export type GeminiListedVoice = NonNullable<typeof VoicesPage.Type.voices>[number];
 
-const nonEmpty = (value: string | undefined) => value?.trim() || null;
+const StreamEvent = Schema.Struct({
+  event_type: Schema.optional(Schema.String),
+  delta: Schema.optional(
+    Schema.Struct({ type: Schema.optional(Schema.String), data: Schema.optional(Schema.String) }),
+  ),
+  error: Schema.optional(
+    Schema.Struct({
+      code: Schema.optional(Schema.Union([Schema.String, Schema.Number])),
+      status: Schema.optional(Schema.String),
+    }),
+  ),
+});
+const decodeStreamEvent = Schema.decodeUnknownOption(Schema.fromJsonString(StreamEvent));
+const UnaryResponse = Schema.Struct({
+  steps: Schema.Array(
+    Schema.Struct({
+      type: Schema.String,
+      content: Schema.optional(
+        Schema.Array(Schema.Struct({ type: Schema.String, data: Schema.optional(Schema.String) })),
+      ),
+    }),
+  ),
+});
+const ErrorBody = Schema.Struct({
+  error: Schema.Struct({ message: Schema.optional(Schema.String) }),
+});
 
-const parseRetryAfterMs = (value: string | undefined, nowMs: number): number | undefined => {
-  const trimmed = value?.trim();
-  if (!trimmed) return undefined;
-  const seconds = Number(trimmed);
-  if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1000);
-  const at = Date.parse(trimmed);
-  return Number.isFinite(at) ? Math.max(0, at - nowMs) : undefined;
+const nonEmpty = (value: string | undefined) => value?.trim() || undefined;
+const isOwnVoice = (voice: GeminiListedVoice) =>
+  voice.type !== undefined && !/prebuilt/i.test(voice.type);
+const isEnglish = (voice: GeminiListedVoice) => {
+  const language = nonEmpty(voice.language_code);
+  return language === undefined || /^en(-|$)/i.test(language);
 };
 
-const isDailyQuotaDetail = (detail: string | undefined) =>
-  /per day|daily|\brpd\b|requestsperday/i.test(detail ?? "");
+/**
+ * Read aloud's voices: the key's own voices, the studio voices, then the library's other English
+ * voices by accent. Ids are Gemini's own, so studio voices keep their capitalized names.
+ */
+export function geminiSynthesisModels(
+  listed: ReadonlyArray<GeminiListedVoice>,
+): SpeechSynthesisCatalog["models"] {
+  const studio = new Map(STUDIO_VOICES.map((voice) => [voice.toLowerCase(), voice]));
+  const own: Array<[string, string]> = [];
+  const accented: Array<[string, string, string]> = [];
+  for (const voice of listed) {
+    const id = nonEmpty(voice.id);
+    if (!id || studio.has(id.toLowerCase())) continue;
+    const name = nonEmpty(voice.display_name) ?? id;
+    if (isOwnVoice(voice)) {
+      own.push([id, `${name} (your voice)`]);
+      continue;
+    }
+    if (!isEnglish(voice)) continue;
+    const accent = nonEmpty(voice.accent);
+    accented.push([id, accent ? `${name} (${accent})` : name, accent ?? ""]);
+  }
+  accented.sort((a, b) => a[2].localeCompare(b[2]) || a[1].localeCompare(b[1]));
+  const voices = [...own, ...STUDIO_VOICES.map((voice) => [voice, voice] as const), ...accented];
+  const entry = (id: string, name: string, description: string) => ({
+    id,
+    name,
+    description,
+    voices: voices.map(([voice]) => voice),
+    voiceNames: Object.fromEntries(voices.map(([voice, label]) => [voice, label])),
+    languages: ["en"],
+  });
+  return [
+    {
+      ...entry(GEMINI_FLASH_TTS, "Flash", "Switches to Flash-Lite while rate limited"),
+      recommended: true,
+    },
+    entry(GEMINI_FLASH_LITE_TTS, "Flash-Lite", "Faster and cheaper, with higher rate limits"),
+  ];
+}
 
-const retryDelayMs = (error: GeminiSpeechError, attempt: number): number => {
-  const raw =
-    error.retryAfterMs !== undefined ? error.retryAfterMs : RATE_LIMIT_BASE_DELAY_MS * 2 ** attempt;
-  return Math.min(RATE_LIMIT_MAX_DELAY_MS, Math.max(RATE_LIMIT_MIN_DELAY_MS, raw));
-};
+/** `speech.geminiVoices`: the key's own voices and English ones, as t3-one lists them. */
+export function geminiLibraryVoices(
+  listed: ReadonlyArray<GeminiListedVoice>,
+): ReadonlyArray<GeminiLibraryVoice> {
+  const voices = new Map<string, GeminiLibraryVoice>();
+  for (const voice of listed) {
+    const id = nonEmpty(voice.id);
+    const custom = isOwnVoice(voice);
+    if (!id || (!custom && !isEnglish(voice))) continue;
+    const studio = STUDIO_VOICES.some((name) => name.toLowerCase() === id.toLowerCase());
+    const saved = `gemini-${studio ? id.toLowerCase() : id}`;
+    if (voices.has(saved)) continue;
+    voices.set(saved, {
+      voice: saved,
+      name: nonEmpty(voice.display_name) ?? id,
+      accent: nonEmpty(voice.accent) ?? null,
+      languageCode: nonEmpty(voice.language_code) ?? null,
+      gender: nonEmpty(voice.gender)?.toLowerCase() ?? null,
+      description: nonEmpty(voice.description) ?? null,
+      custom,
+    });
+  }
+  return [...voices.values()];
+}
 
-const streamErrorOf = (error: NonNullable<typeof StreamEvent.Type.error>): GeminiSpeechError => {
-  const detail = nonEmpty(error.message) ?? undefined;
+/** Gemini's id for a `speech.geminiVoices` voice; anything else speaks with the default one. */
+export function geminiVoiceId(voice: string) {
+  if (!voice.startsWith("gemini-")) return GEMINI_DEFAULT_VOICE;
+  const id = voice.slice("gemini-".length);
+  return STUDIO_VOICES.find((name) => name.toLowerCase() === id.toLowerCase()) ?? id;
+}
+
+export function geminiSpeechRequest(input: {
+  readonly text: string;
+  readonly model: string;
+  readonly voice: string;
+}) {
+  return HttpClientRequest.post(INTERACTIONS_URL).pipe(
+    HttpClientRequest.setHeader("accept", "text/event-stream"),
+    HttpClientRequest.bodyJsonUnsafe({
+      model: input.model || GEMINI_FLASH_TTS,
+      input: [
+        {
+          type: "user_input",
+          // Gemini reads `<…>` as vocal tags and `|…|` as listener reactions. Same length, so
+          // word offsets still match the request text.
+          content: [{ type: "text", text: input.text.replace(/[<>|]/g, " ") }],
+        },
+      ],
+      response_format: { type: "audio", mime_type: "audio/l16", sample_rate: GEMINI_SPEECH_RATE },
+      generation_config: { speech_config: [{ voice: input.voice || GEMINI_DEFAULT_VOICE }] },
+      stream: true,
+    }),
+  );
+}
+
+const streamErrorReason = (
+  error: NonNullable<typeof StreamEvent.Type.error>,
+): SpeechSynthesisError["reason"] => {
   const code = String(error.code ?? "").toLowerCase();
   const status = (error.status ?? "").toLowerCase();
-  if (
-    code === "429" ||
-    code.includes("rate_limit") ||
-    code.includes("resource_exhausted") ||
-    status.includes("resource_exhausted")
-  ) {
-    return new GeminiSpeechError({ reason: "rate-limit", ...(detail ? { detail } : {}) });
-  }
-  if (code.startsWith("4") || code.includes("invalid")) {
-    return new GeminiSpeechError({ reason: "rejected", ...(detail ? { detail } : {}) });
-  }
-  return new GeminiSpeechError({ reason: "unavailable", ...(detail ? { detail } : {}) });
+  if (code === "429" || /rate_limit|resource_exhausted/.test(`${code} ${status}`))
+    return "rate-limit";
+  if (/^40[13]$/.test(code) || status.includes("permission") || status.includes("unauthenticated"))
+    return "rejected-key";
+  return "unavailable";
 };
 
-/** Read aloud speaks English, so only English voices and the project's own voices are offered. */
-const libraryVoice = (listed: ListedVoice): GeminiLibraryVoice | null => {
-  const id = nonEmpty(listed.id);
-  if (id === null) return null;
-  const voice = libraryVoiceOf(id);
-  if (!isGeminiVoice(voice)) return null;
-  const custom = listed.type !== undefined && !/prebuilt/i.test(listed.type);
-  const language = nonEmpty(listed.language_code);
-  if (!custom && language !== null && !/^en(-|$)/i.test(language)) return null;
-  return {
-    voice,
-    name: nonEmpty(listed.display_name) ?? id,
-    accent: nonEmpty(listed.accent),
-    languageCode: language,
-    gender: nonEmpty(listed.gender)?.toLowerCase() ?? null,
-    description: nonEmpty(listed.description),
-    custom,
-  };
-};
-
-export class GeminiSpeech extends Context.Service<
-  GeminiSpeech,
-  {
-    /**
-     * Streams 24 kHz mono 16-bit little-endian PCM chunks for `text`, with the host's Gemini
-     * API key. Transient 429s before audio begins are retried with backoff.
-     */
-    readonly speak: (input: {
-      readonly text: string;
-      readonly voice: GeminiVoice;
-      readonly model: GeminiSpeechModel;
-    }) => Stream.Stream<Uint8Array, GeminiSpeechError>;
-    /** The English voices in Gemini's voice library, kept for a few hours per key. */
-    readonly voices: Effect.Effect<ReadonlyArray<GeminiLibraryVoice>, GeminiSpeechError>;
-  }
->()("t3/speech/GeminiSpeech") {}
-
-export const layer = Layer.effect(
-  GeminiSpeech,
-  Effect.gen(function* () {
-    const settings = yield* ServerSettings.ServerSettingsService;
-    const resolver = yield* SecretResolver.SecretResolver;
-    const http = yield* HttpClient.HttpClient;
-
-    const apiKey = Effect.fn("GeminiSpeech.apiKey")(function* () {
-      const source = yield* settings.getSettings.pipe(
-        Effect.map((value) => value.cloudSpeechCredentials.gemini),
-        Effect.mapError(() => new GeminiSpeechError({ reason: "unreadable-key" })),
-      );
-      if (!source) return yield* new GeminiSpeechError({ reason: "missing-key" });
-      if (isSecretReference(source)) yield* resolver.invalidate([source]);
-      const key = yield* requireSettingsSecret(resolver, source).pipe(
-        Effect.mapError(() => new GeminiSpeechError({ reason: "unreadable-key" })),
-      );
-      if (!isApiKey(key)) return yield* new GeminiSpeechError({ reason: "unreadable-key" });
-      return key;
-    });
-
-    const rejection = Effect.fn("GeminiSpeech.rejection")(function* (
-      response: HttpClientResponse.HttpClientResponse,
-    ) {
-      if (response.status === 429) {
-        const now = yield* Clock.currentTimeMillis;
-        const retryAfterMs = parseRetryAfterMs(response.headers["retry-after"], now);
-        const detail = yield* HttpClientResponse.schemaBodyJson(ErrorResponse)(response).pipe(
-          Effect.map((body) => nonEmpty(body.error.message) ?? undefined),
-          Effect.orElseSucceed(() => undefined),
-        );
-        return new GeminiSpeechError({
-          reason: "rate-limit",
-          ...(detail ? { detail } : {}),
-          ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
-        });
-      }
-      if (response.status >= 400 && response.status < 500) {
-        const detail = yield* HttpClientResponse.schemaBodyJson(ErrorResponse)(response).pipe(
-          Effect.map((body) => nonEmpty(body.error.message) ?? undefined),
-          Effect.orElseSucceed(() => undefined),
-        );
-        return new GeminiSpeechError({ reason: "rejected", ...(detail ? { detail } : {}) });
-      }
-      return response.status < 200 || response.status >= 300
-        ? new GeminiSpeechError({ reason: "unavailable" })
-        : null;
-    });
-
-    const execute = (request: HttpClientRequest.HttpClientRequest) =>
-      http.execute(request).pipe(
-        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-        Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-        Effect.mapError(() => new GeminiSpeechError({ reason: "unavailable" })),
-      );
-
-    const decodeUnaryAudio = (response: HttpClientResponse.HttpClientResponse) =>
-      HttpClientResponse.schemaBodyJson(AudioResponse)(response).pipe(
-        Effect.mapError(() => new GeminiSpeechError({ reason: "no-audio" })),
-        Effect.flatMap(({ steps }) => {
+/** Raw 24 kHz mono 16-bit PCM from Gemini's SSE deltas, or from a unary JSON reply. */
+export function geminiPcm(
+  response: HttpClientResponse.HttpClientResponse,
+): Stream.Stream<Uint8Array, unknown> {
+  const fail = (reason: SpeechSynthesisError["reason"]) =>
+    new SpeechSynthesisError({ provider: "neon", reason });
+  if ((response.headers["content-type"] ?? "").toLowerCase().includes("application/json"))
+    return Stream.fromEffect(
+      HttpClientResponse.schemaBodyJson(UnaryResponse)(response).pipe(
+        Effect.map(({ steps }) => {
           // Like the SDKs' `output_audio`, the last audio block is the answer.
           const audio = steps
             .filter((step) => step.type === "model_output")
             .flatMap((step) => step.content ?? [])
             .findLast((part) => part.type === "audio" && part.data);
           const pcm = Base64.decode(audio?.data ?? "");
-          if (Result.isFailure(pcm) || pcm.success.byteLength < 2) {
-            return Effect.fail(new GeminiSpeechError({ reason: "no-audio" }));
-          }
-          // An odd trailing byte is half a sample.
-          return Effect.succeed(
-            pcm.success.subarray(0, pcm.success.byteLength - (pcm.success.byteLength % 2)),
-          );
+          return Result.isSuccess(pcm) ? pcm.success : new Uint8Array(0);
         }),
-      );
-
-    const decodeSseAudio = (
-      response: HttpClientResponse.HttpClientResponse,
-    ): Stream.Stream<Uint8Array, GeminiSpeechError> =>
-      Stream.suspend(() => {
-        // Carry an odd trailing byte across deltas so 16-bit sample alignment stays intact.
-        let carry: number | null = null;
-        let receivedAudio = false;
-        const audioChunks = response.stream.pipe(
-          Stream.timeoutOrElse({
-            duration: STREAM_IDLE_TIMEOUT,
-            orElse: () => Stream.fail(new GeminiSpeechError({ reason: "unavailable" })),
-          }),
-          Stream.decodeText,
-          Stream.pipeThroughChannel(Sse.decode()),
-          Stream.mapError((error) =>
-            isGeminiSpeechError(error) ? error : new GeminiSpeechError({ reason: "unavailable" }),
-          ),
-          Stream.mapEffect((event): Effect.Effect<Uint8Array | null, GeminiSpeechError> => {
-            const raw = event.data.trim();
-            if (!raw || raw === "[DONE]") return Effect.succeed(null);
-            let parsed: typeof StreamEvent.Type;
-            try {
-              parsed = decodeStreamEvent(raw);
-            } catch {
-              return Effect.succeed(null);
-            }
-            if (parsed.event_type === "error" || event.event === "error" || parsed.error) {
-              return Effect.fail(streamErrorOf(parsed.error ?? {}));
-            }
-            if (parsed.delta?.type !== "audio" || !parsed.delta.data) {
-              return Effect.succeed(null);
-            }
-            const decoded = Base64.decode(parsed.delta.data);
-            if (Result.isFailure(decoded) || decoded.success.byteLength === 0) {
-              return Effect.succeed(null);
-            }
-            let bytes = decoded.success;
-            if (carry !== null) {
-              const joined = new Uint8Array(1 + bytes.byteLength);
-              joined[0] = carry;
-              joined.set(bytes, 1);
-              bytes = joined;
-              carry = null;
-            }
-            if (bytes.byteLength % 2 === 1) {
-              carry = bytes[bytes.byteLength - 1]!;
-              bytes = bytes.subarray(0, bytes.byteLength - 1);
-            }
-            if (bytes.byteLength < 2) return Effect.succeed(null);
-            receivedAudio = true;
-            return Effect.succeed(bytes);
-          }),
-          Stream.filter((chunk): chunk is Uint8Array => chunk !== null),
-        );
-        return audioChunks.pipe(
-          Stream.concat(
-            Stream.suspend(() =>
-              receivedAudio
-                ? Stream.empty
-                : Stream.fail(new GeminiSpeechError({ reason: "no-audio" })),
-            ),
-          ),
-        );
-      });
-
-    const openStream = (
-      key: string,
-      input: Parameters<GeminiSpeech["Service"]["speak"]>[0],
-    ): Stream.Stream<Uint8Array, GeminiSpeechError> =>
-      Stream.unwrap(
-        Effect.gen(function* () {
-          const request = HttpClientRequest.post(STREAM_ENDPOINT).pipe(
-            HttpClientRequest.setHeader("x-goog-api-key", key),
-            HttpClientRequest.setHeader("accept", "text/event-stream"),
-            HttpClientRequest.bodyJsonUnsafe({
-              model: input.model,
-              input: [
-                {
-                  type: "user_input",
-                  content: [{ type: "text", text: geminiSpeechText(input.text) }],
-                },
-              ],
-              response_format: {
-                type: "audio",
-                mime_type: "audio/l16",
-                sample_rate: SPEECH_SAMPLE_RATE,
-              },
-              generation_config: { speech_config: [{ voice: geminiVoiceName(input.voice) }] },
-              stream: true,
-            }),
-          );
-          const response = yield* execute(request).pipe(
-            Effect.timeoutOrElse({
-              duration: STREAM_IDLE_TIMEOUT,
-              orElse: () => Effect.fail(new GeminiSpeechError({ reason: "unavailable" })),
-            }),
-          );
-          const rejected = yield* rejection(response);
-          if (rejected) return yield* rejected;
-          const contentType = response.headers["content-type"]?.toLowerCase() ?? "";
-          if (contentType.includes("application/json")) {
-            return Stream.fromEffect(decodeUnaryAudio(response));
-          }
-          return decodeSseAudio(response);
-        }),
-      );
-
-    const speak: GeminiSpeech["Service"]["speak"] = (input) =>
-      Stream.unwrap(
-        apiKey().pipe(
-          Effect.map((key) => {
-            const runAttempt = (attempt: number): Stream.Stream<Uint8Array, GeminiSpeechError> => {
-              let emitted = false;
-              return openStream(key, input).pipe(
-                Stream.tap(() =>
-                  Effect.sync(() => {
-                    emitted = true;
-                  }),
-                ),
-                Stream.catch((error) => {
-                  if (
-                    !emitted &&
-                    error.reason === "rate-limit" &&
-                    !isDailyQuotaDetail(error.detail) &&
-                    attempt < RATE_LIMIT_MAX_RETRIES
-                  ) {
-                    const delayMs = retryDelayMs(error, attempt);
-                    return Stream.fromEffect(Effect.sleep(Duration.millis(delayMs))).pipe(
-                      Stream.flatMap(() => runAttempt(attempt + 1)),
-                    );
-                  }
-                  return Stream.fail(error);
-                }),
-              );
-            };
-            return runAttempt(0);
-          }),
-        ),
-      ).pipe(Stream.withSpan("GeminiSpeech.speak"));
-
-    let library: {
-      readonly key: string;
-      readonly at: number;
-      readonly voices: ReadonlyArray<GeminiLibraryVoice>;
-    } | null = null;
-    const voices = Effect.gen(function* () {
-      const key = yield* apiKey();
-      const now = yield* Clock.currentTimeMillis;
-      if (library?.key === key && now - library.at < VOICE_LIBRARY_TTL_MS) return library.voices;
-      const listed: Array<GeminiLibraryVoice> = [];
-      let pageToken: string | undefined;
-      for (let page = 0; page < MAX_VOICE_PAGES; page++) {
-        const response = yield* execute(
-          HttpClientRequest.get(VOICES_ENDPOINT).pipe(
-            HttpClientRequest.setHeader("x-goog-api-key", key),
-            HttpClientRequest.setUrlParams({
-              page_size: "1000",
-              ...(pageToken ? { page_token: pageToken } : {}),
-            }),
-          ),
-        );
-        const rejected = yield* rejection(response);
-        if (rejected) return yield* rejected;
-        const body = yield* HttpClientResponse.schemaBodyJson(VoicesResponse)(response).pipe(
-          Effect.mapError(() => new GeminiSpeechError({ reason: "unavailable" })),
-        );
-        for (const voice of body.voices ?? []) {
-          const entry = libraryVoice(voice);
-          if (entry && !listed.some((known) => known.voice === entry.voice)) listed.push(entry);
-        }
-        pageToken = body.next_page_token || undefined;
-        if (!pageToken) break;
-      }
-      library = { key, at: now, voices: listed };
-      return listed;
-    }).pipe(
-      Effect.timeoutOrElse({
-        duration: "30 seconds",
-        orElse: () => Effect.fail(new GeminiSpeechError({ reason: "unavailable" })),
-      }),
-      Effect.withSpan("GeminiSpeech.voices"),
+      ),
     );
+  return response.stream.pipe(
+    Stream.decodeText(),
+    Stream.pipeThroughChannel(Sse.decode()),
+    Stream.mapEffect((event) => {
+      const parsed = decodeStreamEvent(event.data.trim());
+      if (parsed._tag === "None") return Effect.succeed(new Uint8Array(0));
+      if (parsed.value.event_type === "error" || event.event === "error" || parsed.value.error)
+        return Effect.fail(fail(streamErrorReason(parsed.value.error ?? {})));
+      if (parsed.value.delta?.type !== "audio" || !parsed.value.delta.data)
+        return Effect.succeed(new Uint8Array(0));
+      const decoded = Base64.decode(parsed.value.delta.data);
+      return Effect.succeed(Result.isSuccess(decoded) ? decoded.success : new Uint8Array(0));
+    }),
+    Stream.filter((chunk) => chunk.byteLength > 0),
+  );
+}
 
-    return GeminiSpeech.of({ speak, voices });
-  }),
-);
+const retryAfterMs = (value: string | undefined, nowMs: number) => {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const at = Date.parse(trimmed);
+  return Number.isFinite(at) ? Math.max(0, at - nowMs) : undefined;
+};
+
+/**
+ * What to do about a 429 for `model`: wait and retry (honoring `Retry-After`, never for a daily
+ * quota), then move Flash to Flash-Lite, or give up with null.
+ */
+export const geminiRateLimit = Effect.fn("GeminiSpeech.rateLimit")(function* (
+  response: HttpClientResponse.HttpClientResponse,
+  attempt: number,
+  model: string,
+) {
+  const now = yield* Clock.currentTimeMillis;
+  const wait = retryAfterMs(response.headers["retry-after"], now);
+  const detail = yield* HttpClientResponse.schemaBodyJson(ErrorBody)(response).pipe(
+    Effect.map((body) => body.error.message ?? ""),
+    Effect.orElseSucceed(() => ""),
+  );
+  if (attempt < RATE_LIMIT_RETRIES && !/per day|daily|\brpd\b|requestsperday/i.test(detail))
+    return {
+      wait: Duration.millis(Math.min(15_000, Math.max(500, wait ?? 1500 * 2 ** attempt))),
+    } as const;
+  if ((model || GEMINI_FLASH_TTS) === GEMINI_FLASH_TTS)
+    return { model: GEMINI_FLASH_LITE_TTS } as const;
+  return null;
+});

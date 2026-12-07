@@ -157,6 +157,8 @@ export const UsageSummaryInput = Schema.Struct({
   modelFilter: Schema.optional(UsageModelFilter),
   /** Also answer `items`: usage per thread or session, for the breakdown by what used it. */
   breakdown: Schema.optional(Schema.Boolean),
+  /** Revision from a previous summary; when matched, the server omits `buckets` and sets `notModified`. */
+  ifRevision: Schema.optional(TrimmedNonEmptyString),
 });
 export type UsageSummaryInput = typeof UsageSummaryInput.Type;
 
@@ -224,6 +226,10 @@ export const UsageSummary = Schema.Struct({
   accessRequests: Schema.optional(ForwardCompatibleArray(UsageAccessRequest)),
   /** Present when the input asked for `breakdown`. */
   items: Schema.optional(ForwardCompatibleArray(UsageItem)),
+  /** Content digest of this summary's bucket payload for conditional `ifRevision` re-reads. */
+  revision: Schema.optional(TrimmedNonEmptyString),
+  /** True when `ifRevision` matched `revision`; `buckets` is empty and the caller reuses cached buckets. */
+  notModified: Schema.optional(Schema.Literal(true)),
 });
 export type UsageSummary = typeof UsageSummary.Type;
 

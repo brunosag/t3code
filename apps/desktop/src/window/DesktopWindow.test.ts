@@ -176,6 +176,7 @@ const layerDesktopClientSettings = Layer.mock(DesktopClientSettings.DesktopClien
 
 const layerElectronApp = Layer.mock(ElectronApp.ElectronApp)({
   quit: Effect.void,
+  preferredSystemLanguages: Effect.succeed(["en-US"]),
 });
 
 const layerDesktopAssets = Layer.succeed(DesktopAssets.DesktopAssets, {
@@ -1172,5 +1173,38 @@ describe("DesktopWindow", () => {
         ]);
       }).pipe(Effect.provide(layer));
     }),
+  );
+
+  // Fork: Tutor's 60px top row, and Linux draws its own close button instead of an overlay.
+  it.effect.each([
+    { platform: "linux" as const, expectedHeight: undefined },
+    { platform: "win32" as const, expectedHeight: 60 },
+  ])(
+    "sets titleBarOverlay height to $expectedHeight on $platform",
+    ({ platform, expectedHeight }) =>
+      Effect.gen(function* () {
+        const fakeWindow = makeFakeBrowserWindow();
+        const createdWindowOptions: Array<Electron.BrowserWindowConstructorOptions> = [];
+        const layer = layerTest({
+          window: fakeWindow.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+          platform,
+          createdWindowOptions,
+        });
+
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.createMain;
+        }).pipe(Effect.provide(layer));
+
+        assert.equal(createdWindowOptions.length, 1);
+        const overlay = createdWindowOptions[0]?.titleBarOverlay;
+        if (expectedHeight === undefined) assert.isUndefined(overlay);
+        else {
+          assert.isObject(overlay);
+          if (typeof overlay === "object") assert.equal(overlay.height, expectedHeight);
+        }
+      }),
   );
 });

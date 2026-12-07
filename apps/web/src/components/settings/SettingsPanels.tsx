@@ -1,7 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
-import { ReadAloudGeminiSettings, ReadAloudVoiceSettings } from "./ReadAloudVoiceSettings";
-import { TaskModelRow } from "./TaskModelRow";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
@@ -612,9 +610,6 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.followUpBehavior !== DEFAULT_UNIFIED_SETTINGS.followUpBehavior
       ? [gt`Follow-up behavior`]
       : []),
-    ...(settings.readAloudVoice !== DEFAULT_UNIFIED_SETTINGS.readAloudVoice
-      ? ["Read aloud voice"]
-      : []),
     ...(settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget
       ? [gt`Open subagents and side chats in`]
       : []),
@@ -755,7 +750,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       showSkillsInSlashMenu: DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu,
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
       sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut,
-      readAloudVoice: DEFAULT_UNIFIED_SETTINGS.readAloudVoice,
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
       sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
@@ -863,7 +857,11 @@ function AutoSettleDaysInput({
       onChange={(event) => setField(editAutoSettleDaysField(field, event.target.value))}
       onBlur={commit}
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
+        if (event.nativeEvent.isComposing || event.keyCode === 229) {
+          // Base UI's Escape dismiss skips isComposing, not a bare keyCode 229 from an IME.
+          if (event.key === "Escape") event.stopPropagation();
+          return;
+        }
         if (event.key === "Enter") commit();
         if (event.key === "Escape" && field.dirty) {
           // An unhandled Escape closes the settings page, and the blur that follows would save.
@@ -1430,22 +1428,6 @@ export function ChatSettingsPanel() {
                 </SelectItem>
               </SelectPopup>
             </Select>
-          }
-        />
-      </SettingsSection>
-
-      <SettingsSection id="read-aloud" title={gt`Read aloud`}>
-        <ReadAloudVoiceSettings />
-        <ReadAloudGeminiSettings />
-        <TaskModelRow
-          settingKey="readAloudModelSelection"
-          searchId="read-aloud-model"
-          title="Rewriting model"
-          description="Rewrites each reply for listening before it's read: code, paths, maths, symbols, tables and code blocks become what you'd say aloud. When disabled, replies are read with built-in rules."
-          switchLabel="Rewrite replies with a model before reading them"
-          notSavedTitle="Rewriting model not saved"
-          resolve={(settings) =>
-            settings.readAloudModelSelection ?? settings.textGenerationModelSelection
           }
         />
       </SettingsSection>
