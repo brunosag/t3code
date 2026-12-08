@@ -113,6 +113,7 @@ import type { AppBarSearch } from "../../components/ui/AppBar";
 import { ModelRow, ChoiceRow } from "./ThreadSettingsRows";
 import {
   compatibleRuntimeModeForChoices,
+  runtimeModeChoicesForBoth,
   runtimeModeChoicesForSupportedModes,
   withManagedRuntimeModeLimits,
   withProviderRuntimeModeLimits,
@@ -120,9 +121,10 @@ import {
   selectableChoices,
 } from "./thread-settings-options";
 import {
+  canCommitPendingModel,
   favoriteCatalogModels,
   modelFavoriteKey,
-  modelSelectionForPress,
+  pendingModelAfterPress,
   providerGroupIsCollapsed,
   providerSectionIsCollapsed,
   visibleCatalogModels,
@@ -333,13 +335,15 @@ type ThreadSettingsSessionValue = {
   readonly reportedModelSelection: ModelSelection | null;
   readonly providerExpansionOverrides: ReadonlySet<string>;
   readonly hasLegacyModels: boolean;
+  readonly pendingModel: ModelOption | null;
   readonly favoritesOnly: boolean;
   readonly providerFilter: string | null;
   readonly searchQuery: string;
   readonly showLegacy: boolean;
   readonly applyOptionChange: (id: string, value: string | boolean) => void;
+  readonly commitPendingModel: () => boolean;
   readonly isApplied: (option: ModelOption) => boolean;
-  readonly isInitiallyApplied: (option: ModelOption) => boolean;
+  readonly isDisplayed: (option: ModelOption) => boolean;
   readonly pressModel: (option: ModelOption) => void;
   readonly setFavoritesOnly: (favoritesOnly: boolean) => void;
   readonly setProviderFilter: (providerKey: string | null) => void;
@@ -355,6 +359,7 @@ const ThreadSettingsSessionContext = createContext<ThreadSettingsSessionValue | 
 function ThreadSettingsSessionProvider(
   props: ThreadSettingsSessionProps & { readonly children: ReactNode },
 ) {
+  const gt = useGT();
   const messages = useMessages();
   const registry = use(RegistryContext);
   const preferences = useAtomValue(mobilePreferencesAtom);
@@ -510,39 +515,65 @@ function ThreadSettingsSessionProvider(
   const [providerExpansionOverrides, setProviderExpansionOverrides] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  // Snapshot the selection on open so picking a model does not collapse or shift provider sections.
-  const [initialSelectedModel] = useState<ModelSelection | null>(() => props.selectedModel);
+  const [pendingModel, setPendingModel] = useState<ModelOption | null>(null);
+  // A staged prompt rewrites the draft text it was made from; if that text changes while the
+  // sheet is open (outbox recovery appends a message), the rewrite is dropped, not saved over it.
+  const [stagedPrompt, setStagedPrompt] = useState<{
+    readonly source: string;
+    readonly prompt: string;
+  } | null>(null);
+  const pendingPrompt =
+    stagedPrompt !== null && stagedPrompt.source === props.prompt ? stagedPrompt.prompt : null;
+  const displayedPrompt = pendingModel ? (pendingPrompt ?? props.prompt) : props.prompt;
 
   const isApplied = (option: ModelOption) =>
     option.selection.instanceId === props.selectedModel?.instanceId &&
     option.selection.model === props.selectedModel.model;
-  const isInitiallyApplied = (option: ModelOption) =>
-    option.selection.instanceId === initialSelectedModel?.instanceId &&
-    option.selection.model === initialSelectedModel.model;
+  const isDisplayed = (option: ModelOption) =>
+    pendingModel ? option.key === pendingModel.key : isApplied(option);
 
-  const displayedDescriptors = props.optionDescriptors;
-  const promptTraits = getPromptControlledTraits(displayedDescriptors, props.prompt);
-  const displayedModel =
+  const displayedDescriptors = pendingModel
+    ? resolveProviderOptionDescriptors({
+        capabilities: pendingModel.capabilities,
+        selections: pendingModel.selection.options,
+      })
+    : props.optionDescriptors;
+  const promptTraits = getPromptControlledTraits(displayedDescriptors, displayedPrompt);
+  const appliedModel =
     props.providerGroups.flatMap((group) => group.models).find((option) => isApplied(option)) ??
     null;
   // The sheet mounts when it opens, which asks again once the last answer is a few seconds old.
-  const runtimeModeLimits = useEnvironmentQuery(
-    props.environmentId && props.cwd && displayedModel
+  const runtimeModeLimitsFor = (model: ModelOption | null) =>
+    props.environmentId && props.cwd && model
       ? serverEnvironment.providerRuntimeModeLimits({
           environmentId: props.environmentId,
-          input: { instanceId: displayedModel.selection.instanceId, cwd: props.cwd },
+          input: { instanceId: model.selection.instanceId, cwd: props.cwd },
         })
-      : null,
-  ).data?.limits;
-  const runtimeModeChoices = withProviderRuntimeModeLimits(
-    withManagedRuntimeModeLimits(
-      runtimeModeChoicesForSupportedModes(displayedModel?.supportedRuntimeModes),
-      [config?.managedPolicy],
+      : null;
+  const appliedRuntimeModeLimits = useEnvironmentQuery(runtimeModeLimitsFor(appliedModel)).data
+    ?.limits;
+  const pendingRuntimeModeLimits = useEnvironmentQuery(runtimeModeLimitsFor(pendingModel)).data
+    ?.limits;
+  const runtimeModeChoicesFor = (
+    model: ModelOption | null,
+    limits: typeof appliedRuntimeModeLimits,
+  ) =>
+    withProviderRuntimeModeLimits(
+      withManagedRuntimeModeLimits(
+        runtimeModeChoicesForSupportedModes(model?.supportedRuntimeModes),
+        [config?.managedPolicy],
+        messages,
+      ),
+      limits,
       messages,
-    ),
-    runtimeModeLimits,
-    messages,
-  );
+    );
+  const appliedRuntimeModeChoices = runtimeModeChoicesFor(appliedModel, appliedRuntimeModeLimits);
+  const runtimeModeChoices = pendingModel
+    ? runtimeModeChoicesForBoth(
+        runtimeModeChoicesFor(pendingModel, pendingRuntimeModeLimits),
+        appliedRuntimeModeChoices,
+      )
+    : appliedRuntimeModeChoices;
   const compatibleRuntimeMode = compatibleRuntimeModeForChoices(
     props.runtimeMode,
     runtimeModeChoices,
@@ -551,6 +582,27 @@ function ThreadSettingsSessionProvider(
   const hasLegacyModels = props.providerGroups.some((group) =>
     group.models.some((model) => model.isLegacy),
   );
+  const commitPendingModel = () => {
+    if (pendingModel) {
+      if (!canCommitPendingModel(pendingModel, props.providerGroups)) {
+        Dialog.alert(
+          gt`Model unavailable`,
+          gt`Set up this provider on web or desktop, or select another model.`,
+        );
+        return false;
+      }
+      void Haptics.selectionAsync();
+      props.onSelectModel(pendingModel);
+      if (pendingPrompt !== null && pendingPrompt !== props.prompt) {
+        props.onPromptChange(pendingPrompt);
+      }
+      // The sheet previews the staged model's runtime; Save keeps what it showed.
+      if (compatibleRuntimeMode !== props.runtimeMode) {
+        props.onUpdateRuntimeMode(compatibleRuntimeMode);
+      }
+    }
+    return true;
+  };
 
   const applyOptionChange = (id: string, value: string | boolean) => {
     const descriptor = displayedDescriptors.find((entry) => entry.id === id);
@@ -559,14 +611,18 @@ function ThreadSettingsSessionProvider(
         ? getTraitSelectChange(
             { ...promptTraits, descriptors: displayedDescriptors },
             descriptor,
-            props.prompt,
+            displayedPrompt,
             value,
           )
         : null;
     if (descriptor?.type === "select") {
       if (!change) return;
-      if (change.prompt !== props.prompt) {
-        props.onPromptChange(change.prompt);
+      if (change.prompt !== displayedPrompt) {
+        if (pendingModel) {
+          setStagedPrompt({ source: props.prompt, prompt: change.prompt });
+        } else {
+          props.onPromptChange(change.prompt);
+        }
       }
     }
     const next = change
@@ -575,7 +631,14 @@ function ThreadSettingsSessionProvider(
     if (!next) {
       return;
     }
-    props.onUpdateOptionSelections(next);
+    if (pendingModel) {
+      setPendingModel({
+        ...pendingModel,
+        selection: { ...pendingModel.selection, options: next },
+      });
+    } else {
+      props.onUpdateOptionSelections(next);
+    }
   };
 
   const toggleProvider = (providerKey: string) => {
@@ -589,15 +652,18 @@ function ThreadSettingsSessionProvider(
   };
 
   const pressModel = (option: ModelOption) => {
-    const next = modelSelectionForPress({
-      pressed: option,
-      pressedIsApplied: isApplied(option),
-      providerGroups: props.providerGroups,
-      restoreSelection: props.restoreSelection,
-    });
-    if (!next) return;
     void Haptics.selectionAsync();
-    props.onSelectModel(next);
+    if (isApplied(option) || option.key !== pendingModel?.key) {
+      setStagedPrompt(null);
+    }
+    setPendingModel((current) =>
+      pendingModelAfterPress({
+        current,
+        pressed: option,
+        pressedIsApplied: isApplied(option),
+        restoreSelection: props.restoreSelection,
+      }),
+    );
   };
 
   const environmentId = props.environmentId;
@@ -620,19 +686,21 @@ function ThreadSettingsSessionProvider(
     onUpdateRuntimeMode: props.onUpdateRuntimeMode,
     displayedDescriptors,
     promptTraits,
-    displayedModelSelection: props.selectedModel,
-    reportedModelSelection: props.reportedModelSelection ?? null,
+    displayedModelSelection: pendingModel?.selection ?? props.selectedModel,
+    reportedModelSelection: pendingModel ? null : (props.reportedModelSelection ?? null),
     favoriteKeys,
     favoritesLoaded,
     providerExpansionOverrides,
     hasLegacyModels,
+    pendingModel,
     favoritesOnly,
     providerFilter,
     searchQuery,
     showLegacy: showLegacyToggle,
     applyOptionChange,
+    commitPendingModel,
     isApplied,
-    isInitiallyApplied,
+    isDisplayed,
     pressModel,
     setFavoritesOnly,
     setProviderFilter,
@@ -762,7 +830,7 @@ function ThreadSettingsModelListRow(props: {
       hiddenUpdatePending={session.pendingHiddenKeys.has(props.option.key)}
       option={props.option}
       showProvider={props.showProvider === true}
-      selected={session.isApplied(props.option)}
+      selected={session.isDisplayed(props.option)}
     />
   );
 }
@@ -873,7 +941,7 @@ function subProviderCatalogItems(
       const collapsed =
         subProvider.unavailableReason !== undefined ||
         providerSectionIsCollapsed({
-          defaultExpanded: backendModels.some(session.isInitiallyApplied),
+          defaultExpanded: backendModels.some(session.isApplied),
           hasExpansionOverride: session.providerExpansionOverrides.has(expansionKey),
           isNarrowed: false,
         });
@@ -966,7 +1034,7 @@ function buildThreadSettingsCatalogItems(
         favoriteKeys: session.favoriteKeys,
         favoritesOnly: session.favoritesOnly,
         showLegacy: session.manageHidden || session.showLegacy,
-        isDisplayed: session.isApplied,
+        isDisplayed: session.isDisplayed,
       });
       const updateRequiredNotice =
         group.updateRequired && !session.favoritesOnly
@@ -1480,6 +1548,10 @@ function ThreadSettingsModelsScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<ThreadSettingsPickerStackParams>>();
   const hasCustomCatalogFilter =
     session.favoritesOnly || session.providerFilter !== null || session.showLegacy;
+  const commitAndClose = useEffectEvent(() => {
+    if (!session.commitPendingModel()) return;
+    presentation.onClose();
+  });
   const search: AppBarSearch = {
     value: session.searchQuery,
     onChangeText: session.setSearchQuery,
@@ -1503,7 +1575,7 @@ function ThreadSettingsModelsScreen() {
       <AppBar
         title={gt`Thread settings`}
         onClose={presentation.onClose}
-        closeAccessibilityLabel={gt`Close thread settings`}
+        closeAccessibilityLabel={gt`Cancel thread settings`}
         search={search}
         menus={[
           {
@@ -1548,6 +1620,12 @@ function ThreadSettingsModelsScreen() {
           session.showLegacy,
           session.hasLegacyModels,
         ]}
+        confirm={{
+          label: session.pendingModel
+            ? gt({ context: "verb, button" })`Save`
+            : gt({ context: "button that closes the sheet" })`Done`,
+          onPress: commitAndClose,
+        }}
         hideBottomBorder
       />
       <ScreenContent>
@@ -1674,6 +1752,8 @@ export function ExistingThreadSettingsRouteScreen({
 
   return (
     <ThreadSettingsPickerScreen
+      // A pick staged for a queued edit that has since ended must not land on the thread's draft.
+      key={draftKey}
       environmentId={selectedThread.environmentId}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
