@@ -63,7 +63,6 @@ import {
   ExternalLinkIcon,
   GripVerticalIcon,
   ListChecksIcon,
-  RotateCwIcon,
   UsersIcon,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -97,7 +96,7 @@ import { ColabUsageSection, useColabUsage } from "./ColabUsageSection";
 import { LimitBar } from "./LimitBar";
 import { barColor } from "./UsageLimits";
 import { UsageLimitsOverview } from "./UsageLimitsOverview";
-import { ProviderRunway, type RunwayLimit } from "./UsageLimitRunway";
+import { ProviderRunway, type RunwayLimit, RunwayRow } from "./UsageLimitRunway";
 import type { LimitsView } from "./usagePagePreferences";
 import { PROVIDER_ORDER, usageProviderForDriver } from "./usageProviders";
 
@@ -174,16 +173,8 @@ function AccountRows({
       ),
     });
   const sortable = routing !== null && movable.length > 1;
-  const banked = memberResets([...pool.members, ...pool.offMembers]).length > 0;
   const grid = (
-    <div
-      className={cn(
-        "grid items-center gap-x-3 gap-y-1.5",
-        banked
-          ? "grid-cols-[minmax(0,10rem)_minmax(3rem,1fr)_auto_auto]"
-          : "grid-cols-[minmax(0,10rem)_minmax(3rem,1fr)_auto]",
-      )}
-    >
+    <>
       {pool.members.map((member) => (
         <AccountRow
           key={member.account.key}
@@ -192,7 +183,6 @@ function AccountRows({
           color={color}
           now={now}
           grip={sortable ? (movable.includes(member.account.key) ? "handle" : "space") : "none"}
-          banked={banked}
         />
       ))}
       {pool.offMembers.map((member) => (
@@ -203,11 +193,10 @@ function AccountRows({
           color={color}
           now={now}
           grip={sortable ? "space" : "none"}
-          banked={banked}
           off
         />
       ))}
-    </div>
+    </>
   );
   if (!sortable) return grid;
   return (
@@ -232,7 +221,6 @@ function AccountRow({
   color,
   now,
   grip,
-  banked,
   off = false,
 }: {
   readonly member: Pick<LimitPoolMember, "account" | "window">;
@@ -240,8 +228,6 @@ function AccountRow({
   readonly color: string;
   readonly now: number;
   readonly grip: "handle" | "space" | "none";
-  /** Whether the rows have a column for banked resets. */
-  readonly banked: boolean;
   readonly off?: boolean;
 }) {
   const {
@@ -256,67 +242,60 @@ function AccountRow({
   const name = accountName(account);
   const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
   return (
-    <div
+    <RunwayRow
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
-        "col-span-full grid grid-cols-subgrid items-center",
+        "text-muted-foreground",
         isDragging && "relative z-10 rounded-md bg-background shadow-md",
         off && "opacity-45",
       )}
-    >
-      <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        {grip === "handle" ? (
-          <button
-            type="button"
-            ref={setActivatorNodeRef}
-            {...attributes}
-            {...listeners}
-            aria-label={`Drag to change ${name}'s hub routing priority`}
-            className="-ms-1 flex size-4 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/60 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing"
-          >
-            <GripVerticalIcon className="size-3" />
-          </button>
-        ) : grip === "space" ? (
-          <span aria-hidden className="-ms-1 size-4 shrink-0" />
-        ) : null}
-        <AccountChip email={account.email} image={account.image} />
-        <span className="min-w-0 truncate">{name}</span>
-        {weighted && account.capacity !== 1 ? (
-          <span className="shrink-0 opacity-60">×{account.capacity}</span>
-        ) : null}
-        {off ? <span className="shrink-0">· off</span> : null}
-        <span className="ms-auto shrink-0 tabular-nums">{remainingPercent(window)}%</span>
-      </span>
-      <LimitBar
-        color={color}
-        remaining={remainingPercent(window)}
-        pace={null}
-        size="slim"
-        label={`${name}: ${remainingPercent(window)}% left`}
-      />
-      <span className="flex items-center justify-end gap-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-        {resetsAt > now ? (
-          <>
-            <RotateCwIcon aria-hidden className="size-2.5" />
-            {formatDuration(resetsAt - now)}
-          </>
-        ) : null}
-      </span>
-      {banked ? (
-        <span className="flex items-center gap-1">
-          {memberResets([{ account, window }]).map(({ reset, environmentId }) => (
-            <BankedResetButton
-              key={reset.key}
-              reset={reset}
-              environmentId={environmentId}
-              accountName={name}
-              now={now}
-            />
-          ))}
+      label={
+        <span className="flex max-w-44 min-w-0 items-center gap-1.5 ps-3">
+          {grip === "handle" ? (
+            <button
+              type="button"
+              ref={setActivatorNodeRef}
+              {...attributes}
+              {...listeners}
+              aria-label={`Drag to change ${name}'s hub routing priority`}
+              className="-ms-1 flex size-4 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/60 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:cursor-grabbing"
+            >
+              <GripVerticalIcon className="size-3" />
+            </button>
+          ) : grip === "space" ? (
+            <span aria-hidden className="-ms-1 size-4 shrink-0" />
+          ) : null}
+          <AccountChip email={account.email} image={account.image} />
+          <span className="min-w-0 truncate">{name}</span>
+          {weighted && account.capacity !== 1 ? (
+            <span className="shrink-0 opacity-60">×{account.capacity}</span>
+          ) : null}
         </span>
-      ) : null}
-    </div>
+      }
+      bar={
+        <LimitBar
+          color={color}
+          remaining={remainingPercent(window)}
+          pace={null}
+          size="slim"
+          label={`${name}: ${remainingPercent(window)}% left`}
+          className="opacity-75"
+        />
+      }
+      percent={remainingPercent(window)}
+      status={off ? "off" : null}
+      reset={resetsAt > now ? resetsAt - now : null}
+      banked={memberResets([{ account, window }]).map(({ reset, environmentId }) => (
+        <BankedResetButton
+          key={reset.key}
+          reset={reset}
+          environmentId={environmentId}
+          accountName={name}
+          now={now}
+        />
+      ))}
+    />
   );
 }
 
@@ -353,7 +332,7 @@ function WindowBankedResets({
 }) {
   if (resets.length === 0) return null;
   return (
-    <span className="flex items-center gap-2">
+    <>
       {resets.map(({ reset, account, environmentId }) => (
         <BankedResetButton
           key={`${account.key}:${reset.key}`}
@@ -364,7 +343,7 @@ function WindowBankedResets({
           now={now}
         />
       ))}
-    </span>
+    </>
   );
 }
 
@@ -556,7 +535,6 @@ function PoolSection({
 }) {
   const color = barColor(pool.driver);
   const layout = limitLayout(shownWindows(pool, hiddenLimits));
-  const several = pool.accounts.length > 1;
   if (layout === null) {
     return (
       <section className="flex items-center gap-2.5 border-t border-border/45 pt-5 first:border-t-0 first:pt-0">
@@ -570,28 +548,43 @@ function PoolSection({
       </section>
     );
   }
-  const limit = (window: LimitPoolWindow): RunwayLimit => ({
-    window,
-    // A session keeps its kind, so "Gemini · 5-hour" isn't read as the Gemini weekly limit.
-    label:
-      window.kind === "session"
-        ? windowLabel(pool, window)
-        : shortLimitLabel(windowLabel(pool, window)),
-    runway: limitRunway(window, now),
-    banked: showAccounts ? null : (
-      <WindowBankedResets
-        resets={memberResets([...window.members, ...window.offMembers])}
-        several={several}
-        now={now}
-      />
-    ),
-    accounts: showAccounts ? (
-      <AccountRows pool={window} color={color} now={now} routing={routing} />
-    ) : null,
-  });
+  const limit = (window: LimitPoolWindow): RunwayLimit => {
+    // One account's row would only repeat its limit's.
+    const rows = showAccounts && window.members.length + window.offMembers.length > 1;
+    return {
+      window,
+      // A session keeps its kind, so "Gemini · 5-hour" isn't read as the Gemini weekly limit.
+      label:
+        window.kind === "session"
+          ? windowLabel(pool, window)
+          : shortLimitLabel(windowLabel(pool, window)),
+      runway: limitRunway(window, now),
+      banked: rows ? null : (
+        <WindowBankedResets
+          resets={memberResets([...window.members, ...window.offMembers])}
+          several={pool.accounts.length > 1}
+          now={now}
+        />
+      ),
+      accounts: rows ? (
+        <AccountRows pool={window} color={color} now={now} routing={routing} />
+      ) : null,
+    };
+  };
+  const only = showAccounts && pool.accounts.length === 1 ? pool.accounts[0] : undefined;
   return (
     <ProviderRunway
       icon={providerIcon(pool)}
+      account={
+        only ? (
+          <>
+            <AccountName account={only} />
+            {only.capacity !== undefined && only.capacity !== 1 ? (
+              <span className="ms-1.5 shrink-0 opacity-60">×{only.capacity}</span>
+            ) : null}
+          </>
+        ) : null
+      }
       actions={actions}
       lead={limit(layout.lead)}
       rows={[...layout.others, ...layout.sessions].map(limit)}

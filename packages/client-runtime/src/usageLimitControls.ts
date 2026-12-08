@@ -37,7 +37,7 @@ export function moveProvider<P extends string>(
   );
 }
 
-/** Account rows show unless hidden, however many accounts a pool has (upstream needs two). */
+/** Accounts show unless hidden, however many a pool has (upstream needs two); Runway names a lone one in its header. */
 export function accountRowsShown<P extends string>(
   provider: P | null | undefined,
   hiddenAccountRows: ReadonlySet<P>,

@@ -3,7 +3,7 @@ import type { LimitPace, LimitPoolWindow } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import type { TimestampFormat } from "@t3tools/contracts";
 import { RotateCwIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -18,8 +18,9 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, { month: "numeric", day
 function formatAt(at: number, timestampFormat: TimestampFormat, now: number) {
   const iso = new Date(at).toISOString();
   const days = Math.round((startOfDay(at) - startOfDay(now)) / DAY);
-  if (days < 2 || days > 6) return formatUpcomingTimestamp(iso, timestampFormat, now);
-  return `${weekdayFormatter.format(at)} ${formatShortTimestamp(iso, timestampFormat)}`;
+  if (days < 0 || days > 6) return formatUpcomingTimestamp(iso, timestampFormat, now);
+  const time = formatShortTimestamp(iso, timestampFormat);
+  return days === 0 ? time : `${weekdayFormatter.format(at)} ${time}`;
 }
 
 function startOfDay(at: number) {
@@ -52,14 +53,73 @@ export type RunwayLimit = {
   readonly window: LimitPoolWindow;
   readonly label: string;
   readonly runway: LimitRunway | null;
-  /** Its banked resets, or its accounts' rows when those show. */
+  /** Its banked resets, unless its accounts' rows carry them. */
   readonly banked: ReactNode;
+  /** `RunwayRow`s for its accounts, when it pools several. */
   readonly accounts: ReactNode;
 };
 
-/** A provider's lead limit charted over time, with its other limits as rows under the chart. */
+/** One line of a provider's limits table; a limit's accounts sit under it in the same columns. */
+export function RunwayRow({
+  label,
+  bar,
+  percent,
+  status,
+  reset,
+  banked,
+  className,
+  ...props
+}: Omit<ComponentProps<"div">, "children"> & {
+  readonly label: ReactNode;
+  readonly bar: ReactNode;
+  readonly percent: number;
+  readonly status?: ReactNode;
+  /** When quota next comes back; blank when nothing is due. */
+  readonly reset: number | "unused" | null;
+  readonly banked: ReactNode;
+}) {
+  return (
+    <div className={cn("col-span-full grid grid-cols-subgrid items-center", className)} {...props}>
+      {label}
+      {bar}
+      <span className="text-end">{percent}%</span>
+      <span className="hidden text-end whitespace-nowrap @lg/pool:block">{status}</span>
+      <span className="flex items-center justify-end gap-1 whitespace-nowrap text-muted-foreground">
+        {typeof reset === "number" ? (
+          <>
+            <RotateCwIcon aria-hidden className="size-2.5" />
+            {formatDuration(reset)}
+          </>
+        ) : (
+          reset
+        )}
+      </span>
+      <span className="-my-1 flex items-center justify-end gap-1">{banked}</span>
+    </div>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  warn = false,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly warn?: boolean;
+}) {
+  return (
+    <span className="flex items-baseline gap-1.5 whitespace-nowrap">
+      <span className="text-muted-foreground">{label}</span>
+      <span className={cn("font-medium", warn ? "text-warning" : "text-foreground")}>{value}</span>
+    </span>
+  );
+}
+
+/** A provider's lead limit charted over time, above a table of all its limits. */
 export function ProviderRunway({
   icon,
+  account,
   actions,
   lead,
   rows,
@@ -68,6 +128,8 @@ export function ProviderRunway({
   notes,
 }: {
   readonly icon: ReactNode;
+  /** The pool's only account, named once here since it has no rows of its own. */
+  readonly account: ReactNode;
   readonly actions: ReactNode;
   readonly lead: RunwayLimit;
   readonly rows: readonly RunwayLimit[];
@@ -80,27 +142,28 @@ export function ProviderRunway({
   const { window, runway } = lead;
   const reset = nextRefill(window, now);
   const out = window.remainingPercent === 0;
+  const runsOut = !out && runway?.out && runway.out.at < runway.to ? runway.out.at : null;
   const verdict = out
-    ? reset !== undefined
-      ? { label: `Out until ${at(reset)}`, className: "text-warning" }
-      : { label: "Out", className: "text-warning" }
-    : runway?.pace
-      ? PACE[runway.pace]
-      : runway && !runway.paced && runway.out
-        ? { label: `Runs out ${at(runway.out.at)}`, className: "text-warning" }
+    ? {
+        label: reset !== undefined ? `Out until ${at(reset)}` : "Out",
+        className: "text-warning",
+      }
+    : runsOut !== null && runway?.pace !== "on" && runway?.pace !== "under"
+      ? { label: `Runs out ${at(runsOut)}`, className: "text-warning" }
+      : runway?.pace
+        ? PACE[runway.pace]
         : null;
   const burn = burnText(runway);
   const safe = runway?.paced && !out ? runway.safe : null;
-  // Limits on the lead's clock share its chart, as fainter lines.
-  const overlays = runway?.paced
-    ? rows.flatMap((row) =>
-        row.runway?.paced && Math.abs(row.runway.to - runway.to) < HOUR
-          ? [{ label: row.label, runway: row.runway }]
-          : [],
-      )
-    : [];
+  const stats =
+    burn !== null || safe ? (
+      <>
+        {burn !== null ? <Stat label="Using" value={burn} warn={runway?.pace === "ahead"} /> : null}
+        {safe ? <Stat label="Safe pace" value={`${formatRate(safe.perDay)}/day`} /> : null}
+      </>
+    ) : null;
   return (
-    <section className="@container/pool flex flex-col border-t border-border/45 pt-5 first:border-t-0 first:pt-0">
+    <section className="@container/pool flex flex-col border-t border-border/45 pt-6 text-xs tabular-nums first:border-t-0 first:pt-0">
       <header className="flex min-h-7 items-center gap-2.5">
         {icon}
         {verdict ? (
@@ -108,99 +171,83 @@ export function ProviderRunway({
             {verdict.label}
           </span>
         ) : null}
-        <span className="ms-auto flex shrink-0 items-center gap-3 text-xs whitespace-nowrap tabular-nums">
-          <span className="text-sm text-foreground">{window.remainingPercent}%</span>
-          {reset !== undefined ? (
-            <span className="flex items-center gap-1 text-foreground">
-              <RotateCwIcon aria-hidden className="size-3" />
-              {formatDuration(reset - now)}
-            </span>
-          ) : null}
-          {lead.banked}
+        {account ? (
+          <span className="flex min-w-0 items-center text-muted-foreground">{account}</span>
+        ) : null}
+        <span className="ms-auto flex shrink-0 items-center gap-5">
+          {stats ? <span className="hidden items-center gap-5 @lg/pool:flex">{stats}</span> : null}
           {actions}
         </span>
       </header>
+      {stats ? (
+        <div className="mt-1 flex flex-wrap gap-x-5 gap-y-0.5 @lg/pool:hidden">{stats}</div>
+      ) : null}
       {runway ? (
         <RunwayChart
           runway={runway}
           remaining={window.remainingPercent}
-          overlays={overlays}
           color={color}
           now={now}
           label={lead.label}
         />
-      ) : (
-        <LimitBar
-          className="mt-4"
-          color={color}
-          remaining={window.remainingPercent}
-          pace={window.paceRemainingPercent}
-          size="limit"
-          label={`${lead.label}: ${window.remainingPercent}% left`}
-        />
-      )}
-      {burn !== null || safe ? (
-        <div className="mt-2 flex flex-wrap justify-between gap-x-4 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
-          <span>
-            {burn !== null ? (
-              <>
-                Using <span className="font-medium text-foreground">{burn}</span>
-              </>
-            ) : null}
-          </span>
-          {safe ? (
-            <span>
-              {runway?.pace === "ahead" ? "Stay under " : ""}
-              <span className="font-medium text-foreground">{formatRate(safe.perDay)}/day</span>
-              {runway?.pace === "ahead" ? " until " : " lasts until "}
-              {at(safe.until)}
-            </span>
-          ) : runway && !runway.paced && !runway.out && burn !== null ? (
-            <span>Lasts at this rate</span>
-          ) : null}
-        </div>
       ) : null}
-      {lead.accounts ? <div className="mt-3">{lead.accounts}</div> : null}
-      {rows.length > 0 ? (
-        <div className="mt-3 grid grid-cols-[minmax(0,auto)_minmax(2rem,1fr)_auto_auto_auto] items-center gap-x-3 gap-y-2 text-xs tabular-nums @md/pool:grid-cols-[minmax(0,auto)_minmax(3rem,1fr)_auto_auto_auto_auto]">
-          {rows.map((row) => {
-            const rowReset = nextRefill(row.window, now);
-            const rowBurn = burnText(row.runway);
-            return (
-              <div
-                key={`${row.window.kind}:${row.window.id}`}
-                className="col-span-full grid grid-cols-subgrid items-center gap-y-2"
-              >
-                <span className="max-w-32 truncate text-muted-foreground">{row.label}</span>
-                <LimitBar
-                  color={color}
-                  remaining={row.window.remainingPercent}
-                  pace={row.window.paceRemainingPercent}
-                  size="slim"
-                  label={`${row.label}: ${row.window.remainingPercent}% left`}
-                />
-                <span className="text-end text-foreground">{row.window.remainingPercent}%</span>
-                <span className="hidden text-end text-muted-foreground @md/pool:block">
-                  {rowBurn ?? ""}
-                </span>
-                <span className="flex items-center justify-end gap-1 text-muted-foreground">
-                  {rowReset !== undefined ? (
-                    <>
-                      <RotateCwIcon aria-hidden className="size-2.5" />
-                      {formatDuration(rowReset - now)}
-                    </>
+      <div className="mt-5 grid grid-cols-[minmax(0,auto)_minmax(2rem,1fr)_auto_auto_auto] gap-x-4 gap-y-3.5 @lg/pool:grid-cols-[9rem_minmax(3rem,1fr)_auto_auto_auto_auto]">
+        {[lead, ...rows].map((row) => {
+          const rowOut =
+            row.window.remainingPercent > 0 && row.runway?.out && row.runway.out.at < row.runway.to
+              ? row.runway.out.at
+              : null;
+          const rowReset = nextRefill(row.window, now);
+          return (
+            <div
+              key={`${row.window.kind}:${row.window.id}`}
+              className="col-span-full grid grid-cols-subgrid gap-y-2"
+            >
+              <RunwayRow
+                label={
+                  <span
+                    className={cn(
+                      "max-w-44 truncate",
+                      row === lead ? "font-medium text-foreground" : "text-foreground/80",
+                    )}
+                  >
+                    {row.label}
+                  </span>
+                }
+                bar={
+                  <LimitBar
+                    color={color}
+                    remaining={row.window.remainingPercent}
+                    pace={row.window.paceRemainingPercent}
+                    size="limit"
+                    label={`${row.label}: ${row.window.remainingPercent}% left`}
+                  />
+                }
+                percent={row.window.remainingPercent}
+                // The header already says when the lead limit runs out.
+                status={
+                  row !== lead && rowOut !== null ? (
+                    <span className="font-medium text-warning">out {at(rowOut)}</span>
                   ) : (
-                    "unused"
-                  )}
-                </span>
-                <span className="flex items-center justify-end">{row.banked}</span>
-                {row.accounts ? <div className="col-span-full">{row.accounts}</div> : null}
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
-      {notes ? <div className="mt-3">{notes}</div> : null}
+                    <span className="text-muted-foreground">{burnText(row.runway)}</span>
+                  )
+                }
+                reset={
+                  rowReset !== undefined
+                    ? rowReset - now
+                    : row.window.kind === "session"
+                      ? "unused"
+                      : null
+                }
+                banked={row.banked}
+                className="text-foreground"
+              />
+              {row.accounts}
+            </div>
+          );
+        })}
+      </div>
+      {notes ? <div className="mt-4">{notes}</div> : null}
     </section>
   );
 }
@@ -208,14 +255,12 @@ export function ProviderRunway({
 function RunwayChart({
   runway,
   remaining,
-  overlays,
   color,
   now,
   label,
 }: {
   readonly runway: LimitRunway;
   readonly remaining: number;
-  readonly overlays: ReadonlyArray<{ readonly label: string; readonly runway: LimitRunway }>;
   readonly color: string;
   readonly now: number;
   readonly label: string;
@@ -233,9 +278,10 @@ function RunwayChart({
     ...refill,
     top: runway.projection.findLast((point) => point.at === refill.at)?.remaining ?? 0,
   }));
-  const ticks = axisTicks(runway.from, runway.to, timestampFormat);
+  const { ticks, lines } = axis(runway.from, runway.to, timestampFormat);
   const out = runway.out;
-  const safe = runway.paced && remaining > 0 ? runway.safe : null;
+  // Without a burn the projection is already drawn at the safe pace.
+  const safe = runway.paced && remaining > 0 && runway.burnPerDay !== null ? runway.safe : null;
   const stroke = { vectorEffect: "non-scaling-stroke" } as const;
   return (
     <div
@@ -243,28 +289,23 @@ function RunwayChart({
       aria-label={`${label} quota over time${
         out ? `, runs out ${formatAt(out.at, timestampFormat, now)} at this rate` : ""
       }`}
-      className="mt-6 min-w-0"
+      className="mt-7 min-w-0"
     >
-      <div className="relative h-24">
-        <div className="absolute inset-x-0 top-0 border-t border-dashed border-border/50" />
+      <div className="relative h-28">
+        {lines.map((at) => (
+          <div
+            key={at}
+            className="absolute inset-y-0 border-s border-border/40"
+            style={{ left: `${x(at)}%` }}
+          />
+        ))}
+        <div className="absolute inset-x-0 top-0 border-t border-dashed border-border/60" />
+        <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-border/40" />
         {out && out.at < runway.to ? (
-          <>
-            <div
-              className="absolute inset-y-0 bg-warning/12"
-              style={{ left: `${x(out.at)}%`, width: `${x(out.until) - x(out.at)}%` }}
-            />
-            <span
-              className={cn(
-                "absolute -top-0.5 -translate-y-full text-2xs font-medium whitespace-nowrap text-warning",
-                // It ends where the band starts, clear of the refill label at the band's end,
-                // unless that would push it off the chart's left edge.
-                x(out.at) < 15 ? "ps-1" : "-translate-x-full pe-1",
-              )}
-              style={{ left: `${x(out.at)}%` }}
-            >
-              out {formatAt(out.at, timestampFormat, now)}
-            </span>
-          </>
+          <div
+            className="absolute inset-y-0 bg-warning/10"
+            style={{ left: `${x(out.at)}%`, width: `${x(out.until) - x(out.at)}%` }}
+          />
         ) : null}
         <svg
           aria-hidden
@@ -279,84 +320,62 @@ function RunwayChart({
               x2={x(safe.until)}
               y2={y(remaining - (safe.perDay * (safe.until - now)) / DAY)}
               className="stroke-muted-foreground"
-              strokeOpacity={0.6}
+              strokeOpacity={0.7}
               strokeWidth={1}
-              strokeDasharray="1 3"
+              strokeDasharray="1 4"
+              strokeLinecap="round"
               {...stroke}
             />
           ) : null}
           {runway.past.map((stretch) => (
             <g key={stretch[0]!.at}>
-              <polygon points={area(stretch)} fill={color} fillOpacity={0.2} />
+              <polygon points={area(stretch)} fill={color} fillOpacity={0.16} />
               <polyline
                 points={line(stretch)}
                 fill="none"
                 stroke={color}
                 strokeWidth={2}
+                strokeLinejoin="round"
                 {...stroke}
               />
             </g>
           ))}
-          <polygon points={area(runway.projection)} fill={color} fillOpacity={0.07} />
+          <polygon points={area(runway.projection)} fill={color} fillOpacity={0.06} />
           <polyline
             points={line(runway.projection)}
             fill="none"
             stroke={color}
             strokeWidth={1.5}
-            strokeDasharray="4 3"
+            strokeDasharray="4 4"
             {...stroke}
           />
-          {overlays.map((overlay) => (
-            <g key={overlay.label} opacity={0.55}>
-              {overlay.runway.past.map((stretch) => (
-                <polyline
-                  key={stretch[0]!.at}
-                  points={line(stretch)}
-                  fill="none"
-                  stroke={color}
-                  strokeWidth={1.25}
-                  {...stroke}
-                />
-              ))}
-              <polyline
-                points={line(overlay.runway.projection)}
-                fill="none"
-                stroke={color}
-                strokeWidth={1}
-                strokeDasharray="3 3"
-                {...stroke}
-              />
-            </g>
-          ))}
         </svg>
         <div className="absolute inset-x-0 bottom-0 border-b border-border" />
+        {x(now) > 0 ? (
+          <div
+            className="absolute inset-y-0 w-px bg-foreground/25"
+            style={{ left: `${x(now)}%` }}
+          />
+        ) : null}
         <div
-          className="absolute -top-1.5 bottom-0 w-px bg-foreground/55"
-          style={{ left: `${x(now)}%` }}
+          className="absolute size-2 -translate-1/2 rounded-full ring-2 ring-background"
+          style={{ left: `${x(now)}%`, top: `${y(remaining)}%`, backgroundColor: color }}
         />
-        {overlays.map((overlay) => {
-          const current = overlay.runway.projection[0]?.remaining;
-          return current === undefined ? null : (
-            <span
-              key={overlay.label}
-              className="absolute -translate-x-full -translate-y-full pe-1.5 text-2xs font-medium whitespace-nowrap text-muted-foreground"
-              style={{ left: `${x(now)}%`, top: `${y(current)}%` }}
-            >
-              {overlay.label}
-            </span>
-          );
-        })}
         {refillTops.map((refill) => (
           <span
             key={refill.at}
-            className="absolute -translate-x-1/2 -translate-y-full pb-0.5 text-2xs font-medium text-foreground/85 tabular-nums"
+            className={cn(
+              "absolute -translate-y-full pb-1 text-2xs whitespace-nowrap text-muted-foreground",
+              // Near an edge the label hugs it instead of spilling past the chart.
+              x(refill.at) > 94 ? "-translate-x-full" : x(refill.at) < 6 ? "" : "-translate-x-1/2",
+            )}
             style={{ left: `${x(refill.at)}%`, top: `${y(refill.top)}%` }}
           >
             +{Math.round(refill.percent)}%
           </span>
         ))}
       </div>
-      <div className="relative mt-1 h-4">
+      <div className="relative mt-1.5 h-4">
         {ticks.map((tick) => (
           <span
             key={tick.at}
@@ -371,31 +390,40 @@ function RunwayChart({
   );
 }
 
-/** Hours for spans under a day, weekday names centred on each day, or a date each week beyond. */
-function axisTicks(from: number, to: number, timestampFormat: TimestampFormat) {
+/**
+ * Labels and the lines that divide them: hours for spans under a day, weekday names centred
+ * between midnights, or a date each week beyond. Labels too near an edge to fit are left out.
+ */
+function axis(from: number, to: number, timestampFormat: TimestampFormat) {
+  const ticks: Array<{ at: number; label: string }> = [];
+  const lines: number[] = [];
+  const inside = (at: number) => at > from && at < to;
   if (to - from < DAY) {
     const step = to - from <= 12 * HOUR ? 2 * HOUR : 4 * HOUR;
     const hourFormatter = new Intl.DateTimeFormat(undefined, {
       hour: "numeric",
       ...(timestampFormat === "locale" ? {} : { hour12: timestampFormat === "12-hour" }),
     });
-    const ticks: Array<{ at: number; label: string }> = [];
     for (let at = startOfDay(from); at < to; at += step) {
-      if (at > from) ticks.push({ at, label: hourFormatter.format(at) });
+      if (inside(at)) {
+        ticks.push({ at, label: hourFormatter.format(at) });
+        lines.push(at);
+      }
     }
-    return ticks;
-  }
-  const weekly = to - from <= 10 * DAY;
-  const ticks: Array<{ at: number; label: string }> = [];
-  for (
-    let day = startOfDay(from) + DAY;
-    day < to;
-    day = startOfDay(day + (weekly ? 1.5 : 7.5) * DAY)
-  ) {
-    const at = weekly ? day + DAY / 2 : day;
-    if (at > from && at < to) {
-      ticks.push({ at, label: weekly ? weekdayFormatter.format(at) : dateFormatter.format(at) });
+  } else {
+    const weekly = to - from <= 10 * DAY;
+    for (
+      let day = startOfDay(from) + DAY;
+      day < to + DAY;
+      day = startOfDay(day + (weekly ? 1.5 : 7.5) * DAY)
+    ) {
+      if (inside(day)) lines.push(day);
+      const at = weekly ? day - DAY / 2 : day;
+      if (inside(at)) {
+        ticks.push({ at, label: weekly ? weekdayFormatter.format(at) : dateFormatter.format(at) });
+      }
     }
   }
-  return ticks;
+  const margin = (to - from) * 0.025;
+  return { ticks: ticks.filter((tick) => tick.at - from > margin && to - tick.at > margin), lines };
 }
