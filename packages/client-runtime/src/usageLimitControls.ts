@@ -298,6 +298,16 @@ export function shortLimitLabel(label: string): string {
   return parts.length > 0 ? parts.join(" · ") : label;
 }
 
+/**
+ * A limit's name in the Runway table, where room is tight: a long window drops its kind, and a
+ * session keeps a short one ("Gemini Models 5h"), so it isn't read as the weekly limit.
+ */
+export function runwayLimitLabel(label: string, kind: string): string {
+  return kind === "session"
+    ? label.replace(/\s*(?:\(|· )(\d+)-hour\)?$/i, " $1h")
+    : shortLimitLabel(label.replace(/\s*\((weekly|monthly|daily)\)$/i, ""));
+}
+
 /** Each account's banked resets that refill mainly this pooled window, switched-off logins included. */
 export function poolWindowResets(
   window: Pick<LimitPoolWindow, "members" | "offMembers">,

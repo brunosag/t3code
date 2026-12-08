@@ -27,7 +27,7 @@ import {
   routeByResetHubs,
   accountRowsShown,
   limitLayout,
-  shortLimitLabel,
+  runwayLimitLabel,
 } from "@t3tools/client-runtime/usage-limit-controls";
 import {
   type BankedReset,
@@ -553,11 +553,7 @@ function PoolSection({
     const rows = showAccounts && window.members.length + window.offMembers.length > 1;
     return {
       window,
-      // A session keeps its kind, so "Gemini · 5-hour" isn't read as the Gemini weekly limit.
-      label:
-        window.kind === "session"
-          ? windowLabel(pool, window)
-          : shortLimitLabel(windowLabel(pool, window)),
+      label: runwayLimitLabel(windowLabel(pool, window), window.kind),
       runway: limitRunway(window, now),
       banked: rows ? null : (
         <WindowBankedResets

@@ -92,7 +92,7 @@ export function RunwayRow({
   const tone = strong ? "text-foreground" : "text-foreground-muted";
   const cells = (
     <>
-      <View className={cn("flex-row items-center", wide ? "w-36" : "w-24")}>{label}</View>
+      <View className={cn("flex-row items-center", wide ? "w-36" : "w-28")}>{label}</View>
       <View className="min-w-8 flex-1">{bar}</View>
       <Text numberOfLines={1} className={cn("w-11 text-right text-xs tabular-nums", tone)}>
         {percent}%

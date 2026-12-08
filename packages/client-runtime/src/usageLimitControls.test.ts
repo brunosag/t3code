@@ -23,6 +23,7 @@ import {
   pendingRoutingSettled,
   reorderedHubAccounts,
   sessionShownInline,
+  runwayLimitLabel,
   shortLimitLabel,
   withHubLabel,
 } from "./usageLimitControls.ts";
@@ -65,6 +66,16 @@ describe("limit layout", () => {
     expect(shortLimitLabel("Gemini · 5-hour")).toBe("Gemini");
     expect(shortLimitLabel("Claude & GPT (shared) · Weekly")).toBe("Claude & GPT (shared)");
     expect(shortLimitLabel("Weekly")).toBe("Weekly");
+  });
+
+  it("names Runway rows briefly, keeping a session apart from the weekly limit", () => {
+    expect(runwayLimitLabel("Gemini Models (Weekly)", "weekly")).toBe("Gemini Models");
+    expect(runwayLimitLabel("Weekly · Fable", "weekly")).toBe("Fable");
+    expect(runwayLimitLabel("Claude and GPT models (5-hour)", "session")).toBe(
+      "Claude and GPT models 5h",
+    );
+    expect(runwayLimitLabel("Gemini · 5-hour", "session")).toBe("Gemini 5h");
+    expect(runwayLimitLabel("Session", "session")).toBe("Session");
   });
 
   it("counts banked resets and finds the soonest expiry", () => {
