@@ -1,5 +1,5 @@
 import type { LimitRunway, RunwayPoint } from "@t3tools/shared/usageLimitRunway";
-import type { LimitPace, LimitPoolWindow } from "@t3tools/shared/usageLimits";
+import type { LimitPoolWindow } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import type { TimestampFormat } from "@t3tools/contracts";
 import { RotateCwIcon } from "lucide-react";
@@ -27,12 +27,6 @@ function startOfDay(at: number) {
   const date = new Date(at);
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 }
-
-const PACE: Record<LimitPace, { readonly label: string; readonly className: string }> = {
-  ahead: { label: "Slow down", className: "text-warning" },
-  on: { label: "On pace", className: "text-foreground" },
-  under: { label: "Room to spare", className: "text-success" },
-};
 
 function formatRate(rate: number) {
   return rate > 0 && rate < 1 ? "<1%" : `${Math.round(rate)}%`;
@@ -143,45 +137,32 @@ export function ProviderRunway({
   const reset = nextRefill(window, now);
   const out = window.remainingPercent === 0;
   const runsOut = !out && runway?.out && runway.out.at < runway.to ? runway.out.at : null;
-  const verdict = out
-    ? {
-        label: reset !== undefined ? `Out until ${at(reset)}` : "Out",
-        className: "text-warning",
-      }
-    : runsOut !== null && runway?.pace !== "on" && runway?.pace !== "under"
-      ? { label: `Runs out ${at(runsOut)}`, className: "text-warning" }
-      : runway?.pace
-        ? PACE[runway.pace]
-        : null;
   const burn = burnText(runway);
   const safe = runway?.paced && !out ? runway.safe : null;
-  const stats =
-    burn !== null || safe ? (
-      <>
-        {burn !== null ? <Stat label="Using" value={burn} warn={runway?.pace === "ahead"} /> : null}
-        {safe ? <Stat label="Safe pace" value={`${formatRate(safe.perDay)}/day`} /> : null}
-      </>
-    ) : null;
   return (
     <section className="@container/pool flex flex-col border-t border-border/45 pt-6 text-xs tabular-nums first:border-t-0 first:pt-0">
-      <header className="flex min-h-7 items-center gap-2.5">
-        {icon}
-        {verdict ? (
-          <span className={cn("truncate text-sm font-medium", verdict.className)}>
-            {verdict.label}
-          </span>
-        ) : null}
-        {account ? (
-          <span className="flex min-w-0 items-center text-muted-foreground">{account}</span>
-        ) : null}
-        <span className="ms-auto flex shrink-0 items-center gap-5">
-          {stats ? <span className="hidden items-center gap-5 @lg/pool:flex">{stats}</span> : null}
-          {actions}
-        </span>
+      <header className="flex items-start gap-2.5">
+        <span className="flex h-7 shrink-0 items-center">{icon}</span>
+        <div className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-0.5">
+          {account ? (
+            <span className="flex min-w-0 items-center text-muted-foreground">{account}</span>
+          ) : null}
+          {burn !== null ? (
+            <Stat label="Using" value={burn} warn={runway?.pace === "ahead" && runsOut === null} />
+          ) : null}
+          {safe ? <Stat label="Safe pace" value={`${formatRate(safe.perDay)}/day`} /> : null}
+          {out ? (
+            <Stat
+              label={reset !== undefined ? "Out until" : "Out"}
+              value={reset !== undefined ? at(reset) : ""}
+              warn
+            />
+          ) : runsOut !== null && runway?.pace !== "on" && runway?.pace !== "under" ? (
+            <Stat label="Runs out" value={at(runsOut)} warn />
+          ) : null}
+        </div>
+        <span className="flex h-7 shrink-0 items-center">{actions}</span>
       </header>
-      {stats ? (
-        <div className="mt-1 flex flex-wrap gap-x-5 gap-y-0.5 @lg/pool:hidden">{stats}</div>
-      ) : null}
       {runway ? (
         <RunwayChart
           runway={runway}
