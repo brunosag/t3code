@@ -10,6 +10,7 @@ const SIZE = {
   lead: { height: 12, overshoot: 4, tick: 2 },
   limit: { height: 6, overshoot: 3, tick: 1.5 },
   slim: { height: 4, overshoot: 2, tick: 1 },
+  hair: { height: 2, overshoot: 2, tick: 1 },
 } as const;
 
 /** A limit's share left in its provider's color, with a tick where even spending would be. */

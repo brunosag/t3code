@@ -59,7 +59,7 @@ import { AccountChip, emailInitials } from "./AccountChip";
 import { BankedResetButton } from "./BankedResets";
 import { ColabUsageSection, useColabUsage } from "./ColabUsageSection";
 import { LimitBar } from "./LimitBar";
-import { ProviderRunway, type RunwayLimit } from "./UsageLimitRunway";
+import { ProviderRunway, type RunwayLimit, RunwayRow } from "./UsageLimitRunway";
 import { UsageLimitsOverview } from "./UsageLimitsOverview";
 import { ResetCredits, resetLabels } from "./UsageLimitsSection";
 import { hubPermissionsAtom, useUsageLimitsLayout } from "./usageLimitsLayout";
@@ -82,7 +82,7 @@ function AccountRow({
   color,
   now,
   off,
-  banked,
+  wide,
   onPress,
 }: {
   readonly member: Pick<LimitPoolMember, "account" | "window">;
@@ -90,8 +90,7 @@ function AccountRow({
   readonly color: string;
   readonly now: number;
   readonly off: boolean;
-  /** Whether the rows have a column for banked resets. */
-  readonly banked: boolean;
+  readonly wide: boolean;
   readonly onPress: () => void;
 }) {
   const name = accountName(account);
@@ -99,59 +98,45 @@ function AccountRow({
   const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
   const resetsIn = resetsAt > now ? formatDuration(resetsAt - now) : null;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${name}${off ? ", off" : ""}, ${remaining}% left${resetsIn ? `, resets in ${resetsIn}` : ""}`}
-      accessibilityHint="Show account details"
+    <RunwayRow
+      wide={wide}
+      dimmed={off}
       onPress={onPress}
-      className={cn("min-h-9 flex-row items-center gap-3 active:opacity-60", off && "opacity-45")}
-    >
-      <View className="w-32 flex-row items-center gap-1.5">
-        <AccountChip email={account.email} image={account.image} />
-        <Text numberOfLines={1} className="min-w-0 shrink text-xs text-foreground-muted">
-          {name}
-        </Text>
-        {weighted && account.capacity !== 1 ? (
-          <Text className="text-xs text-foreground-muted opacity-60">×{account.capacity}</Text>
-        ) : null}
-        {off ? <Text className="text-xs text-foreground-muted">· off</Text> : null}
-        <View className="flex-1" />
-        <Text className="text-xs tabular-nums text-foreground-muted">{remaining}%</Text>
-      </View>
-      <LimitBar
-        className="min-w-8 flex-1"
-        color={color}
-        remaining={remaining}
-        pace={null}
-        size="slim"
-        label={`${name}: ${remaining}% left`}
-      />
-      <View className="w-[72px] flex-row items-center justify-end gap-1">
-        {resetsIn ? (
-          <>
-            <SymbolView
-              name="arrow.clockwise"
-              size={10}
-              tintColorClassName="accent-foreground-muted"
-            />
-            <Text className="text-xs tabular-nums text-foreground-muted">{resetsIn}</Text>
-          </>
-        ) : null}
-      </View>
-      {banked ? (
-        <View className="min-w-7 flex-row justify-end gap-1">
-          {memberResets([{ account, window }]).map(({ reset, environmentId }) => (
-            <BankedResetButton
-              key={reset.key}
-              reset={reset}
-              environmentId={environmentId}
-              accountName={name}
-              now={now}
-            />
-          ))}
+      accessibilityLabel={`${name}${off ? ", off" : ""}, ${remaining}% left${resetsIn ? `, resets in ${resetsIn}` : ""}`}
+      label={
+        <View className="min-w-0 flex-1 flex-row items-center gap-1.5 pl-3">
+          <AccountChip email={account.email} image={account.image} />
+          <Text numberOfLines={1} className="min-w-0 shrink text-xs text-foreground-muted">
+            {name}
+          </Text>
+          {weighted && account.capacity !== 1 ? (
+            <Text className="text-xs text-foreground-muted opacity-60">×{account.capacity}</Text>
+          ) : null}
         </View>
-      ) : null}
-    </Pressable>
+      }
+      bar={
+        <LimitBar
+          className="opacity-60"
+          color={color}
+          remaining={remaining}
+          pace={null}
+          size="hair"
+          label={`${name}: ${remaining}% left`}
+        />
+      }
+      percent={remaining}
+      status={off ? <Text className="text-xs text-foreground-muted">off</Text> : null}
+      reset={resetsAt > now ? resetsAt - now : null}
+      banked={memberResets([{ account, window }]).map(({ reset, environmentId }) => (
+        <BankedResetButton
+          key={reset.key}
+          reset={reset}
+          environmentId={environmentId}
+          accountName={name}
+          now={now}
+        />
+      ))}
+    />
   );
 }
 
@@ -160,18 +145,19 @@ function AccountRows({
   pool,
   color,
   now,
+  wide,
   onOpenAccount,
 }: {
   readonly pool: LimitPoolWindow;
   readonly color: string;
   readonly now: number;
+  readonly wide: boolean;
   readonly onOpenAccount: (account: LimitAccount) => void;
 }) {
   // Plan sizes only weigh the pool when every account's is known.
   const weighted = pool.members.every((member) => member.account.capacity !== undefined);
-  const banked = memberResets([...pool.members, ...pool.offMembers]).length > 0;
   return (
-    <View>
+    <>
       {pool.members.map((member) => (
         <AccountRow
           key={member.account.key}
@@ -180,7 +166,7 @@ function AccountRows({
           color={color}
           now={now}
           off={false}
-          banked={banked}
+          wide={wide}
           onPress={() => onOpenAccount(member.account)}
         />
       ))}
@@ -192,11 +178,11 @@ function AccountRows({
           color={color}
           now={now}
           off
-          banked={banked}
+          wide={wide}
           onPress={() => onOpenAccount(member.account)}
         />
       ))}
-    </View>
+    </>
   );
 }
 
@@ -224,7 +210,7 @@ function WindowBankedResets({
 }) {
   if (resets.length === 0) return null;
   return (
-    <View className="flex-row items-center gap-2">
+    <>
       {resets.map(({ reset, account, environmentId }) => (
         <BankedResetButton
           key={`${account.key}:${reset.key}`}
@@ -235,7 +221,7 @@ function WindowBankedResets({
           now={now}
         />
       ))}
-    </View>
+    </>
   );
 }
 
@@ -650,6 +636,10 @@ function PoolSection({
   }
   const limit = (window: LimitPoolWindow): RunwayLimit => {
     const resets = memberResets([...window.members, ...window.offMembers]);
+    const members = [...window.members, ...window.offMembers];
+    // One account's row would only repeat its limit's, so the limit's row opens it instead.
+    const rows = showAccounts && members.length > 1;
+    const only = showAccounts && members.length === 1 ? members[0]!.account : undefined;
     return {
       window,
       // A session keeps its kind, so "Gemini · 5-hour" isn't read as the Gemini weekly limit.
@@ -659,12 +649,19 @@ function PoolSection({
           : shortLimitLabel(windowLabel(pool, window)),
       runway: limitRunway(window, now),
       banked:
-        showAccounts || resets.length === 0 ? null : (
+        rows || resets.length === 0 ? null : (
           <WindowBankedResets resets={resets} several={several} now={now} />
         ),
-      accounts: showAccounts ? (
-        <AccountRows pool={window} color={color} now={now} onOpenAccount={onOpenAccount(window)} />
+      accounts: rows ? (
+        <AccountRows
+          pool={window}
+          color={color}
+          now={now}
+          wide={wide}
+          onOpenAccount={onOpenAccount(window)}
+        />
       ) : null,
+      ...(only ? { onPress: () => onOpenAccount(window)(only) } : {}),
     };
   };
   return (
