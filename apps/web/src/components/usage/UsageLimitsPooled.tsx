@@ -571,20 +571,9 @@ function PoolSection({
       ) : null,
     };
   };
-  const only = showAccounts && pool.accounts.length === 1 ? pool.accounts[0] : undefined;
   return (
     <ProviderRunway
       icon={providerIcon(pool)}
-      account={
-        only ? (
-          <>
-            <AccountName account={only} />
-            {only.capacity !== undefined && only.capacity !== 1 ? (
-              <span className="ms-1.5 shrink-0 opacity-60">×{only.capacity}</span>
-            ) : null}
-          </>
-        ) : null
-      }
       actions={actions}
       lead={limit(layout.lead)}
       rows={[...layout.others, ...layout.sessions].map(limit)}

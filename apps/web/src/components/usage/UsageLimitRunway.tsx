@@ -115,7 +115,6 @@ function Stat({
 /** A provider's lead limit charted over time, above a table of all its limits. */
 export function ProviderRunway({
   icon,
-  account,
   actions,
   lead,
   rows,
@@ -124,8 +123,6 @@ export function ProviderRunway({
   notes,
 }: {
   readonly icon: ReactNode;
-  /** The pool's only account, named once here since it has no rows of its own. */
-  readonly account: ReactNode;
   readonly actions: ReactNode;
   readonly lead: RunwayLimit;
   readonly rows: readonly RunwayLimit[];
@@ -144,9 +141,6 @@ export function ProviderRunway({
       <header className="flex items-start gap-2.5">
         <span className="flex h-7 shrink-0 items-center">{icon}</span>
         <div className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-0.5">
-          {account ? (
-            <span className="flex min-w-0 items-center text-muted-foreground">{account}</span>
-          ) : null}
           {burn !== null ? (
             <Stat label="Using" value={burn} warn={runway?.pace === "ahead"} />
           ) : null}
