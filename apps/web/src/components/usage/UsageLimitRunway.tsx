@@ -173,7 +173,8 @@ export function ProviderRunway({
                 label={
                   <span
                     className={cn(
-                      "max-w-44 truncate",
+                      // Two lines, so limits that differ only at the end ("… (5-hour)") stay apart.
+                      "line-clamp-2 leading-tight",
                       row === lead ? "font-medium text-foreground" : "text-muted-foreground",
                     )}
                   >

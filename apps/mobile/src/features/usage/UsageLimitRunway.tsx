@@ -94,7 +94,9 @@ export function RunwayRow({
     <>
       <View className={cn("flex-row items-center", wide ? "w-36" : "w-24")}>{label}</View>
       <View className="min-w-8 flex-1">{bar}</View>
-      <Text className={cn("w-9 text-right text-xs tabular-nums", tone)}>{percent}%</Text>
+      <Text numberOfLines={1} className={cn("w-11 text-right text-xs tabular-nums", tone)}>
+        {percent}%
+      </Text>
       {wide ? <View className="w-28 flex-row">{status}</View> : null}
       <View className="w-[60px] flex-row items-center gap-1">
         {typeof reset === "number" ? (
@@ -215,8 +217,9 @@ export function ProviderRunway({
                 wide={wide}
                 strong={strong}
                 label={
+                  // Two lines, so limits that differ only at the end ("… (5-hour)") stay apart.
                   <Text
-                    numberOfLines={1}
+                    numberOfLines={2}
                     className={cn(
                       "min-w-0 shrink text-xs",
                       strong ? "font-t3-medium text-foreground" : "text-foreground-muted",
