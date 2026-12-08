@@ -494,6 +494,45 @@ it("seeks to a picked word in the audio when its time is known, else reads from 
   expect(controller.setSpeed(1.5)).toBeNull();
 });
 
+it("reports how far into the speech it is, and moves there from the bar's timeline", async () => {
+  const markdown = "First paragraph here.\n\nSecond **bold** one.";
+  const seeks: number[] = [];
+  let say: (word: SpokenWord | null) => void = () => {};
+  const controller = createReadAloudController(async () => {
+    const finished = deferred<void>();
+    return {
+      play: async () => {},
+      pause: () => {},
+      stop: () => finished.resolve(),
+      finished: finished.promise,
+      words: (listener) => {
+        say = listener;
+        return () => {};
+      },
+      seek: (at) => {
+        seeks.push(at);
+        return true;
+      },
+    };
+  });
+  const spoken = "First paragraph here.\nSecond bold one.";
+  void controller.start("1", markdown, { ...DEFAULT_READ_ALOUD_SETTINGS, provider: "local" });
+  await vi.waitFor(() => expect(controller.getSnapshot().status).toBe("playing"));
+  expect(controller.getProgress()).toEqual({ id: "1", at: 0, length: spoken.length });
+
+  say({ start: spoken.indexOf("here"), end: spoken.indexOf("here") + 4 });
+  expect(controller.getProgress()?.at).toBe(spoken.indexOf("here"));
+
+  // A spot between words moves to the next word, shown before the player gets there.
+  await controller.seekSpoken(spoken.indexOf("bold") - 1);
+  expect(seeks).toEqual([spoken.indexOf("bold")]);
+  expect(controller.getProgress()?.at).toBe(spoken.indexOf("bold") - 1);
+
+  controller.stop();
+  expect(controller.getProgress()).toBeNull();
+  expect(controller.seekSpoken(0)).toBeNull();
+});
+
 it("follows the environment's word timings on the audio clock and estimates them when there are none", async () => {
   vi.useFakeTimers();
   try {

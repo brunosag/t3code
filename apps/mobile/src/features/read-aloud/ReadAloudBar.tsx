@@ -1,17 +1,14 @@
-import { READ_ALOUD_SPEEDS, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import {
+  READ_ALOUD_SPEEDS,
+  type EnvironmentId,
+  type ScopedThreadRef,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { READ_ALOUD_CHARACTERS_PER_SECOND } from "@t3tools/client-runtime/read-aloud";
 import { useGT } from "gt-react-native";
-import { memo, useEffect, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
-import Animated, {
-  Easing,
-  FadeInDown,
-  FadeOut,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withTiming,
-  type SharedValue,
-} from "react-native-reanimated";
+import Animated, { FadeInDown, FadeOut } from "react-native-reanimated";
 
 import { ComposerSurface } from "../../components/ComposerSurface";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -23,21 +20,23 @@ import { saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { alertReadAloudError } from "./ReadAloudButton";
 import { useReadAloudSettings } from "./useReadAloudSettings";
+import { useThreadShell } from "../../state/entities";
+import { useOpenLinkedThread } from "../threads/useOpenLinkedThread";
+import { ReadAloudTimeline } from "./ReadAloudTimeline";
 import { readAloudController } from "./playback";
 import { getReadAloudAway, scrollToReadAloud, subscribeReadAloudAway } from "./readAloudFollow";
 
-// The same meter as web's player: newest level on the right, bars resting at a fifth.
-const WAVEFORM_BAR_COUNT = 24;
-const WAVEFORM_HEIGHT = 16;
-const WAVEFORM_REST_SCALE = 0.2;
-const WAVEFORM_TIMING = { duration: 100, easing: Easing.out(Easing.quad) };
-const WAVEFORM_BAR_IDS = Array.from({ length: WAVEFORM_BAR_COUNT }, (_, index) => String(index));
-const SILENT_LEVELS: ReadonlyArray<number> = Array<number>(WAVEFORM_BAR_COUNT).fill(0);
 const BAR_SHAPE = { borderRadius: 22, borderCurve: "circular", overflow: "hidden" } as const;
 
+function formatTime(seconds: number) {
+  const value = Math.floor(seconds);
+  return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
+}
+
 /**
- * Controls for the reply read aloud in this thread, above its composer while it is read: its
- * loudness, speed, pause and stop, and a way back to the word read once it is scrolled away.
+ * Controls for the reply read aloud, above the composer of every thread while it is read, since
+ * reading outlives its thread: pause, where it is with a timeline to move it, how fast, and stop,
+ * with a way back to the word read once it is scrolled away, or to its thread from another.
  */
 export function ReadAloudBar(props: {
   readonly environmentId: EnvironmentId;
@@ -49,17 +48,28 @@ export function ReadAloudBar(props: {
   );
   const id = state.id;
   if (
-    !id?.startsWith(`${props.environmentId}:${props.threadId}:`) ||
+    id === null ||
     (state.status !== "loading" && state.status !== "playing" && state.status !== "paused")
   )
     return null;
+  const here = id.startsWith(`${props.environmentId}:${props.threadId}:`);
+  // Ids are `<environment>:<thread>:<message>`.
+  const [environmentId, threadId] = id.split(":");
   return (
     <Animated.View
       className="shrink-0 px-3 pb-2"
       entering={FadeInDown.duration(180)}
       exiting={FadeOut.duration(120)}
     >
-      <ReadAloudBarControls id={id} status={state.status} />
+      <ReadAloudBarControls
+        id={id}
+        status={state.status}
+        source={
+          here || !environmentId || !threadId
+            ? null
+            : { environmentId: environmentId as EnvironmentId, threadId: threadId as ThreadId }
+        }
+      />
     </Animated.View>
   );
 }
@@ -67,22 +77,21 @@ export function ReadAloudBar(props: {
 function ReadAloudBarControls(props: {
   readonly id: string;
   readonly status: "loading" | "playing" | "paused";
+  readonly source: ScopedThreadRef | null;
 }) {
-  const { id, status } = props;
+  const { id, status, source } = props;
   const gt = useGT();
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const settings = useReadAloudSettings();
   const away = useSyncExternalStore(subscribeReadAloudAway, getReadAloudAway);
-  const levels = useSharedValue(SILENT_LEVELS);
-  const silent = useSharedValue(SILENT_LEVELS);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- feeds the playback's loudness to the waveform's shared value, which moves the bars without re-rendering
-  useEffect(() => {
-    let history = SILENT_LEVELS;
-    return readAloudController.subscribeLevel((level) => {
-      history = [...history.slice(1), level];
-      levels.set(history);
-    });
-  }, [levels]);
+  const progress = useSyncExternalStore(
+    readAloudController.subscribeProgress,
+    readAloudController.getProgress,
+  );
+  const sourceShell = useThreadShell(source);
+  const openThread = useOpenLinkedThread();
+  // The dragged position while the user scrubs, so new words don't move the thumb back.
+  const [scrub, setScrub] = useState<number | null>(null);
 
   const reportError = () => alertReadAloudError(id, gt`Could not read aloud`);
   const changeSpeed = (speed: number) => {
@@ -92,95 +101,125 @@ function ReadAloudBarControls(props: {
   };
   const speedFormat = new Intl.NumberFormat(useFormattingLocale());
   const speedLabel = gt`${{ speed: speedFormat.format(settings.speed) }}×`;
+  // Times are estimated from what is left to speak, since a reply's audio is made as it is read.
+  const timeline = progress?.id === id ? progress : null;
+  const rate = READ_ALOUD_CHARACTERS_PER_SECOND * settings.speed;
+  const length = Math.max(1, timeline?.length ?? 1);
+  const position = scrub ?? timeline?.at ?? 0;
+  const elapsed = formatTime(position / rate);
+  const total = `~${formatTime(length / rate)}`;
 
   return (
     <ComposerSurface animateLayout={false} style={BAR_SHAPE}>
-      <View
-        accessibilityRole="toolbar"
-        accessibilityLabel={gt`Read aloud`}
-        className="h-11 flex-row items-center"
-      >
-        {status === "loading" ? (
-          <View
-            accessible
-            accessibilityLabel={gt`Preparing speech`}
-            accessibilityState={{ busy: true }}
-            className="h-11 w-11 items-center justify-center"
-          >
-            <AppActivityIndicator size="small" colorClassName="accent-icon-muted" />
-          </View>
-        ) : (
-          <BarButton
-            label={status === "playing" ? gt`Pause reading` : gt`Resume reading`}
-            icon={status === "playing" ? "pause.fill" : "play.fill"}
-            onPress={() => {
-              if (status === "playing") return readAloudController.pause();
-              void readAloudController.resume().then(reportError);
-            }}
-          />
-        )}
-        {/* What it is doing; the way back to the word read takes its place once scrolled away. */}
-        <View className="min-w-0 flex-1 flex-row items-center">
-          {away?.id === id ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt`Jump to current`}
-              className="h-11 min-w-0 shrink flex-row items-center gap-1 active:opacity-70"
-              onPress={scrollToReadAloud}
+      <View accessibilityRole="toolbar" accessibilityLabel={gt`Read aloud`}>
+        <View className="h-11 flex-row items-center">
+          {status === "loading" ? (
+            <View
+              accessible
+              accessibilityLabel={gt`Preparing speech`}
+              accessibilityState={{ busy: true }}
+              className="h-11 w-11 items-center justify-center"
             >
-              <SymbolView
-                name={away.side === "above" ? "arrow.up" : "arrow.down"}
-                size={12}
-                tintColorClassName="accent-icon"
-                type="monochrome"
-              />
+              <AppActivityIndicator size="small" colorClassName="accent-icon-muted" />
+            </View>
+          ) : (
+            <BarButton
+              label={status === "playing" ? gt`Pause reading` : gt`Resume reading`}
+              icon={status === "playing" ? "pause.fill" : "play.fill"}
+              onPress={() => {
+                if (status === "playing") return readAloudController.pause();
+                void readAloudController.resume().then(reportError);
+              }}
+            />
+          )}
+          <View className="min-w-0 flex-1 flex-row items-center gap-2">
+            {away?.id === id ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`Jump to current`}
+                className="h-11 min-w-0 shrink flex-row items-center gap-1 active:opacity-70"
+                onPress={scrollToReadAloud}
+              >
+                <SymbolView
+                  name={away.side === "above" ? "arrow.up" : "arrow.down"}
+                  size={12}
+                  tintColorClassName="accent-icon"
+                  type="monochrome"
+                />
+                <Text
+                  className="min-w-0 shrink font-t3-medium text-sm text-foreground"
+                  numberOfLines={1}
+                >
+                  {gt`Jump to current`}
+                </Text>
+              </Pressable>
+            ) : source ? (
+              <Pressable
+                accessibilityRole="link"
+                className="h-11 min-w-0 shrink justify-center active:opacity-70"
+                onPress={() => openThread(source)}
+              >
+                <Text className="min-w-0 font-t3-medium text-sm text-foreground" numberOfLines={1}>
+                  {sourceShell?.title?.trim() || gt`Other thread`}
+                </Text>
+              </Pressable>
+            ) : timeline === null ? (
               <Text
                 className="min-w-0 shrink font-t3-medium text-sm text-foreground"
                 numberOfLines={1}
               >
-                {gt`Jump to current`}
+                {gt`Preparing to read`}
               </Text>
-            </Pressable>
-          ) : (
-            <Text
-              className="min-w-0 shrink font-t3-medium text-sm text-foreground"
-              numberOfLines={1}
-            >
-              {status === "loading"
-                ? gt`Preparing to read`
-                : status === "paused"
-                  ? gt`Paused`
-                  : gt`Reading aloud`}
-            </Text>
-          )}
+            ) : null}
+            {timeline ? (
+              <Text
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                className="ml-auto shrink-0 text-xs tabular-nums text-foreground-muted"
+              >
+                {`${elapsed} / ${total}`}
+              </Text>
+            ) : null}
+          </View>
+          <Menu
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={gt`Playback speed: ${{ speed: speedFormat.format(settings.speed) }}×`}
+            title={gt`Playback speed`}
+            actions={READ_ALOUD_SPEEDS.map((speed) => ({
+              id: String(speed),
+              title: gt`${{ speed: speedFormat.format(speed) }}×`,
+              state: speed === settings.speed ? ("on" as const) : ("off" as const),
+            }))}
+            onPressAction={({ nativeEvent }) => changeSpeed(Number(nativeEvent.event))}
+          >
+            {/* As wide as the widest speed, so picking one never moves the time. */}
+            <View className="h-11 w-17 flex-row items-center justify-end gap-1">
+              <Text className="font-t3-medium text-sm tabular-nums text-foreground-secondary">
+                {speedLabel}
+              </Text>
+              <SymbolView
+                name="chevron.down"
+                size={10}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            </View>
+          </Menu>
+          <BarButton label={gt`Stop reading`} icon="stop.fill" onPress={readAloudController.stop} />
         </View>
-        <ReadAloudWaveform levels={status === "playing" ? levels : silent} />
-        <Menu
-          accessible
-          accessibilityRole="button"
-          accessibilityLabel={gt`Playback speed: ${{ speed: speedFormat.format(settings.speed) }}×`}
-          title={gt`Playback speed`}
-          actions={READ_ALOUD_SPEEDS.map((speed) => ({
-            id: String(speed),
-            title: gt`${{ speed: speedFormat.format(speed) }}×`,
-            state: speed === settings.speed ? ("on" as const) : ("off" as const),
-          }))}
-          onPressAction={({ nativeEvent }) => changeSpeed(Number(nativeEvent.event))}
-        >
-          {/* As wide as the widest speed, so picking one never moves the waveform. */}
-          <View className="h-11 w-17 flex-row items-center justify-end gap-1">
-            <Text className="font-t3-medium text-sm tabular-nums text-foreground-secondary">
-              {speedLabel}
-            </Text>
-            <SymbolView
-              name="chevron.down"
-              size={10}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
+        {timeline ? (
+          <View className="px-3 pb-1">
+            <ReadAloudTimeline
+              position={position}
+              length={length}
+              skip={10 * rate}
+              valueLabel={gt`${elapsed} of ${total}`}
+              onScrub={setScrub}
+              onSeek={(at) => void readAloudController.seekSpoken(at)?.then(reportError)}
             />
           </View>
-        </Menu>
-        <BarButton label={gt`Stop reading`} icon="stop.fill" onPress={readAloudController.stop} />
+        ) : null}
       </View>
     </ComposerSurface>
   );
@@ -207,46 +246,3 @@ function BarButton(props: {
     </Pressable>
   );
 }
-
-const ReadAloudWaveform = memo(function ReadAloudWaveform(props: {
-  readonly levels: SharedValue<ReadonlyArray<number>>;
-}) {
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      className="h-11 flex-row items-center justify-end gap-0.5"
-    >
-      {WAVEFORM_BAR_IDS.map((id, index) => (
-        <WaveformBar key={id} levels={props.levels} index={index} />
-      ))}
-    </View>
-  );
-});
-
-const WaveformBar = memo(function WaveformBar(props: {
-  readonly levels: SharedValue<ReadonlyArray<number>>;
-  readonly index: number;
-}) {
-  const { levels, index } = props;
-  const reducedMotion = useReducedMotion();
-  const style = useAnimatedStyle(() => {
-    const level = levels.value[index] ?? 0;
-    return {
-      opacity: withTiming(0.3 + level * 0.55, WAVEFORM_TIMING),
-      transform: [
-        {
-          scaleY: reducedMotion
-            ? 0.4
-            : withTiming(Math.max(WAVEFORM_REST_SCALE, level), WAVEFORM_TIMING),
-        },
-      ],
-    };
-  });
-  return (
-    <Animated.View
-      className="w-0.5 rounded-full bg-foreground"
-      style={[{ height: WAVEFORM_HEIGHT }, style]}
-    />
-  );
-});

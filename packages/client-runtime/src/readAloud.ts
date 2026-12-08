@@ -79,6 +79,16 @@ export type SpeechPlayback = {
 /** What a read-aloud message is reading now, for clients to highlight. */
 export type ReadAloudHighlight = ReadAloudPosition & { readonly id: string };
 
+/** Fork: how far into message `id`'s speech the reading is, in UTF-16 units of what is spoken. */
+export type ReadAloudProgress = {
+  readonly id: string;
+  readonly at: number;
+  readonly length: number;
+};
+
+/** Fork: spoken characters per second at 1×, for the bar's estimated times. */
+export const READ_ALOUD_CHARACTERS_PER_SECOND = 15;
+
 /** Index of the word being spoken at `seconds`: the last one started, or -1 before the first. */
 // A seek to a word's start can land up to an MP3 frame before it; that still counts as the word.
 const WORD_START_TOLERANCE_SECONDS = 0.06;
@@ -487,6 +497,14 @@ export function createReadAloudController(
     unlevel = null;
     for (const listener of levelListeners) listener(0);
   };
+  // Fork: the bar's timeline, published apart from `highlight` because formulas highlight nothing.
+  let progress: ReadAloudProgress | null = null;
+  const progressListeners = new Set<() => void>();
+  const publishProgress = (next: ReadAloudProgress | null) => {
+    if (next?.at === progress?.at && next?.id === progress?.id) return;
+    progress = next;
+    for (const listener of progressListeners) listener();
+  };
   const stopFollowing = () => {
     stopLevels();
     unfollow?.();
@@ -519,6 +537,7 @@ export function createReadAloudController(
   const stop = () => {
     requests++;
     release();
+    publishProgress(null);
   };
   /**
    * Reads `markdown` aloud from the top, or from the first block that ends after markdown offset
@@ -604,9 +623,13 @@ export function createReadAloudController(
         chunkFrom = chunk.start + from;
         chunkEnd = chunk.start + chunk.text.length;
         spokenAt = chunkFrom;
+        publishProgress({ id, at: spokenAt, length: speech.text.length });
         if (next.words)
           unfollow = next.words((word) => {
-            if (word) spokenAt = chunk.start + word.start;
+            if (word) {
+              spokenAt = chunk.start + word.start;
+              publishProgress({ id, at: spokenAt, length: speech.text.length });
+            }
             const position =
               word && readAloudPosition(speech, chunk.start + word.start, chunk.start + word.end);
             publishHighlight(position ? { id, ...position } : null);
@@ -662,6 +685,26 @@ export function createReadAloudController(
       return () => {
         highlightListeners.delete(listener);
       };
+    },
+    getProgress: () => progress,
+    subscribeProgress: (listener: () => void) => {
+      progressListeners.add(listener);
+      return () => {
+        progressListeners.delete(listener);
+      };
+    },
+    /** Fork: moves the reading to the word at `at` units into what is spoken, as `seek` does. */
+    seekSpoken(at: number) {
+      if (!reading) return null;
+      const { id, speech } = reading;
+      for (let index = Math.max(0, Math.floor(at)); index < speech.sources.length; index++) {
+        const source = speech.sources[index]!;
+        if (source < 0) continue;
+        // Shown at once: reading again from a word past the audio leaves the old word until then.
+        publishProgress({ id, at: index, length: speech.text.length });
+        return controller.seek(id, source);
+      }
+      return null;
     },
     stop,
     pause() {
