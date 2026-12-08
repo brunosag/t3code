@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
@@ -26,7 +27,8 @@ class DesktopTrayCreateError extends Schema.TaggedError<DesktopTrayCreateError>(
   { platform: Schema.String, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return `Could not create the desktop tray on ${this.platform}.`;
+    const reason = this.cause instanceof Error ? this.cause.message : String(this.cause);
+    return `Could not create the desktop tray on ${this.platform}: ${reason}`;
   }
 }
 
@@ -50,6 +52,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const active = yield* Ref.make(false);
+  const configured = yield* Ref.make(false);
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const open = () => {
     void runPromise(
@@ -72,45 +75,7 @@ const make = Effect.gen(function* () {
     { label: "Quit T3 Code", click: () => void runPromise(app.quit) },
   ];
 
-  // Linux panels recolor and scale a symbolic icon like their own, so it
-  // follows the panel's theme; Electron's tray can only send them pixmaps.
-  const configureStatusNotifier = Effect.gen(function* () {
-    const source = yield* assets.resolveResourcePath("tray-symbolic.svg");
-    if (Option.isNone(source)) return false;
-    // Packaged resources live in app.asar, which the panel cannot read.
-    const iconThemePath = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-tray-" });
-    yield* fileSystem.writeFileString(
-      path.join(iconThemePath, `${SYMBOLIC_ICON_NAME}.svg`),
-      yield* fileSystem.readFileString(source.value),
-    );
-    yield* Effect.acquireRelease(
-      Effect.tryPromise({
-        try: () =>
-          startStatusNotifierItem({
-            id: "t3code",
-            title: environment.displayName,
-            iconThemePath,
-            iconName: SYMBOLIC_ICON_NAME,
-            menu,
-            activate: open,
-          }),
-        catch: (cause) => new DesktopTrayCreateError({ platform: environment.platform, cause }),
-      }),
-      (close) => Effect.sync(close).pipe(Effect.ensuring(Ref.set(active, false))),
-    );
-    yield* Ref.set(active, true);
-    return true;
-  }).pipe(
-    Effect.catchCause((cause) =>
-      logWarning("status notifier unavailable; using the Electron tray", { cause }).pipe(
-        Effect.as(false),
-      ),
-    ),
-  );
-
-  const configure = Effect.gen(function* () {
-    if (yield* Ref.get(active)) return;
-    if (environment.platform === "linux" && (yield* configureStatusNotifier)) return;
+  const configureElectronTray = Effect.gen(function* () {
     const iconPath = yield* assets.resolveResourcePath("trayTemplate.png");
     const whiteIconPath =
       environment.platform === "darwin"
@@ -172,8 +137,70 @@ const make = Effect.gen(function* () {
     Effect.catchCause((cause) =>
       logWarning("tray unavailable; keeping normal window close behavior", { cause }),
     ),
-    Effect.withSpan("desktop.tray.configure"),
   );
+
+  // Linux panels recolor and scale a symbolic icon like their own, so it
+  // follows the panel's theme; Electron's tray can only send them pixmaps.
+  const configureStatusNotifier = Effect.gen(function* () {
+    const source = yield* assets.resolveResourcePath("tray-symbolic.svg");
+    if (Option.isNone(source)) return false;
+    // Packaged resources live in app.asar, which the panel cannot read.
+    const iconThemePath = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-tray-" });
+    yield* fileSystem.writeFileString(
+      path.join(iconThemePath, `${SYMBOLIC_ICON_NAME}.svg`),
+      yield* fileSystem.readFileString(source.value),
+    );
+    const start = Effect.acquireRelease(
+      Effect.tryPromise({
+        try: () =>
+          startStatusNotifierItem({
+            id: "t3code",
+            title: environment.displayName,
+            iconThemePath,
+            iconName: SYMBOLIC_ICON_NAME,
+            menu,
+            activate: open,
+          }),
+        catch: (cause) => new DesktopTrayCreateError({ platform: environment.platform, cause }),
+      }),
+      (close) => Effect.sync(close).pipe(Effect.ensuring(Ref.set(active, false))),
+    ).pipe(Effect.andThen(Ref.set(active, true)));
+    const started = yield* start.pipe(
+      Effect.as(true),
+      Effect.catch((error) =>
+        logWarning("status notifier unavailable; retrying", { error: error.message }).pipe(
+          Effect.as(false),
+        ),
+      ),
+    );
+    // Registration has failed right after update relaunches, and GNOME shows
+    // no Electron tray at all, so retry before settling for it.
+    if (!started) {
+      yield* start.pipe(
+        Effect.retry({ schedule: Schedule.exponential("1 second"), times: 4 }),
+        Effect.catchCause((cause) =>
+          logWarning("status notifier unavailable; using the Electron tray", { cause }).pipe(
+            Effect.andThen(configureElectronTray),
+          ),
+        ),
+        Effect.forkScoped,
+      );
+    }
+    return true;
+  }).pipe(
+    Effect.catchCause((cause) =>
+      logWarning("status notifier unavailable; using the Electron tray", { cause }).pipe(
+        Effect.as(false),
+      ),
+    ),
+  );
+
+  const configure = Effect.gen(function* () {
+    if (yield* Ref.getAndSet(configured, true)) return;
+    yield* Effect.addFinalizer(() => Ref.set(configured, false));
+    if (environment.platform === "linux" && (yield* configureStatusNotifier)) return;
+    yield* configureElectronTray;
+  }).pipe(Effect.withSpan("desktop.tray.configure"));
 
   return DesktopTray.of({ configure, isActive: Ref.get(active) });
 });

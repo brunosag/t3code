@@ -87,6 +87,7 @@ vp test run "${test_scope[@]}" \
   apps/desktop/src/app/DesktopEnvironment.test.ts \
   apps/desktop/src/window/DesktopWindow.test.ts \
   apps/desktop/src/app/DesktopApp.test.ts \
+  apps/desktop/src/app/DesktopTray.test.ts \
   apps/desktop/src/updates/DesktopUpdates.test.ts \
   apps/desktop/src/electron/ElectronUpdater.test.ts \
   apps/server/src/process/agentScope.test.ts \

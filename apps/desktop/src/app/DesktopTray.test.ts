@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as TestClock from "effect/testing/TestClock";
 
 import type * as Electron from "electron";
 
@@ -143,6 +144,10 @@ function layerTray(platform: NodeJS.Platform, activate = Effect.void, quit = Eff
   );
 }
 
+// Linux reaches the Electron tray only after the status notifier's retries.
+const configureAndSettle = (tray: DesktopTray.DesktopTray["Service"]) =>
+  tray.configure.pipe(Effect.andThen(TestClock.adjust("1 minute")));
+
 function click(label: string) {
   const item = native.menu.find((item) => item.label === label);
   assert.isDefined(item?.click);
@@ -162,7 +167,7 @@ it.effect.each([
     assert.isFalse(yield* tray.isActive);
     yield* Effect.scoped(
       Effect.gen(function* () {
-        yield* tray.configure;
+        yield* configureAndSettle(tray);
         yield* tray.configure;
         assert.isTrue(yield* tray.isActive);
         assert.equal(native.createTray.mock.calls.length, 1);
@@ -211,7 +216,7 @@ it.effect("keeps normal close behavior when the tray cannot be created", () => {
   return Effect.scoped(
     Effect.gen(function* () {
       const tray = yield* DesktopTray.DesktopTray;
-      yield* tray.configure;
+      yield* configureAndSettle(tray);
       assert.isFalse(yield* tray.isActive);
     }),
   ).pipe(Effect.provide(layerTray("linux")));
@@ -224,7 +229,7 @@ it.effect("disposes a partially configured tray before falling back", () => {
   return Effect.scoped(
     Effect.gen(function* () {
       const tray = yield* DesktopTray.DesktopTray;
-      yield* tray.configure;
+      yield* configureAndSettle(tray);
       assert.isFalse(yield* tray.isActive);
       assert.equal(native.destroy.mock.calls.length, 1);
     }),
@@ -237,7 +242,7 @@ it.effect("does not enter background mode with an empty icon", () => {
   return Effect.scoped(
     Effect.gen(function* () {
       const tray = yield* DesktopTray.DesktopTray;
-      yield* tray.configure;
+      yield* configureAndSettle(tray);
       assert.isFalse(yield* tray.isActive);
       assert.equal(native.createTray.mock.calls.length, 0);
     }),
@@ -328,13 +333,30 @@ it.effect("falls back to an Electron tray that follows the native theme on Linux
   return Effect.scoped(
     Effect.gen(function* () {
       const tray = yield* DesktopTray.DesktopTray;
-      yield* tray.configure;
+      yield* configureAndSettle(tray);
       assert.isTrue(yield* tray.isActive);
       assert.equal(currentIconPath(), "trayWhite.png");
       native.dark = false;
       for (const update of native.themeListeners) update();
       assert.equal(currentIconPath(), "trayTemplate.png");
       assert.deepEqual(native.createTray.mock.calls[0]![0].resize.mock.calls, [[{ width: 24 }]]);
+    }),
+  ).pipe(Effect.provide(layerTray("linux")));
+});
+
+it.effect("retries the StatusNotifierItem before using the Electron tray on Linux", () => {
+  native.startStatusNotifier
+    .mockRejectedValueOnce(new Error("Watcher not ready"))
+    .mockResolvedValue(native.closeStatusNotifier);
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const tray = yield* DesktopTray.DesktopTray;
+      yield* tray.configure;
+      assert.isFalse(yield* tray.isActive);
+      yield* TestClock.adjust("1 minute");
+      assert.isTrue(yield* tray.isActive);
+      assert.equal(native.startStatusNotifier.mock.calls.length, 2);
+      assert.equal(native.createTray.mock.calls.length, 0);
     }),
   ).pipe(Effect.provide(layerTray("linux")));
 });
