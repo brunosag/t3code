@@ -41,8 +41,14 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { speechHttpApiLayer } from "./http.ts";
 import * as MathSpeech from "./MathSpeech.ts";
+import * as SpeechCache from "./SpeechCache.ts";
 import * as OpenRouterSignIn from "./OpenRouterSignIn.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+
+const noSpeechCache = Layer.mock(SpeechCache.SpeechCache)({
+  get: () => Effect.succeed(null),
+  set: () => Effect.void,
+});
 
 const decodeSessionId = Schema.decodeUnknownSync(AuthSessionId);
 
@@ -94,6 +100,7 @@ effectIt.effect.each([false, true])(
       const { handler, dispose } = HttpRouter.toWebHandler(
         HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentVoiceHttpApi)).pipe(
           Layer.provide(speechHttpApiLayer),
+          Layer.provide(noSpeechCache),
           Layer.provide(Layer.mock(OpenRouterSignIn.OpenRouterSignIn)({})),
           Layer.provide(Layer.mock(MathSpeech.MathSpeech)({})),
           Layer.provide(Layer.mock(ServerEnvironment.ServerEnvironment)({})),
@@ -194,6 +201,7 @@ effectIt.live("rejects oversized chunked audio without invoking transcription", 
       HttpApi.make("environment").add(EnvironmentVoiceHttpApi),
     ).pipe(
       Layer.provide(speechHttpApiLayer),
+      Layer.provide(noSpeechCache),
       Layer.provide(Layer.mock(OpenRouterSignIn.OpenRouterSignIn)({})),
       Layer.provide(Layer.mock(MathSpeech.MathSpeech)({})),
       Layer.provide(Layer.mock(ServerEnvironment.ServerEnvironment)({})),
@@ -342,6 +350,7 @@ effectIt.effect(
       const { handler, dispose } = HttpRouter.toWebHandler(
         HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentVoiceHttpApi)).pipe(
           Layer.provide(speechHttpApiLayer),
+          Layer.provide(noSpeechCache),
           Layer.provide(Layer.mock(OpenRouterSignIn.OpenRouterSignIn)({})),
           Layer.provide(Layer.mock(MathSpeech.MathSpeech)({})),
           Layer.provide(Layer.mock(ServerEnvironment.ServerEnvironment)({})),
@@ -509,6 +518,7 @@ effectIt.effect.each([
       const { handler, dispose } = HttpRouter.toWebHandler(
         HttpApiBuilder.layer(api).pipe(
           Layer.provide(speechHttpApiLayer),
+          Layer.provide(noSpeechCache),
           Layer.provide(Layer.mock(OpenRouterSignIn.OpenRouterSignIn)({})),
           Layer.provide(Layer.mock(MathSpeech.MathSpeech)({})),
           Layer.provide(Layer.mock(ServerEnvironment.ServerEnvironment)({})),

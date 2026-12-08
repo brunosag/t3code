@@ -68,6 +68,7 @@ import { orderSpeechLanguages } from "./SpeechModelComparison";
 import { languageLabel } from "./SpeechLanguageSelect";
 import { preferredSpeechLanguages } from "../../speech/preferredSpeechLanguages";
 import { ReadAloudKeyDialog } from "./ReadAloudKeyDialog";
+import { ReadAloudRewriteRow } from "./ReadAloudRewriteRow";
 import { SpeechProviderIcon } from "./SpeechProviderIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -945,6 +946,9 @@ export function ReadAloudSettingsSection() {
               />
             }
           />
+          {remote && settings.environmentId && (
+            <ReadAloudRewriteRow environmentId={settings.environmentId} />
+          )}
           <SettingsRow
             title={gt({ context: "noun, a sample of the voice" })`Preview`}
             description={

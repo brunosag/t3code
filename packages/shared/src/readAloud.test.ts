@@ -1,6 +1,8 @@
 import { expect, it } from "vite-plus/test";
 import {
+  readAloudBlockSources,
   readAloudPosition,
+  rewrittenReadAloudSpeech,
   readAloudShownText,
   readAloudSourceAtShown,
   readAloudTapAtShown,
@@ -395,4 +397,35 @@ it("picks speech up from the start of a word's sentence, unless that runs too lo
   expect(readAloudSentenceStart(text, 2)).toBe(0);
   const long = `${"word ".repeat(100)}end`;
   expect(readAloudSentenceStart(long, long.indexOf("end"))).toBe(long.indexOf("end"));
+});
+
+it("finds words rewritten for listening as the words they stand for", () => {
+  const markdown = "Call `useThreadShell` before rendering.\n\n- Keep this item.";
+  const speech = readAloudSpeech(markdown, true);
+  expect(readAloudBlockSources(markdown, speech)).toEqual([
+    "Call `useThreadShell` before rendering.",
+    "Keep this item.",
+  ]);
+  const rewritten = rewrittenReadAloudSpeech(speech, [
+    "Call use thread shell before rendering",
+    null,
+  ]);
+  expect(rewritten.text).toBe("Call use thread shell before rendering.\nKeep this item.");
+  const at = (word: string) => {
+    const start = rewritten.text.indexOf(word);
+    return readAloudPosition(rewritten, start, start + word.length);
+  };
+  const identifier = markdown.indexOf("useThreadShell");
+  // Each word of a rephrased stretch stands for all of it.
+  expect(at("thread")?.word).toEqual({
+    start: identifier,
+    end: identifier + "useThreadShell".length,
+    cue: { text: "useThreadShell", occurrence: 0 },
+  });
+  expect(at("before")?.word.start).toBe(markdown.indexOf("before"));
+  expect(at("Keep")?.block.start).toBe(markdown.indexOf("Keep"));
+  // Reading from a word of the reply starts at the rewritten word that stands for it.
+  expect(rewritten.sources[rewritten.text.indexOf("rendering")]).toBe(
+    markdown.indexOf("rendering"),
+  );
 });

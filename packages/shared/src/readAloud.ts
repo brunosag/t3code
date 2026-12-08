@@ -40,6 +40,11 @@ export interface ReadAloudSpeech {
    * emoji and key glyphs, and the opening mark of a file's path, where its added words sit.
    */
   readonly named: ReadonlyArray<{ readonly start: number; readonly end: number }>;
+  /**
+   * Fork: for speech rewritten for listening, the speech it was rewritten from and the offset in
+   * its text that each UTF-16 unit of `text` stands for, or -1 for one that stands for none.
+   */
+  readonly original?: { readonly speech: ReadAloudSpeech; readonly spoken: ReadonlyArray<number> };
 }
 
 type Run = { text: string; sources: number[] };
@@ -516,6 +521,13 @@ export function readAloudPosition(
   spokenStart: number,
   spokenEnd: number,
 ): ReadAloudPosition | null {
+  // Rewritten words are found as the words they stand for, which is what renderers show.
+  if (speech.original) {
+    const stands = speech.original.spoken.slice(spokenStart, spokenEnd).filter((at) => at >= 0);
+    return stands.length
+      ? readAloudPosition(speech.original.speech, Math.min(...stands), Math.max(...stands) + 1)
+      : null;
+  }
   const block = speech.blocks.find(
     (entry) => spokenStart >= entry.spokenStart && spokenStart < entry.spokenEnd,
   );
@@ -759,6 +771,119 @@ export function readAloudTapAtShown(
     block ??= word.sourceStart;
   }
   return block === null ? null : { from: block, word: false };
+}
+
+/** Fork: each spoken block's markdown, the text a rewrite model gets for it. */
+export function readAloudBlockSources(markdown: string, speech: ReadAloudSpeech) {
+  return speech.blocks.map((block) => markdown.slice(block.sourceStart, block.sourceEnd));
+}
+
+/**
+ * Fork: `speech` with each block's words replaced by its script, the block rewritten for
+ * listening; a null or empty script keeps the block's words. Each rewritten word stands for the
+ * original word it matches; words that match none stand for all the original words between the
+ * matched words around them (a rephrased stretch), or else for the next matched word.
+ */
+export function rewrittenReadAloudSpeech(
+  speech: ReadAloudSpeech,
+  scripts: ReadonlyArray<string | null>,
+): ReadAloudSpeech {
+  let text = "";
+  const spoken: number[] = [];
+  const blocks: ReadAloudBlock[] = [];
+  const push = (value: string, stands: ReadonlyArray<number>) => {
+    text += value;
+    spoken.push(...stands);
+  };
+  speech.blocks.forEach((block, index) => {
+    if (text) push("\n", [ADDED]);
+    const spokenStart = text.length;
+    const script = scripts[index]?.replace(/\s+/g, " ").trim();
+    const original = speech.text.slice(block.spokenStart, block.spokenEnd);
+    if (!script) {
+      push(
+        original,
+        Array.from(original, (_, at) => block.spokenStart + at),
+      );
+    } else {
+      const ends = SENTENCE_END.test(script) ? script : `${script}.`;
+      push(ends, rewrittenSources(ends, original, block.spokenStart));
+    }
+    blocks.push({ ...block, spokenStart, spokenEnd: text.length });
+  });
+  return {
+    text,
+    sources: spoken.map((at) => (at >= 0 ? (speech.sources[at] ?? ADDED) : ADDED)),
+    blocks,
+    formulas: speech.formulas,
+    named: speech.named,
+    original: { speech, spoken },
+  };
+}
+
+// A block's words are few, so they are matched exactly unless the block is huge.
+const MAX_MATCHED_PAIRS = 1_000_000;
+
+/** The `shown` word each `said` word is, or -1: the most words matched in order. */
+function matchedWords(said: ReadonlyArray<ComparedWord>, shown: ReadonlyArray<ComparedWord>) {
+  const columns = shown.length + 1;
+  const lengths = new Uint32Array((said.length + 1) * columns);
+  for (let i = said.length - 1; i >= 0; i--)
+    for (let j = shown.length - 1; j >= 0; j--)
+      lengths[i * columns + j] =
+        said[i]!.key === shown[j]!.key
+          ? lengths[(i + 1) * columns + j + 1]! + 1
+          : Math.max(lengths[(i + 1) * columns + j]!, lengths[i * columns + j + 1]!);
+  const anchors = Array.from(said, () => -1);
+  let i = 0;
+  let j = 0;
+  while (i < said.length && j < shown.length) {
+    if (said[i]!.key === shown[j]!.key) anchors[i++] = j++;
+    else if (lengths[(i + 1) * columns + j]! >= lengths[i * columns + j + 1]!) i++;
+    else j++;
+  }
+  return anchors;
+}
+
+/** The offset in the original speech each unit of `script` stands for; see above. */
+function rewrittenSources(script: string, original: string, offset: number) {
+  const said = comparedWords(script);
+  const shown = comparedWords(original);
+  const anchors =
+    said.length * shown.length <= MAX_MATCHED_PAIRS
+      ? matchedWords(said, shown)
+      : alignWords(said, shown);
+  const stands = Array.from(script, () => ADDED);
+  // Spreads a word over `start`..`end` of the original, first unit to first, last to last.
+  const cover = (word: ReadAloudTextRange, start: number, end: number) => {
+    const length = word.end - word.start;
+    for (let at = 0; at < length; at++)
+      stands[word.start + at] =
+        offset + start + (length > 1 ? Math.round((at * (end - 1 - start)) / (length - 1)) : 0);
+  };
+  said.forEach((word, index) => {
+    const anchor = anchors[index]!;
+    if (anchor >= 0) {
+      const match = shown[anchor]!;
+      if (match.end - match.start === word.end - word.start)
+        for (let at = 0; at < word.end - word.start; at++)
+          stands[word.start + at] = offset + match.start + at;
+      else cover(word, match.start, match.end);
+      return;
+    }
+    let before = -1;
+    for (let at = index - 1; at >= 0 && before < 0; at--) before = anchors[at]!;
+    let after = -1;
+    for (let at = index + 1; at < said.length && after < 0; at++) after = anchors[at]!;
+    const first = before + 1;
+    const last = after < 0 ? shown.length - 1 : after - 1;
+    const replaced =
+      first <= last
+        ? { start: shown[first]!.start, end: shown[last]!.end }
+        : (shown[after] ?? shown[before]);
+    if (replaced) cover(word, replaced.start, replaced.end);
+  });
+  return stands;
 }
 
 /** The first spoken block that ends after markdown offset `from`: where reading from it starts. */

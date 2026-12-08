@@ -8,6 +8,9 @@ import {
   SpeechSynthesisStream,
   SpeechMath,
   SpeechMathRequest,
+  SpeechScript,
+  SpeechScriptError,
+  SpeechScriptRequest,
   SpeechSynthesisTimings,
   SpeechSynthesisTimingsRequest,
 } from "./readAloud.ts";
@@ -923,6 +926,15 @@ export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
       payload: SpeechMathRequest,
       success: SpeechMath,
       error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    // Fork: rewrites a reply for listening with the environment's read aloud rewrite model.
+    HttpApiEndpoint.post("writeSpeechScript", "/api/voice/synthesis/script", {
+      headers: OptionalBearerHeaders,
+      payload: SpeechScriptRequest,
+      success: SpeechScript,
+      error: [...EnvironmentScopedOperationErrors, SpeechScriptError],
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(

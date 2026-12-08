@@ -166,6 +166,7 @@ export const readAloudController = createReadAloudController(
   },
   m,
   prepareReadAloudMath,
+  environmentReadAloud.rewrite,
 );
 
 function seekable(audio: HTMLAudioElement, seconds: number) {

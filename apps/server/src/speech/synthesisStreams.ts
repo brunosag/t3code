@@ -26,6 +26,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as CloudSpeech from "./CloudSpeech.ts";
 import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
 import * as SpeechAligner from "./SpeechAligner.ts";
+import * as SpeechCache from "./SpeechCache.ts";
 import {
   MP3_ENCODER_DELAY_SAMPLES,
   mp3Duration,
@@ -52,6 +53,35 @@ function joined(chunks: ReadonlyArray<Uint8Array>) {
     at += chunk.byteLength;
   }
   return bytes;
+}
+
+type CachedSpeech = {
+  readonly audio: Uint8Array;
+  readonly words: ReadonlyArray<SpeechSynthesisWord>;
+  readonly levels: ReadonlyArray<SpeechSynthesisLevel>;
+};
+
+// Fork: hosted speech is saved whole as a length-prefixed JSON header of timings, then the MP3.
+function encodeCachedSpeech({ audio, words, levels }: CachedSpeech) {
+  const header = new TextEncoder().encode(JSON.stringify({ words, levels }));
+  const bytes = new Uint8Array(4 + header.byteLength + audio.byteLength);
+  new DataView(bytes.buffer).setUint32(0, header.byteLength);
+  bytes.set(header, 4);
+  bytes.set(audio, 4 + header.byteLength);
+  return bytes;
+}
+
+function decodeCachedSpeech(bytes: Uint8Array): CachedSpeech | null {
+  try {
+    const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0);
+    const { words, levels } = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length)));
+    const audio = bytes.subarray(4 + length);
+    return Array.isArray(words) && Array.isArray(levels) && audio.length
+      ? { audio, words, levels }
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 type Job = {
@@ -107,6 +137,7 @@ const make = Effect.gen(function* () {
   const cloud = yield* CloudSpeech.CloudSpeech;
   const local = yield* LocalSpeechSynthesis.LocalSpeechSynthesis;
   const aligner = yield* SpeechAligner.SpeechAligner;
+  const cache = yield* SpeechCache.SpeechCache;
   const random = yield* SecureRandom.SecureRandom;
   const scope = yield* Effect.scope;
   const jobs = new Map<string, Job>();
@@ -122,10 +153,79 @@ const make = Effect.gen(function* () {
     if (job.alignment) yield* Fiber.interrupt(job.alignment);
   });
 
+  const register = Effect.fnUntraced(function* (job: Job) {
+    const token = yield* random.uuidV4();
+    jobs.set(token, job);
+    yield* expireWhenIdle(token, job).pipe(Effect.forkIn(scope));
+    return token;
+  });
+
+  // Fork: speech a hosted provider made is played again from the cache, which costs nothing.
+  const replay = Effect.fnUntraced(function* (cached: CachedSpeech, from: number) {
+    let audio = cached.audio;
+    let cut = 0;
+    const target = from > 0 ? cached.words.find((word) => word.end > from) : undefined;
+    const frame = target && mp3FrameAt(audio, target.startSeconds);
+    if (frame) {
+      audio = audio.subarray(frame.offset);
+      cut = frame.seconds;
+    }
+    const words =
+      cut > 0
+        ? cached.words
+            .filter((word) => word.end > from)
+            .map((word) => ({
+              ...word,
+              startSeconds: round(Math.max(0, word.startSeconds - cut)),
+              endSeconds: round(Math.max(0, word.endSeconds - cut)),
+            }))
+        : [...cached.words];
+    const levels =
+      cut > 0
+        ? cached.levels
+            .filter((level) => level.seconds >= cut)
+            .map((level) => ({ ...level, seconds: round(level.seconds - cut) }))
+        : [...cached.levels];
+    const duration = mp3Duration();
+    duration.push(audio);
+    return yield* register({
+      chunks: [audio],
+      words,
+      levels,
+      duration,
+      progress: yield* SubscriptionRef.make({
+        count: 1,
+        words: words.length,
+        levels: levels.length,
+        done: true,
+        timed: true,
+      }),
+      failed: false,
+      readers: 0,
+      everRead: false,
+      idle: 0,
+    });
+  });
+
   const start = Effect.fn("SpeechSynthesisStreams.start")(function* (
     provider: SpeechSynthesisProvider,
     request: SpeechSynthesisRequest,
   ) {
+    const cacheKey =
+      provider === "local"
+        ? null
+        : [
+            "read-aloud-audio",
+            provider,
+            request.model,
+            request.voice,
+            request.speed,
+            request.language,
+            request.text,
+          ];
+    const hit = cacheKey ? yield* cache.get(cacheKey) : null;
+    const cached = hit && decodeCachedSpeech(hit);
+    if (cached) return yield* replay(cached, request.from ?? 0);
     const source: Stream.Stream<
       CloudSpeech.SpeechSynthesisPart,
       SpeechSynthesisError | ServerSettingsError
@@ -324,12 +424,30 @@ const make = Effect.gen(function* () {
       Effect.ignore,
       Effect.forkIn(scope),
     );
+    // Only speech made from its start is saved; a lead-in's audio and timings are cut.
+    if (cacheKey && !lead)
+      yield* SubscriptionRef.changes(job.progress).pipe(
+        Stream.filter((progress) => progress.done && progress.timed),
+        Stream.runHead,
+        Effect.andThen(
+          Effect.suspend(() =>
+            job.failed || !job.chunks.length
+              ? Effect.void
+              : cache.set(
+                  cacheKey,
+                  encodeCachedSpeech({
+                    audio: joined(job.chunks),
+                    words: job.words,
+                    levels: job.levels,
+                  }),
+                ),
+          ),
+        ),
+        Effect.forkIn(scope),
+      );
     const synthesis = job.fiber;
     yield* Deferred.await(first).pipe(Effect.onInterrupt(() => Fiber.interrupt(synthesis)));
-    const token = yield* random.uuidV4();
-    jobs.set(token, job);
-    yield* expireWhenIdle(token, job).pipe(Effect.forkIn(scope));
-    return token;
+    return yield* register(job);
   });
 
   const read = (token: string, at?: number) =>

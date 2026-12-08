@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId } from "@t3tools/contracts";
+import { rewrittenReadAloudSpeech, type ReadAloudSpeech } from "@t3tools/shared/read-aloud";
 import {
   createReadAloudController,
   createReadAloudWarmup,
@@ -596,4 +597,54 @@ it("toggles a reply's reading: read, cancel while speech is made, stop, and resu
   expect(controller.getSnapshot().status).toBe("playing");
   await controller.toggle("1", "reply", settings);
   expect(controller.getSnapshot().status).toBe("idle");
+});
+
+it("reads a reply rewritten for listening and highlights the words it stands for", async () => {
+  const markdown = "Run `useThreadShell` now.";
+  const texts: string[] = [];
+  let emit: ((word: SpokenWord | null) => void) | undefined;
+  const playing = deferred<void>();
+  const finished = deferred<void>();
+  const rewrite = vi.fn(async (_markdown: string, speech: ReadAloudSpeech) =>
+    rewrittenReadAloudSpeech(speech, ["Run use thread shell now"]),
+  );
+  const controller = createReadAloudController(
+    async (text) => {
+      texts.push(text);
+      return {
+        play: async () => playing.resolve(),
+        pause: () => {},
+        stop: () => {},
+        finished: finished.promise,
+        words: (listener) => {
+          emit = listener;
+          return () => {
+            emit = undefined;
+          };
+        },
+      };
+    },
+    undefined,
+    undefined,
+    rewrite,
+  );
+  const settings = { ...DEFAULT_READ_ALOUD_SETTINGS, provider: "xai" as const };
+  const run = controller.start("1", markdown, settings);
+  await playing.promise;
+  expect(texts).toEqual(["Run use thread shell now."]);
+  const shell = texts[0]!.indexOf("shell");
+  emit?.({ start: shell, end: shell + 5 });
+  expect(controller.getHighlight()?.word).toMatchObject({
+    start: markdown.indexOf("useThreadShell"),
+    end: markdown.indexOf("useThreadShell") + "useThreadShell".length,
+    cue: { text: "useThreadShell" },
+  });
+  // Reading on from a word keeps the rewrite rather than asking for it again.
+  const now = controller.seek("1", markdown.indexOf("now"));
+  finished.resolve();
+  await now;
+  expect(texts.at(-1)).toBe("Run use thread shell now.");
+  expect(rewrite).toHaveBeenCalledTimes(1);
+  controller.stop();
+  await run;
 });

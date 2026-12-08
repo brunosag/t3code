@@ -74,6 +74,11 @@ vp test run "${test_scope[@]}" \
   apps/mobile/src/features/threads/thread-settings-sheet-state.test.ts \
   apps/mobile/src/features/usage/limitBarFill.test.ts \
   apps/server/src/speech/SpeechSynthesis.test.ts \
+  apps/server/src/speech/readAloudScript.test.ts \
+  apps/server/src/speech/SpeechCache.test.ts \
+  apps/server/src/speech/synthesisStreams.test.ts \
+  packages/shared/src/readAloud.test.ts \
+  packages/client-runtime/src/readAloud.test.ts \
   scripts/lib/cli-external-packages.test.ts \
   packages/client-runtime/src/modelSearch.test.ts \
   packages/client-runtime/src/state/sharedProviderSettings.test.ts \

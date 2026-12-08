@@ -142,6 +142,29 @@ export const SpeechMathRequest = Schema.Struct({
   /** The app's language; formulas are read in English where the environment has no rules for it. */
   language: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(16)),
 });
+/**
+ * Fork: a reply's spoken blocks (paragraphs, items, rows) as markdown, for the environment's
+ * rewrite model to turn into what a voice reads well.
+ */
+export const SpeechScriptRequest = Schema.Struct({
+  blocks: Schema.Array(Schema.String.check(Schema.isMaxLength(SPEECH_SYNTHESIS_MAX_TEXT))).check(
+    Schema.isMaxLength(2_000),
+  ),
+});
+/** Each block's script, in order; null keeps the block's own words. Null `blocks`: no rewrite. */
+export const SpeechScript = Schema.Struct({
+  blocks: Schema.NullOr(Schema.Array(Schema.NullOr(Schema.String))),
+});
+export type SpeechScript = typeof SpeechScript.Type;
+export class SpeechScriptError extends Schema.TaggedError<SpeechScriptError>()(
+  "SpeechScriptError",
+  { detail: Schema.String },
+  { httpApiStatus: 422 },
+) {
+  override get message() {
+    return this.detail;
+  }
+}
 /** The words for each formula, in order, as screen readers say them; null for one read as its TeX. */
 export const SpeechMath = Schema.Struct({ words: Schema.Array(Schema.NullOr(Schema.String)) });
 export type SpeechMath = typeof SpeechMath.Type;
@@ -177,6 +200,8 @@ export const SpeechSynthesisCatalog = Schema.Struct({
    */
   wordTimingModel: Schema.optionalKey(SpeechSynthesisModelInstall),
   error: Schema.optionalKey(Schema.String),
+  /** Fork: the environment rewrites replies for listening, through `SpeechScriptRequest`. */
+  rewritesReplies: Schema.optionalKey(Schema.Boolean),
   models: Schema.Array(
     Schema.Struct({
       id: Schema.String,

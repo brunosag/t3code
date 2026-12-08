@@ -7,6 +7,7 @@ import {
   CloudSpeechError,
   SPEECH_STREAM_PATH,
   SPEECH_SYNTHESIS_AUDIO_PATH,
+  SpeechScriptError,
   SpeechSynthesisError,
 } from "@t3tools/contracts";
 import type {
@@ -33,6 +34,7 @@ import { VoiceTranscriptionError } from "./transcription.ts";
 const INFERENCE_OR_DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
 const isCloudSpeechError = Schema.is(CloudSpeechError);
 const isSpeechSynthesisError = Schema.is(SpeechSynthesisError);
+const isSpeechScriptError = Schema.is(SpeechScriptError);
 type EnvironmentApiClient<G extends "voice" | "auth"> = Effect.Success<
   ReturnType<typeof makeEnvironmentHttpApiGroupClient<G>>
 >;
@@ -473,6 +475,23 @@ export const speakSpeechMath = (
         payload: { formulas: formulas.map(({ tex, display }) => ({ tex, display })), language },
       }),
   });
+
+/** Fork: a reply's spoken blocks rewritten for listening by the environment's rewrite model. */
+export const writeSpeechScript = (prepared: PreparedConnection, blocks: ReadonlyArray<string>) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    timeoutMs: 5 * 60_000,
+    path: (urls) => urls.writeSpeechScript(),
+    run: ({ client, headers }) => client.writeSpeechScript({ headers, payload: { blocks } }),
+  }).pipe(
+    Effect.mapError((error) =>
+      error._tag === "RemoteEnvironmentAuthFetchError" && isSpeechScriptError(error.cause)
+        ? error.cause
+        : error,
+    ),
+  );
 
 /** Loads the environment's local model ahead of playback; an empty model is its default. */
 export const prepareSpeechSynthesis = (prepared: PreparedConnection, model: string) =>

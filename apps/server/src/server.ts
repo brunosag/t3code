@@ -67,6 +67,7 @@ import { speechHttpApiLayer } from "./speech/http.ts";
 import * as OpenRouterSignIn from "./speech/OpenRouterSignIn.ts";
 import { speechStreamRouteLayer } from "./speech/stream.ts";
 import * as SpeechSynthesisStreams from "./speech/synthesisStreams.ts";
+import * as SpeechCache from "./speech/SpeechCache.ts";
 import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
@@ -1059,6 +1060,7 @@ const layerMakeRoutes = Layer.mergeAll(
           SpeechService.layer.pipe(Layer.provide(layerServerSettings)),
           SpeechAligner.layer.pipe(Layer.provideMerge(LocalSpeechSynthesis.layer)),
           MathSpeech.layer,
+          SpeechCache.layer,
         ).pipe(Layer.provide(SpeechModelStore.layer)),
       ),
     ),

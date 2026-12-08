@@ -38,6 +38,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
 import * as SpeechService from "./SpeechService.ts";
 import * as MathSpeech from "./MathSpeech.ts";
+import * as ReadAloudScript from "./readAloudScript.ts";
 import * as SpeechSynthesisStreams from "./synthesisStreams.ts";
 
 const MAX_TRANSCRIBE_BODY_BYTES = SpeechService.MAX_SPEECH_BYTES + SPEECH_MAX_OPTIONS_BYTES + 4;
@@ -148,6 +149,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
     });
     const synthesisStreams = yield* SpeechSynthesisStreams.SpeechSynthesisStreams;
     const mathSpeech = yield* MathSpeech.MathSpeech;
+    const readAloudScript = yield* ReadAloudScript.ReadAloudScript;
     const mapInstallError = <A, R>(
       effect: Effect.Effect<A, LocalSpeechSynthesis.LocalSynthesisInstallError, R>,
     ) =>
@@ -190,7 +192,15 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
                       failEnvironmentInternal("internal_error", error),
                   }),
                 );
-          return yield* withWordTiming(catalog);
+          const rewritesReplies = yield* readAloudScript.enabled;
+          return { ...(yield* withWordTiming(catalog)), rewritesReplies };
+        }),
+      )
+      .handle(
+        "writeSpeechScript",
+        Effect.fn("environment.voice.writeSpeechScript")(function* (args) {
+          yield* guard(args.endpoint.name);
+          return { blocks: yield* readAloudScript.write(args.payload.blocks) };
         }),
       )
       .handle(
@@ -510,4 +520,8 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
         }),
       );
   }),
-).pipe(Layer.provide(bodyLimit), Layer.provide(SpeechPostProcessing.layer));
+).pipe(
+  Layer.provide(bodyLimit),
+  Layer.provide(SpeechPostProcessing.layer),
+  Layer.provide(ReadAloudScript.layer),
+);

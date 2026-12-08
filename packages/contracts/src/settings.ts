@@ -1521,6 +1521,10 @@ export const ServerSettings = Schema.Struct({
   speechPostProcessingModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  // Fork: rewrites replies for listening before read aloud speaks them; null reads them as written.
+  readAloudRewriteModelSelection: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   // Fork: the model t3-one's read aloud starts with.
   readAloudGeminiModel: GeminiSpeechModel.pipe(
     Schema.withDecodingDefault(Effect.succeed("gemini-3.8-flash-tts" as const)),
@@ -2249,6 +2253,7 @@ export const ServerSettingsPatch = Schema.Struct({
   speechModelUnloadTimeout: Schema.optionalKey(SpeechModelUnloadTimeout),
   speechProjectCustomWords: Schema.optionalKey(SpeechCustomWords),
   speechPostProcessingModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  readAloudRewriteModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   readAloudGeminiModel: Schema.optionalKey(GeminiSpeechModel),
   projectAgentBrowserAccessOverrides: Schema.optionalKey(
     Schema.Record(ProjectId, Schema.NullOr(Schema.Boolean)),

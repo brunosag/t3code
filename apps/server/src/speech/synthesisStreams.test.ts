@@ -14,7 +14,13 @@ import * as TestClock from "effect/testing/TestClock";
 import * as CloudSpeech from "./CloudSpeech.ts";
 import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
 import * as SpeechAligner from "./SpeechAligner.ts";
+import * as SpeechCache from "./SpeechCache.ts";
 import * as SpeechSynthesisStreams from "./synthesisStreams.ts";
+
+const noSpeechCache = Layer.mock(SpeechCache.SpeechCache)({
+  get: () => Effect.succeed(null),
+  set: () => Effect.void,
+});
 
 const request: SpeechSynthesisRequest = {
   text: "Read this reply.",
@@ -27,12 +33,14 @@ const request: SpeechSynthesisRequest = {
 const withSource = (
   source: Stream.Stream<CloudSpeech.SpeechSynthesisPart, SpeechSynthesisError>,
   aligner: Partial<SpeechAligner.SpeechAligner["Service"]> = {},
+  cache: Layer.Layer<SpeechCache.SpeechCache> = noSpeechCache,
 ) =>
   SpeechSynthesisStreams.layer.pipe(
     Layer.provide(Layer.mock(CloudSpeech.CloudSpeech)({ stream: () => source })),
     Layer.provide(Layer.mock(LocalSpeechSynthesis.LocalSpeechSynthesis)({})),
     Layer.provide(Layer.mock(SpeechAligner.SpeechAligner)(aligner)),
     Layer.provide(SecureRandom.layerWebCrypto),
+    Layer.provide(cache),
   );
 
 const audio = (stream: Stream.Stream<Uint8Array> | undefined) =>
@@ -341,5 +349,52 @@ it.effect.each([
         ),
       ),
     );
+  }),
+);
+
+it.effect("plays hosted speech made before from the cache, from a word too", () =>
+  Effect.gen(function* () {
+    const frameSeconds = 1152 / 44100;
+    const frame = (marker: number) =>
+      Uint8Array.from({ length: 208 }, (_, index) =>
+        index === 0 ? 0xff : index === 1 ? 0xfb : index === 2 ? 0x50 : index === 3 ? marker : 0,
+      );
+    const words = [0, 5].map((start, index) => ({
+      start,
+      end: start + 4,
+      startSeconds: index * frameSeconds,
+      endSeconds: (index + 1) * frameSeconds,
+    }));
+    const made = vi.fn(() => Stream.make({ words }, frame(0), frame(1)));
+    const saved = new Map<string, Uint8Array>();
+    const stored = yield* Deferred.make<void>();
+    const cache = Layer.succeed(
+      SpeechCache.SpeechCache,
+      SpeechCache.SpeechCache.of({
+        get: (key) => Effect.sync(() => saved.get(JSON.stringify(key)) ?? null),
+        set: (key, bytes) =>
+          Effect.sync(() => saved.set(JSON.stringify(key), bytes)).pipe(
+            Effect.andThen(Deferred.succeed(stored, undefined)),
+          ),
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const streams = yield* SpeechSynthesisStreams.SpeechSynthesisStreams;
+      yield* audio(yield* streams.read(yield* streams.start("neon", request)));
+      yield* Deferred.await(stored);
+      const again = yield* streams.start("neon", request);
+      expect(yield* audio(yield* streams.read(again))).toEqual([...frame(0), ...frame(1)]);
+      expect(yield* streams.timings(again, 0)).toEqual({
+        words,
+        done: true,
+        durationSeconds: 2 * frameSeconds,
+      });
+      const fromWord = yield* streams.start("neon", { ...request, from: 5 });
+      expect(yield* audio(yield* streams.read(fromWord))).toEqual([...frame(1)]);
+      expect((yield* streams.timings(fromWord, 0)).words).toEqual([
+        { ...words[1], startSeconds: 0, endSeconds: Math.round(frameSeconds * 1000) / 1000 },
+      ]);
+      expect(made).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.provide(withSource(Stream.suspend(made), {}, cache)));
   }),
 );
