@@ -77,8 +77,8 @@ export function RunwayRow({
       {label}
       {bar}
       <span className="text-end">{percent}%</span>
-      <span className="hidden text-end whitespace-nowrap @lg/pool:block">{status}</span>
-      <span className="flex items-center justify-end gap-1 whitespace-nowrap text-muted-foreground">
+      <span className="hidden whitespace-nowrap @lg/pool:block">{status}</span>
+      <span className="flex items-center gap-1 whitespace-nowrap text-muted-foreground">
         {typeof reset === "number" ? (
           <>
             <RotateCwIcon aria-hidden className="size-2.5" />
@@ -88,7 +88,7 @@ export function RunwayRow({
           reset
         )}
       </span>
-      <span className="-my-1 flex items-center justify-end gap-1">{banked}</span>
+      <span className="-my-1 flex items-center gap-1">{banked}</span>
     </div>
   );
 }
@@ -134,9 +134,7 @@ export function ProviderRunway({
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const at = (time: number) => formatAt(time, timestampFormat, now);
   const { window, runway } = lead;
-  const reset = nextRefill(window, now);
   const out = window.remainingPercent === 0;
-  const runsOut = !out && runway?.out && runway.out.at < runway.to ? runway.out.at : null;
   const burn = burnText(runway);
   const safe = runway?.paced && !out ? runway.safe : null;
   return (
@@ -148,18 +146,9 @@ export function ProviderRunway({
             <span className="flex min-w-0 items-center text-muted-foreground">{account}</span>
           ) : null}
           {burn !== null ? (
-            <Stat label="Using" value={burn} warn={runway?.pace === "ahead" && runsOut === null} />
+            <Stat label="Using" value={burn} warn={runway?.pace === "ahead"} />
           ) : null}
           {safe ? <Stat label="Safe pace" value={`${formatRate(safe.perDay)}/day`} /> : null}
-          {out ? (
-            <Stat
-              label={reset !== undefined ? "Out until" : "Out"}
-              value={reset !== undefined ? at(reset) : ""}
-              warn
-            />
-          ) : runsOut !== null && runway?.pace !== "on" && runway?.pace !== "under" ? (
-            <Stat label="Runs out" value={at(runsOut)} warn />
-          ) : null}
         </div>
         <span className="flex h-7 shrink-0 items-center">{actions}</span>
       </header>
@@ -172,7 +161,7 @@ export function ProviderRunway({
           label={lead.label}
         />
       ) : null}
-      <div className="mt-5 grid grid-cols-[minmax(0,auto)_minmax(2rem,1fr)_auto_auto_auto] gap-x-4 gap-y-3.5 @lg/pool:grid-cols-[9rem_minmax(3rem,1fr)_auto_auto_auto_auto]">
+      <div className="mt-5 grid grid-cols-[minmax(0,auto)_minmax(2rem,1fr)_auto_auto_auto] gap-x-4 gap-y-3.5 @lg/pool:grid-cols-[9rem_minmax(3rem,1fr)_2.5rem_minmax(7rem,auto)_4.5rem_minmax(4rem,auto)]">
         {[lead, ...rows].map((row) => {
           const rowOut =
             row.window.remainingPercent > 0 && row.runway?.out && row.runway.out.at < row.runway.to
@@ -200,7 +189,7 @@ export function ProviderRunway({
                     color={color}
                     remaining={row.window.remainingPercent}
                     pace={row.window.paceRemainingPercent}
-                    size="limit"
+                    size={row === lead ? "limit" : "slim"}
                     label={`${row.label}: ${row.window.remainingPercent}% left`}
                   />
                 }
@@ -283,10 +272,24 @@ function RunwayChart({
         <div className="absolute inset-x-0 top-0 border-t border-dashed border-border/60" />
         <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-border/40" />
         {out && out.at < runway.to ? (
-          <div
-            className="absolute inset-y-0 bg-warning/10"
-            style={{ left: `${x(out.at)}%`, width: `${x(out.until) - x(out.at)}%` }}
-          />
+          <>
+            <div
+              className="absolute inset-y-0 bg-warning/10"
+              style={{ left: `${x(out.at)}%`, width: `${x(out.until) - x(out.at)}%` }}
+            />
+            <span
+              className={cn(
+                "absolute top-1.5 text-2xs font-medium whitespace-nowrap text-warning",
+                // It ends where the shaded stretch starts, unless that would run off the chart.
+                x(out.at) >= 25 ? "-translate-x-full pe-2" : "ps-2",
+              )}
+              style={{ left: `${x(out.at)}%` }}
+            >
+              {remaining > 0
+                ? `out ${formatAt(out.at, timestampFormat, now)}`
+                : `out until ${formatAt(out.until, timestampFormat, now)}`}
+            </span>
+          </>
         ) : null}
         <svg
           aria-hidden
