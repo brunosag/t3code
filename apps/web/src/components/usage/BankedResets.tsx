@@ -85,7 +85,7 @@ export function BankedTicket({
           className={cn(
             "size-3.5 shrink-0",
             urgent
-              ? "text-warning"
+              ? "text-warning-foreground"
               : cn("text-muted-foreground", quiet ? "opacity-55" : "opacity-75"),
           )}
         />
@@ -162,7 +162,9 @@ export function BankedResetButton({
                 <span className="text-muted-foreground">Never</span>
               ) : (
                 <>
-                  <span className={expiresSoon(at, now) ? "text-warning" : "text-foreground"}>
+                  <span
+                    className={expiresSoon(at, now) ? "text-warning-foreground" : "text-foreground"}
+                  >
                     in {formatExpiresIn(at - now)}
                   </span>
                   <span className="text-end text-muted-foreground">

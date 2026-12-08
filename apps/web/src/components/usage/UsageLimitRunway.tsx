@@ -105,7 +105,9 @@ function Stat({
   return (
     <span className="flex items-baseline gap-1.5 whitespace-nowrap">
       <span className="text-muted-foreground">{label}</span>
-      <span className={cn("font-medium", warn ? "text-warning" : "text-foreground")}>{value}</span>
+      <span className={cn("font-medium", warn ? "text-warning-foreground" : "text-foreground")}>
+        {value}
+      </span>
     </span>
   );
 }
@@ -198,7 +200,7 @@ export function ProviderRunway({
                 // The header already says when the lead limit runs out.
                 status={
                   row !== lead && rowOut !== null ? (
-                    <span className="text-warning/85">out {at(rowOut)}</span>
+                    <span className="text-warning-foreground">out {at(rowOut)}</span>
                   ) : (
                     <span className="text-muted-foreground">{burnText(row.runway)}</span>
                   )
@@ -273,24 +275,16 @@ function RunwayChart({
         <div className="absolute inset-x-0 top-0 border-t border-dashed border-border/60" />
         <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-border/40" />
         {out && out.at < runway.to ? (
-          <>
-            <div
-              className="absolute inset-y-0 bg-warning/10"
-              style={{ left: `${x(out.at)}%`, width: `${x(out.until) - x(out.at)}%` }}
-            />
-            <span
-              className={cn(
-                "absolute top-1.5 text-2xs font-medium whitespace-nowrap text-warning",
-                // It ends where the shaded stretch starts, unless that would run off the chart.
-                x(out.at) >= 25 ? "-translate-x-full pe-2" : "ps-2",
-              )}
-              style={{ left: `${x(out.at)}%` }}
-            >
-              {remaining > 0
-                ? `out ${formatAt(out.at, timestampFormat, now)}`
-                : `out until ${formatAt(out.until, timestampFormat, now)}`}
-            </span>
-          </>
+          // Hatched, not tinted: the stretch holds nothing, and a warning tint glares in light mode.
+          <div
+            className="absolute inset-y-0"
+            style={{
+              left: `${x(out.at)}%`,
+              width: `${x(out.until) - x(out.at)}%`,
+              backgroundImage:
+                "repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--foreground) 7%, transparent) 5px 6px)",
+            }}
+          />
         ) : null}
         <svg
           aria-hidden
@@ -346,6 +340,27 @@ function RunwayChart({
           className="absolute size-2 -translate-1/2 rounded-full ring-2 ring-background"
           style={{ left: `${x(now)}%`, top: `${y(remaining)}%`, backgroundColor: color }}
         />
+        {out && out.at < runway.to ? (
+          <>
+            <div
+              className="absolute bottom-0 size-1.5 -translate-x-1/2 translate-y-1/2 rounded-full bg-foreground ring-2 ring-background"
+              style={{ left: `${x(out.at)}%` }}
+            />
+            <span
+              className={cn(
+                "absolute bottom-3.5 flex items-baseline gap-1.5 rounded-full border border-border bg-background px-2 py-0.5 text-2xs whitespace-nowrap shadow-xs",
+                // Centred over where the line lands, hugging an edge it would cross.
+                x(out.at) > 88 ? "-translate-x-full" : x(out.at) < 12 ? "" : "-translate-x-1/2",
+              )}
+              style={{ left: `${x(out.at)}%` }}
+            >
+              <span className="text-muted-foreground">{remaining > 0 ? "Out" : "Out until"}</span>
+              <span className="font-medium text-foreground">
+                {formatAt(remaining > 0 ? out.at : out.until, timestampFormat, now)}
+              </span>
+            </span>
+          </>
+        ) : null}
         {refillTops.map((refill) => (
           <span
             key={refill.at}
