@@ -402,7 +402,7 @@ function RunwayChart({
                 ? // Hatched, not tinted: the stretch holds nothing, and a warning tint glares.
                   hatch(x(out.at), x(out.until)).map((stroke) => (
                     <Line
-                      key={stroke.x1}
+                      key={`${stroke.x1}:${stroke.y1}`}
                       {...stroke}
                       stroke={foreground}
                       strokeOpacity={0.09}
