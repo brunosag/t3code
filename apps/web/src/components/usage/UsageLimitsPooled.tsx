@@ -278,9 +278,9 @@ function AccountRow({
           color={color}
           remaining={remainingPercent(window)}
           pace={null}
-          size="slim"
+          size="hair"
           label={`${name}: ${remainingPercent(window)}% left`}
-          className="opacity-75"
+          className="opacity-60"
         />
       }
       percent={remainingPercent(window)}

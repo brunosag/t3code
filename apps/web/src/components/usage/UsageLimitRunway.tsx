@@ -178,7 +178,7 @@ export function ProviderRunway({
                   <span
                     className={cn(
                       "max-w-44 truncate",
-                      row === lead ? "font-medium text-foreground" : "text-foreground/80",
+                      row === lead ? "font-medium text-foreground" : "text-muted-foreground",
                     )}
                   >
                     {row.label}
@@ -189,7 +189,8 @@ export function ProviderRunway({
                     color={color}
                     remaining={row.window.remainingPercent}
                     pace={row.window.paceRemainingPercent}
-                    size={row === lead ? "limit" : "slim"}
+                    size={row === lead ? "limit" : "hair"}
+                    {...(row === lead ? {} : { className: "opacity-60" })}
                     label={`${row.label}: ${row.window.remainingPercent}% left`}
                   />
                 }
@@ -197,7 +198,7 @@ export function ProviderRunway({
                 // The header already says when the lead limit runs out.
                 status={
                   row !== lead && rowOut !== null ? (
-                    <span className="font-medium text-warning">out {at(rowOut)}</span>
+                    <span className="text-warning/85">out {at(rowOut)}</span>
                   ) : (
                     <span className="text-muted-foreground">{burnText(row.runway)}</span>
                   )
@@ -210,7 +211,7 @@ export function ProviderRunway({
                       : null
                 }
                 banked={row.banked}
-                className="text-foreground"
+                className={row === lead ? "text-foreground" : "text-muted-foreground"}
               />
               {row.accounts}
             </div>

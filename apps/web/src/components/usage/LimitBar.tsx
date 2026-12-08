@@ -7,6 +7,7 @@ const SIZE = {
   lead: { bar: "h-3", tick: "-inset-y-1 w-0.5" },
   limit: { bar: "h-1.5", tick: "-inset-y-[3px] w-[1.5px]" },
   slim: { bar: "h-1", tick: "-inset-y-0.5 w-px" },
+  hair: { bar: "h-0.5", tick: "-inset-y-[3px] w-px" },
 } as const;
 
 /** The lightness a colorless fill gets; colored fills sit below it (see `limitBarFill`). */
