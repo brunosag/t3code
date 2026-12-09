@@ -61,6 +61,7 @@ import {
   EllipsisIcon,
   EyeOffIcon,
   ExternalLinkIcon,
+  GaugeIcon,
   GripVerticalIcon,
   ListChecksIcon,
   UsersIcon,
@@ -75,8 +76,10 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
+import { InlineCodeText } from "../InlineCodeText";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import {
   Menu,
   MenuCheckboxItem,
@@ -352,7 +355,7 @@ function StaleReadings({ pool, now }: { readonly pool: LimitPool; readonly now: 
   const stale = staleLimitAccounts(pool.accounts, now);
   if (stale.length === 0) return null;
   return (
-    <div className="flex flex-col gap-1 px-1 text-xs text-muted-foreground">
+    <div className="flex flex-col gap-1 px-1 text-meta text-muted-foreground">
       {stale.map((account) => (
         <span key={account.key} className="flex flex-wrap items-center gap-x-1.5">
           <AccountName account={account} className="font-medium text-foreground" />
@@ -539,7 +542,7 @@ function PoolSection({
     return (
       <section className="flex items-center gap-2.5 border-t border-border/45 pt-5 first:border-t-0 first:pt-0">
         {providerIcon(pool)}
-        <span className="text-xs text-muted-foreground">
+        <span className="text-meta text-muted-foreground">
           {pool.windows.length === 0 && allOff
             ? "Every hub account is off."
             : "Every limit is hidden."}
@@ -782,16 +785,25 @@ export function UsageLimitsPooled({
     connectedIds.length > 0 ? (
       <ColabUsageSection environmentIds={connectedIds} view={view} now={now} />
     ) : null;
+  const hasLimits =
+    pools.length > 0 || externalLinks.length > 0 || quotaSources.length > 0 || hasColab;
   return (
-    <div className="flex flex-1 flex-col gap-8">
-      {pools.length === 0 &&
-      notices.length === 0 &&
-      externalLinks.length === 0 &&
-      quotaSources.length === 0 &&
-      !hasColab ? (
-        <p className="text-sm text-muted-foreground">
-          No provider on the selected environments reports subscription limits.
-        </p>
+    <div className="flex flex-1 flex-col gap-7">
+      {!hasLimits ? (
+        <>
+          <LimitNotices notices={notices} />
+          <Empty size="compact">
+            <GaugeIcon aria-hidden className="size-5.5 text-dim-foreground" />
+            <EmptyHeader>
+              <EmptyTitle>No limits to show</EmptyTitle>
+              <EmptyDescription>
+                {notices.length > 0
+                  ? "Sign in to a supported provider to view subscription limits here."
+                  : "No provider on the selected environments reports subscription limits."}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        </>
       ) : null}
       {view === "overview" ? (
         <UsageLimitsOverview
@@ -829,22 +841,25 @@ export function UsageLimitsPooled({
       )}
       {view === "overview" ? null : colab}
       {quotaSources.map((source) => (
-        <section key={source.key} className="space-y-3 rounded-xl border p-4">
-          <h2 className="text-sm font-medium">{source.label}</h2>
+        <section
+          key={source.key}
+          className="space-y-3 rounded-card border border-transparent surface-card-settings p-4"
+        >
+          <h2 className="text-label text-foreground">{source.label}</h2>
           {source.quotaAccounts?.map((account) => (
             <div key={account.id} className="space-y-1">
-              <h3 className="text-sm font-medium">{account.label}</h3>
+              <h3 className="text-label text-foreground">{account.label}</h3>
               {account.windows.map((window) => {
                 const reset = formatResetsIn(window, now);
                 return (
                   <div
                     key={window.id}
-                    className="flex justify-between gap-3 text-sm text-muted-foreground"
+                    className="flex justify-between gap-3 text-body text-muted-foreground"
                   >
                     <span>{window.label}</span>
-                    <span>
-                      {remainingPercent(window)}% left
-                      {reset ? ` · ${reset}` : ""}
+                    <span className="inline-flex items-baseline gap-2">
+                      <span>{remainingPercent(window)}% left</span>
+                      {reset ? <span>{reset}</span> : null}
                     </span>
                   </div>
                 );
@@ -856,7 +871,7 @@ export function UsageLimitsPooled({
       {externalLinks.map((link) => (
         <section
           key={link.url}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-transparent surface-card-settings p-4"
         >
           <div className="flex min-w-0 flex-1 items-center gap-3">
             {link.url === CHATGPT_USAGE_URL ? (
@@ -864,15 +879,15 @@ export function UsageLimitsPooled({
             ) : null}
             <div className="min-w-0 space-y-1">
               <h2 className="text-sm font-medium">{link.label}</h2>
-              <p className="text-xs break-words text-muted-foreground">
+              <p className="text-caption break-words text-muted-foreground">
                 {link.accounts.join(", ")}
               </p>
               {link.url === CHATGPT_USAGE_URL ? (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-meta text-muted-foreground">
                   View usage in ChatGPT with your connected account.
                 </p>
               ) : link.message ? (
-                <p className="max-w-xl text-xs text-muted-foreground">{link.message}</p>
+                <p className="max-w-xl text-meta text-muted-foreground">{link.message}</p>
               ) : null}
             </div>
           </div>
@@ -886,7 +901,7 @@ export function UsageLimitsPooled({
           </Button>
         </section>
       ))}
-      <LimitNotices notices={notices} />
+      {hasLimits ? <LimitNotices notices={notices} /> : null}
     </div>
   );
 }
@@ -898,7 +913,7 @@ function LimitNotices({ notices }: { readonly notices: readonly string[] }) {
       <AlertTriangleIcon />
       {notices.map((notice) => (
         <AlertTitle key={notice} className="break-words">
-          {notice}
+          <InlineCodeText text={notice} />
         </AlertTitle>
       ))}
     </Alert>

@@ -5,6 +5,7 @@ import {
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import { formatModelSlugName } from "@t3tools/shared/model";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT, plural, part } from "gt-react";
 import {
@@ -18,7 +19,7 @@ import {
   useState,
 } from "react";
 import { ChevronDownIcon } from "lucide-react";
-import { flushSync } from "react-dom";
+import { Kbd } from "../ui/kbd";
 import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
@@ -26,14 +27,8 @@ import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPick
 import { focusesModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
-import { ComposerFavoriteModels } from "./ComposerFavoriteModels";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
-import {
-  ModelEsque,
-  getComposerModelName,
-  getDisplayModelName,
-  getTriggerDisplayModelName,
-} from "./providerIconUtils";
+import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { takeOpenTarget, useComposerMenuProps } from "./composerEventScope";
@@ -94,11 +89,7 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
 }
 
 /** What a docked effort column needs from its picker: the model it serves. */
-export const DockedPickerContext = createContext<{
-  modelLabel: string;
-  /** Tutor's compact view: favorites beside the levels alone, options left to the full picker. */
-  compact: boolean;
-}>({ modelLabel: "", compact: false });
+export const DockedPickerContext = createContext<{ modelLabel: string }>({ modelLabel: "" });
 
 export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   environmentId: EnvironmentId | null;
@@ -122,8 +113,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   open?: boolean;
   popupAlign?: "start" | "end";
   triggerClassName?: string;
+  triggerVariant?: "toolbar" | "settings";
   triggerLabel?: string;
   triggerAriaLabel?: string;
+  /** Extra controls under the model list, such as the model's traits in settings. */
+  popupFooter?: ReactNode;
   onOpenChange?: (open: boolean) => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   /** Shows a + under the provider rail; the picker closes before this runs. */
@@ -168,12 +162,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const popupRef = useRef<HTMLDivElement | null>(null);
   const size = props.size ?? "sm";
   const docked = props.effortColumn !== undefined;
-  const [showAllModels, setShowAllModels] = useState(false);
-  const compact =
-    props.isComposerOwned === true &&
-    docked &&
-    props.selectedModels === undefined &&
-    !showAllModels;
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -190,13 +178,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     (activeEntry?.driverKind === "opencode" || activeEntry?.driverKind === "antigravity"
       ? undefined
       : selectedInstanceOptions[0]);
-  // The composer names its model in words alone, as Tutor does; the picker list keeps the logos.
-  const nameModel = props.isComposerOwned ? getComposerModelName : getTriggerDisplayModelName;
   const triggerTitle = selectedModel
-    ? nameModel(selectedModel, activeEntry?.driverKind)
+    ? getTriggerDisplayModelName(selectedModel, activeEntry?.driverKind)
     : props.model === ANTIGRAVITY_DEFAULT_MODEL
       ? gt`Choose model`
-      : props.model || gt`Choose model`;
+      : props.model
+        ? formatModelSlugName(props.model)
+        : gt`Choose model`;
   const withUnavailable = (model: string, isUnavailable: boolean | undefined) =>
     isUnavailable ? gt`${{ model }} (Unavailable)` : model;
   const triggerLabel = selectedModel
@@ -269,7 +257,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       ...selection,
       entry,
       label: model
-        ? withUnavailable(nameModel(model, entry?.driverKind), model.isUnavailable)
+        ? withUnavailable(getTriggerDisplayModelName(model, entry?.driverKind), model.isUnavailable)
         : selection.model,
       fullLabel: model
         ? withUnavailable(getDisplayModelName(model), model.isUnavailable)
@@ -302,13 +290,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const allModelNames = selectedEntries
     ? selectedEntries.map((selection) => selection.fullLabel).join(", ") || gt`Choose models`
     : undefined;
-  const triggerTooltipContent = [
-    props.triggerLabel ?? allModelNames ?? triggerLabel,
-    props.triggerDetail,
-    shortcutLabel,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const triggerTooltipContent = (
+    <span className="flex flex-col gap-1">
+      <span>{props.triggerLabel ?? allModelNames ?? triggerLabel}</span>
+      {props.triggerDetail ? <span>{props.triggerDetail}</span> : null}
+      {shortcutLabel ? <Kbd>{shortcutLabel}</Kbd> : null}
+    </span>
+  );
 
   const triggerText = props.triggerLabel ?? multipleLabel ?? triggerTitle;
   const triggerTextProps = {
@@ -381,7 +369,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         setIsMenuOpen(open);
       }}
       onOpenChangeComplete={(open) => {
-        if (!open) setShowAllModels(false);
         const target = takeOpenTarget(triggerRef.current);
         if (open && docked && target) openTarget(target);
       }}
@@ -397,6 +384,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               .filter(Boolean)
               .join(", ")}
             size={size}
+            variant={props.triggerVariant ?? "toolbar"}
             data-chat-provider-model-picker="true"
             data-composer-shortcut={props.triggerShortcuts}
             onClick={(event) => {
@@ -414,8 +402,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               props.compact
                 ? "max-w-42 shrink-0"
                 : !props.isComposerOwned && "max-w-48 sm:max-w-56",
-              // As tall as the mic and send buttons beside it.
-              props.isComposerOwned && "h-9 px-3",
               props.triggerClassName,
             )}
             disabled={props.disabled}
@@ -425,7 +411,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         <span
           className={cn("flex min-w-0 flex-1 items-center", size === "xs" ? "gap-1" : "gap-1.5")}
         >
-          {props.isComposerOwned || props.triggerLabel !== undefined ? null : selectedEntries ? (
+          {selectedEntries && props.triggerLabel === undefined ? (
             <span
               data-chat-provider-model-picker-icon
               className="flex shrink-0 items-center -space-x-1"
@@ -442,18 +428,18 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                       accentColor={selection.entry.accentColor}
                       acpRegistryAgentId={selection.entry.acpRegistryAgentId}
                       acpRegistryIconUrl={selection.entry.acpRegistryIconUrl}
-                      className="size-4 rounded-full bg-(--chat-composer-glass-surface,var(--background)) ring-2 ring-(--chat-composer-glass-surface,var(--background))"
+                      className="size-4 rounded-full bg-(--chat-composer-surface,var(--background)) ring-2 ring-(--chat-composer-surface,var(--background))"
                       iconClassName="size-4"
                     />
                   ) : null,
                 )}
               {selectedEntries.length > 3 ? (
-                <span className="relative z-30 flex size-4 items-center justify-center rounded-full bg-(--chat-composer-glass-surface,var(--background)) text-3xs ring-2 ring-(--chat-composer-glass-surface,var(--background))">
+                <span className="relative z-30 flex size-4 items-center justify-center rounded-full bg-(--chat-composer-surface,var(--background)) text-3xs ring-2 ring-(--chat-composer-surface,var(--background))">
                   +{selectedEntries.length - 3}
                 </span>
               ) : null}
             </span>
-          ) : activeEntry ? (
+          ) : activeEntry && props.triggerLabel === undefined ? (
             // Narrow compacted composers hide the provider icon before truncating the name.
             <span data-chat-provider-model-picker-icon className="contents">
               <ProviderInstanceIcon
@@ -464,7 +450,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
                 showBadge={showInstanceBadge}
                 className="size-4"
-                iconClassName={cn("size-4", props.activeProviderIconClassName)}
+                iconClassName={cn(
+                  props.triggerVariant === "settings" ? "size-3.5" : "size-[11px]",
+                  props.activeProviderIconClassName,
+                )}
                 indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
                 badgeClassName={cn(
                   "right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs",
@@ -484,15 +473,19 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             </SharedTooltipTrigger>
           )}
           {props.triggerSuffix}
-          {props.isComposerOwned ? (
-            <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-          ) : null}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">
               <T context="badge on a model that cannot be selected">Unavailable</T>
             </Badge>
           ) : null}
         </span>
+        {props.triggerVariant === "settings" ? (
+          <ChevronDownIcon
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground"
+            data-composer-control-chevron
+          />
+        ) : null}
       </PopoverTrigger>
       <PopoverPopup
         {...(props.isComposerOwned ? composerFloatingLayerProps : {})}
@@ -505,15 +498,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           };
         }}
         initialFocus={(openType) =>
-          compact
-            ? (popupRef.current?.querySelector<HTMLElement>(
-                '[data-favorite-model][aria-checked="true"]',
-              ) ??
-              popupRef.current?.querySelector<HTMLElement>("[data-favorite-model]") ??
-              popupRef.current)
-            : focusesModelPickerSearch(openType)
-              ? searchInputRef.current
-              : popupRef.current
+          focusesModelPickerSearch(openType) ? searchInputRef.current : popupRef.current
         }
         align={props.popupAlign ?? "start"}
         // Docked, the popup opens above the composer and slides over it when that space is short,
@@ -526,76 +511,28 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         touchBackdrop
       >
         {props.effortColumn ? (
-          <DockedPickerContext value={{ modelLabel: triggerTitle, compact }}>
-            {compact ? (
-              <div
-                data-model-picker-compact
-                className="grid max-h-(--available-height) w-[min(25rem,calc(100vw-1rem))] grid-cols-[minmax(0,1fr)_9.5rem]"
-              >
-                <ComposerFavoriteModels
-                  environmentId={props.environmentId}
-                  activeInstanceId={activeInstanceId}
-                  activeModel={selectedModel?.slug ?? props.model}
-                  lockedProvider={props.lockedProvider}
-                  lockedContinuationGroupKey={props.lockedContinuationGroupKey ?? null}
-                  instanceEntries={props.instanceEntries}
-                  modelOptionsByInstance={props.modelOptionsByInstance}
-                  getModelDisabledReason={(instanceId, model) =>
-                    props.disabled
-                      ? gt`Model picker is disabled`
-                      : (props.getModelDisabledReason?.(instanceId, model) ?? null)
-                  }
-                  onPick={handleInstanceModelChange}
-                  onShowAllModels={() => {
-                    flushSync(() => setShowAllModels(true));
-                    searchInputRef.current?.focus();
-                  }}
-                  onFocusEffort={() => void focusEffort("any")}
-                />
+          <DockedPickerContext value={{ modelLabel: triggerTitle }}>
+            <div className="flex max-h-(--available-height) flex-col">
+              {/* One fixed height, so a model with more options never resizes the popup. Short
+                  windows shrink it and keep the footer. */}
+              <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
+                {picker}
                 <div
                   data-model-picker-effort
-                  className="flex min-h-0 min-w-0 flex-col border-l border-border/70 bg-muted/40"
+                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
                   onKeyDown={(event) => {
                     if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
                       return;
                     event.preventDefault();
                     event.stopPropagation();
-                    popupRef.current
-                      ?.querySelector<HTMLElement>('[data-favorite-model][aria-checked="true"]')
-                      ?.focus();
+                    searchInputRef.current?.focus();
                   }}
                 >
                   {props.effortColumn}
                 </div>
               </div>
-            ) : (
-              <div className="flex max-h-(--available-height) flex-col">
-                {/* One fixed height, so a model with more options never resizes the popup. Short
-                  windows shrink it and keep the footer. */}
-                <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
-                  {picker}
-                  <div
-                    data-model-picker-effort
-                    className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
-                    onKeyDown={(event) => {
-                      if (
-                        event.key !== "ArrowLeft" ||
-                        event.altKey ||
-                        event.ctrlKey ||
-                        event.metaKey
-                      )
-                        return;
-                      event.preventDefault();
-                      event.stopPropagation();
-                      searchInputRef.current?.focus();
-                    }}
-                  >
-                    {props.effortColumn}
-                  </div>
-                </div>
-                {props.footer}
-              </div>
-            )}
+              {props.footer}
+            </div>
           </DockedPickerContext>
         ) : (
           picker
@@ -603,6 +540,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         {props.selectedModels === undefined && !docked ? (
           <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />
         ) : null}
+        {props.popupFooter}
       </PopoverPopup>
     </Popover>
   );

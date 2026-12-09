@@ -20,6 +20,7 @@ import {
 } from "./renderer";
 import symbolsFontUrl from "./fonts/SymbolsNerdFontMono-Regular.woff2?url";
 import { isMonospaceFamily } from "../../appearanceFonts";
+import { setWheelScroller, sidewaysWheelDelta } from "../../motion/gesture";
 import { observeResize } from "../../lib/observeResize";
 import { msg, onCurrentMessagesChange } from "gt-react";
 import { m } from "../../i18n/messages";
@@ -338,7 +339,7 @@ export function isTerminalCopyShortcut(
 ) {
   const keys = resolveEventKeys(event);
   if (keys.has("insert") && !isMacPlatform(platform)) {
-    return event.ctrlKey && !event.shiftKey && !event.metaKey;
+    return event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
   }
   if (!keys.has("c")) return false;
   return isMacPlatform(platform) ? event.metaKey : event.ctrlKey;
@@ -1813,7 +1814,7 @@ export class GhosttyTerminalSurface {
   };
 
   private readonly onWheel = (event: WheelEvent) => {
-    if (event.deltaY === 0) return;
+    if (sidewaysWheelDelta(event) !== 0 || event.deltaY === 0) return;
     event.preventDefault();
     const delta = terminalWheelDeltaRows(
       event,
@@ -1842,6 +1843,14 @@ export class GhosttyTerminalSurface {
     }
     this.scrollViewport(rows);
   }
+
+  /** Whether the wheel still does something here `dy`'s way; otherwise it switches workspaces. */
+  private readonly canWheelScroll = (dy: number) => {
+    if (this.core.isMouseTracking() || this.core.isAlternateScreen()) return true;
+    const state = this.readScrollbarState();
+    if (state === null) return false;
+    return dy < 0 ? state.offset > 0 : state.offset < state.total - state.len;
+  };
 
   private readonly onMouseDown = (event: MouseEvent) => {
     if (event.button === 0 || (event.button === 1 && isMiddleClickPastePlatform())) {
@@ -1946,9 +1955,11 @@ export class GhosttyTerminalSurface {
     this.canvas.addEventListener("pointerup", this.onPointerUp);
     this.canvas.addEventListener("pointercancel", this.onPointerUp);
     this.canvas.addEventListener("wheel", this.onWheel, { passive: false });
+    setWheelScroller(this.canvas, this.canWheelScroll);
     this.canvas.addEventListener("mousedown", this.onMouseDown);
     this.canvas.addEventListener("mouseup", this.onMouseUp);
     this.canvas.addEventListener("contextmenu", this.onContextMenu);
+    this.scrollbar.addEventListener("wheel", this.onWheel, { passive: false });
     this.scrollbar.addEventListener("pointerdown", this.onScrollbarPointerDown);
     this.scrollbar.addEventListener("pointermove", this.onScrollbarPointerMove);
     this.scrollbar.addEventListener("pointerup", this.onScrollbarPointerUp);
@@ -1976,9 +1987,11 @@ export class GhosttyTerminalSurface {
     this.canvas.removeEventListener("pointerup", this.onPointerUp);
     this.canvas.removeEventListener("pointercancel", this.onPointerUp);
     this.canvas.removeEventListener("wheel", this.onWheel);
+    setWheelScroller(this.canvas, null);
     this.canvas.removeEventListener("mousedown", this.onMouseDown);
     this.canvas.removeEventListener("mouseup", this.onMouseUp);
     this.canvas.removeEventListener("contextmenu", this.onContextMenu);
+    this.scrollbar.removeEventListener("wheel", this.onWheel);
     this.scrollbar.removeEventListener("pointerdown", this.onScrollbarPointerDown);
     this.scrollbar.removeEventListener("pointermove", this.onScrollbarPointerMove);
     this.scrollbar.removeEventListener("pointerup", this.onScrollbarPointerUp);

@@ -157,6 +157,47 @@ export function useVoiceTranscriptionDestination() {
   };
 }
 
+/**
+ * Why the composer mic cannot start yet, or null when it can or should not show at all
+ * (a browser that cannot capture audio has nothing to turn on).
+ */
+export function useSpeechUnavailableReason(speech: {
+  readonly available: boolean;
+  readonly status: EnvironmentSpeechStatus | null;
+}) {
+  const gt = useGT();
+  const hydrated = useClientSettingsHydrated();
+  const choice = useAudioChoice();
+  const grant = choice === "off" ? null : choice;
+  const destination = useVoiceTranscriptionDestination();
+  const environment = useEnvironment(destination.environmentId);
+  const connection = Option.getOrNull(usePreparedConnection(destination.environmentId));
+  const canCapture =
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof AudioWorkletNode !== "undefined";
+  if (!canCapture || speech.available) return null;
+  const where = destination.label;
+  if (destination.prepared) {
+    return speech.status?.supported === false ? speech.status.reason : gt`Checking voice input.`;
+  }
+  if (!hydrated) return gt`Loading voice settings.`;
+  if (!grant) return gt`Voice input is off. Turn it on in Settings > Voice.`;
+  if (!connection || !environment?.serverConfig) {
+    return where
+      ? gt`${{ destination: where }} is not connected. Check Settings > Voice.`
+      : gt`The voice destination is not connected. Check Settings > Voice.`;
+  }
+  if (environment.serverConfig.environment.capabilities.voiceTranscription !== true) {
+    return where
+      ? gt`${{ destination: where }} can't transcribe voice. Pick another destination in Settings > Voice.`
+      : gt`The voice destination can't transcribe voice. Pick another destination in Settings > Voice.`;
+  }
+  return where
+    ? gt`Voice input is not ready on ${{ destination: where }}. Check Settings > Voice.`
+    : gt`Voice input is not ready on the voice destination. Check Settings > Voice.`;
+}
+
 export function useEnvironmentSpeechInput(input: HookInput) {
   const navigate = useNavigate();
   const destination = useVoiceTranscriptionDestination();
@@ -384,7 +425,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   );
 
   const start = useStableCallback(async () => {
-    if (latestRef.current.input.disabled || (setup.open && setup.downloading)) return;
+    if (latestRef.current.input.disabled) return;
+    if (setup.downloading) {
+      setSetup((current) => ({ ...current, open: true }));
+      return;
+    }
     if (!grantId) {
       if (destination.offerFirstRunSetup && latestRef.current.input.offerSetup !== false)
         await navigate({ to: "/settings/voice", hash: "voice-transcription-destination" });
@@ -560,6 +605,16 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     start,
     submitAfterDictation,
     stop: useStableCallback(() => (owns && session ? session.stop() : Promise.resolve())),
+    /** Controls this draft's recording later, even once the editor shows another draft. */
+    bindRecording: useStableCallback(() => {
+      const owner = latestRef.current.input.ownerKey;
+      return {
+        stop: () => (session?.ownerKey === owner ? session.stop() : Promise.resolve()),
+        cancel: () => {
+          if (session?.ownerKey === owner) session.cancel();
+        },
+      };
+    }),
     cancel: useStableCallback(() => {
       startRequestRef.current += 1;
       setSetup(INITIAL_SETUP);

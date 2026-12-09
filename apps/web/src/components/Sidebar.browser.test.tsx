@@ -30,7 +30,7 @@ import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
@@ -44,6 +44,7 @@ import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
+  useLoadedServerConfigEnvironmentIds,
   useProjects,
   useQuietThreadShells,
   useServerConfigs,
@@ -84,13 +85,23 @@ vi.mock(import("../state/server"), async (original) => {
   ]);
   return { ...(await original()), primaryServerKeybindingsAtom: Atom.make(keybindings) };
 });
+vi.mock(import("../connection/catalog"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    environmentCatalog: {
+      ...actual.environmentCatalog,
+      catalogValueAtom: Atom.make({ isReady: true, entries: new Map() }) as never,
+    },
+  };
+});
 vi.mock("../commandPaletteBus", () => ({
   openCommandPalette: vi.fn(),
   isCommandPaletteOpen: () => false,
 }));
 vi.mock("./sidebar/SidebarChrome", () => ({
-  // The header's icons (search, projects, new thread) live in the chrome header's top row.
-  SidebarChromeHeader: ({ actions }: { actions?: ReactNode }) => actions ?? null,
+  SidebarChromeHeader: () => null,
   SidebarChromeFooter: () => null,
 }));
 
@@ -109,8 +120,42 @@ function project(id: string): Project {
 }
 
 describe("sidebar header new thread", () => {
+  it("does not render the thread list when terminal focus changes without held modifiers", async () => {
+    vi.mocked(useProjects).mockReturnValue([]);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: null,
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        <input aria-label="Outside" />
+        <div data-terminal-owner="drawer">
+          <input aria-label="Terminal" />
+        </div>
+      </SidebarProvider>,
+    );
+    await act(() =>
+      screen.container.querySelector<HTMLInputElement>('[aria-label="Outside"]')!.focus(),
+    );
+    vi.mocked(useProjects).mockClear();
+
+    await act(() =>
+      screen.container.querySelector<HTMLInputElement>('[aria-label="Terminal"]')!.focus(),
+    );
+    await act(() =>
+      screen.container.querySelector<HTMLInputElement>('[aria-label="Outside"]')!.focus(),
+    );
+
+    expect(useProjects).not.toHaveBeenCalled();
+  });
   it.each([
-    { mode: "normal", count: 2, shift: false, picker: true },
+    { mode: "normal", count: 2, shift: false, picker: false },
     { mode: "boring", count: 1, shift: false, picker: false },
   ] as const)("$mode sidebar, $count projects, shift=$shift: picker=$picker", async (scenario) => {
     using stack = new DisposableStack();
@@ -263,13 +308,35 @@ describe("sidebar render isolation", () => {
     document.body.append(terminal);
     stack.defer(() => terminal.remove());
     stack.defer(() => useTerminalUiStateStore.getState().setTerminalOpen(routeThreadRef, false));
-    await using screen = await render(
-      <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-      </SidebarProvider>,
+    const routeReveal = { observedKey: null, pendingKey: null };
+    // GTProvider keeps gt stable across renders, as in the app; without it every handler using gt is new.
+    const tree = () => (
+      <I18nProvider>
+        <SidebarProvider>
+          <Sidebar routeReveal={routeReveal} />
+        </SidebarProvider>
+      </I18nProvider>
     );
+    await using screen = await render(tree());
     await expect.element(screen.getByText("Thread 4").first()).toBeInTheDocument();
     const rowRenders = () => vi.mocked(SortableThreadRow).mock.calls.length;
+
+    // regression: a route read inside the settle handler gave every row a new onSettle on each sidebar render
+    const rowCalls = () => vi.mocked(SortableThreadRow).mock.calls.map(([props]) => props);
+    const beforeUnrelatedRender = rowRenders();
+    await screen.rerender(tree());
+    const changedHandlers = rowCalls()
+      .slice(beforeUnrelatedRender)
+      .flatMap((props) => {
+        const previous = rowCalls()
+          .slice(0, beforeUnrelatedRender)
+          .findLast((earlier) => earlier.sortableId === props.sortableId);
+        const before = new Map(Object.entries(previous ?? {}));
+        return Object.entries(props)
+          .filter(([name, value]) => typeof value === "function" && before.get(name) !== value)
+          .map(([name]) => `${props.sortableId} ${name}`);
+      });
+    expect(changedHandlers, "row handlers changed on an unrelated sidebar render").toEqual([]);
 
     using _timers = fakeTimers();
     const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
@@ -328,6 +395,9 @@ describe("sidebar render isolation", () => {
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     vi.mocked(useThreadRouteTarget).mockReset();
+    vi.mocked(useLoadedServerConfigEnvironmentIds).mockReturnValue(
+      new Set([activeProject.environmentId]),
+    );
     vi.mocked(useServerConfigs).mockReturnValue(
       new Map([
         [
@@ -347,6 +417,7 @@ describe("sidebar render isolation", () => {
       vi.mocked(useNowMinute).mockReset();
       vi.mocked(useProjects).mockReset();
       vi.mocked(useQuietThreadShells).mockReset();
+      vi.mocked(useLoadedServerConfigEnvironmentIds).mockReset();
       vi.mocked(useServerConfigs).mockReset();
       vi.mocked(readEnvironmentServerConfigLoaded).mockReset();
       vi.mocked(useOrchestrationCommand).mockReset();
@@ -493,6 +564,10 @@ describe("sidebar settled pagination", () => {
     );
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    // The redesign settles threads only for environments whose config has loaded.
+    vi.mocked(useLoadedServerConfigEnvironmentIds).mockReturnValue(
+      new Set([activeProject.environmentId]),
+    );
     vi.mocked(useServerConfigs).mockReturnValue(
       new Map([
         [
@@ -864,6 +939,9 @@ describe("sidebar thread card layout", () => {
     const serverConfig = {
       environment: { capabilities: {} },
     } as unknown as EnvironmentServerConfig;
+    vi.mocked(useLoadedServerConfigEnvironmentIds).mockReturnValue(
+      new Set([environmentId, remoteId]),
+    );
     vi.mocked(useServerConfigs).mockReturnValue(
       new Map([
         [environmentId, serverConfig],

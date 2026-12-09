@@ -35,20 +35,25 @@ export function getDisplayModelName(
   return stripLeadingQualifier(name, model.subProvider);
 }
 
+export function getProviderRowLabel(
+  providerDisplayName: string,
+  subProvider: string | undefined,
+): string {
+  const provider = providerDisplayName.trim();
+  const sub = subProvider?.trim();
+  if (!sub) {
+    return providerDisplayName;
+  }
+  if (provider && new RegExp(`^${escapeRegExp(provider)}\\s+\\S`, "i").test(sub)) {
+    return sub;
+  }
+  return sub;
+}
+
 export function getTriggerDisplayModelName(
   model: ModelEsque,
   driverKind: ProviderDriverKind | null | undefined,
 ): string {
   const shortName = resolveModelShortName(model, driverKind);
   return getDisplayModelName({ ...model, shortName }, { preferShortName: true });
-}
-
-/** The composer names a model without its version, as Tutor does: "Opus 5.5" reads "Opus". */
-export function getComposerModelName(
-  model: ModelEsque,
-  driverKind: ProviderDriverKind | null | undefined,
-): string {
-  const name = getTriggerDisplayModelName(model, driverKind);
-  const words = name.split(/\s+/u).filter((word) => !/^v?\d+(?:\.\d+)*$/iu.test(word));
-  return words.length > 0 ? words.join(" ") : name;
 }
