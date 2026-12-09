@@ -3,6 +3,8 @@ import {
   createVcsEnvironmentAtoms,
   createVcsStatusRevalidationAtomFamily,
 } from "@t3tools/client-runtime/state/vcs";
+import { WS_METHODS } from "@t3tools/contracts";
+import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import * as Equal from "effect/Equal";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -26,6 +28,11 @@ export const vcsEnvironment = {
   ...vcs,
   status: (target: Parameters<typeof vcs.status>[0]) => statusWithEquality(vcs.status(target)),
 };
+/** One answer, for a send that can't wait on the ref list's live query, which never settles. */
+export const listVcsRefsOnce = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:vcs:list-refs-once",
+  tag: WS_METHODS.vcsListRefs,
+});
 export const vcsActionManager = createVcsActionManager(connectionAtomRuntime);
 
 /** Only what a chat view reads, so changing file counts don't re-render it on every edit. */

@@ -4,7 +4,6 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
-import { readFirstVcsRefPage } from "../../state/queries";
 import { resolveDefaultWorktreeBaseBranch } from "../BranchToolbar.logic";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
@@ -111,7 +110,7 @@ import {
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { threadEnvironment } from "../../state/threads";
-import { vcsEnvironment } from "../../state/vcs";
+import { listVcsRefsOnce, vcsEnvironment } from "../../state/vcs";
 import { runMobileComposerTransition } from "./draftHeroTransition";
 import { useClientSettingsHydrated } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -418,6 +417,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const refreshLocalStatus = useAtomCommand(vcsEnvironment.refreshLocalStatusForPicker, {
     reportFailure: false,
   });
+  const listRefs = useAtomCommand(listVcsRefsOnce, { reportFailure: false });
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
   const clearComposerDraftContent = useComposerDraftStore((store) => store.clearComposerContent);
   const sendToMultipleModels = useMultipleModelSend({
@@ -797,13 +797,16 @@ export function useComposerSend(input: ComposerSendInput) {
         .getState()
         .getComposerDraft(composerDraftTarget);
       sendInFlightRef.current = true;
-      const refPage = await readFirstVcsRefPage(
-        activeProject.environmentId,
-        activeProject.workspaceRoot,
-      ).finally(() => {
+      const refPage = await listRefs({
+        environmentId: activeProject.environmentId,
+        input: { cwd: activeProject.workspaceRoot, limit: 100 },
+      }).finally(() => {
         sendInFlightRef.current = false;
       });
-      sendBranch = refPage?.isRepo ? resolveDefaultWorktreeBaseBranch(refPage.refs) : null;
+      sendBranch =
+        refPage._tag === "Success" && refPage.value.isRepo
+          ? resolveDefaultWorktreeBaseBranch(refPage.value.refs)
+          : null;
       if (
         composerDraftContentChanged(
           draftBeforeRefs,
