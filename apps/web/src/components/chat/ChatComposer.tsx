@@ -4138,7 +4138,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerAttachmentMediaRow === null &&
     composerAttachmentFileList === null &&
     (activeEditingQueuedAttachments === null || activeEditingQueuedAttachments.length === 0) &&
-    speechInput.state.phase === "idle" &&
     !speechInput.preview &&
     (providerInputSubmissionError ?? composerSubmissionError) === null;
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
