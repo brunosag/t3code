@@ -90,26 +90,29 @@ describe("Settings → T3 tools in orchestration instructions", () => {
 
   it("leaves no T3 guidance once every tool is off", () => {
     assert.deepEqual(t3CodeOrchestrationSections(true, TOOLS_OFF), []);
-    assert.isUndefined(t3OrchestrationSystemPrompt(true, true, TOOLS_OFF));
+    assert.isUndefined(t3OrchestrationSystemPrompt(true, true, true, TOOLS_OFF));
     assert.equal(
       t3OrchestrationPrompt({
         prompt: "Fix the build.",
         hasT3Mcp: true,
         hasDeviceTools: true,
+        hasBrowserTools: true,
         orchestrationDelivered: false,
         deviceInstructionsDelivered: false,
+        browserInstructionsDelivered: false,
         disabledAgentFeatures: TOOLS_OFF,
       }),
       "Fix the build.",
     );
   });
 
-  it("drops device guidance with the Devices feature", () => {
-    assert.include(t3OrchestrationSystemPrompt(true, true), T3_CODE_DEVICE_TOOL_INSTRUCTIONS);
-    assert.notInclude(
-      t3OrchestrationSystemPrompt(true, true, off("devices"))!,
-      "## T3 Code devices",
-    );
+  it("drops device and browser guidance with their features", () => {
+    const all = t3OrchestrationSystemPrompt(true, true, true)!;
+    assert.include(all, T3_CODE_DEVICE_TOOL_INSTRUCTIONS);
+    assert.include(all, "## T3 Code browser");
+    const trimmed = t3OrchestrationSystemPrompt(true, true, true, off("devices", "browser"))!;
+    assert.notInclude(trimmed, "## T3 Code devices");
+    assert.notInclude(trimmed, "## T3 Code browser");
   });
 
   it("re-sends ACP instructions when the setting changes, without what it turned off", () => {
@@ -117,6 +120,7 @@ describe("Settings → T3 tools in orchestration instructions", () => {
       interactionMode: "default" as const,
       hasT3Mcp: true,
       hasDeviceTools: true,
+      hasBrowserTools: true,
       toolExposure: "deferred-proxy" as const,
     };
     const first = t3AcpPromptWithInstructions({ prompt: "Go.", state });

@@ -173,6 +173,7 @@ export interface T3AcpInstructionState {
   readonly interactionMode: ProviderInteractionMode;
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
+  readonly hasBrowserTools: boolean;
   readonly toolExposure?: McpToolExposureMode | undefined;
   /** Settings → T3 tools switched off; a change re-sends the instructions without them. */
   readonly disabledAgentFeatures?: DisabledAgentFeatures | undefined;
@@ -190,6 +191,12 @@ export const hasDeviceGuidance = (
   disabled: DisabledAgentFeatures | undefined,
 ): boolean => hasDeviceTools && disabled?.has("devices") !== true;
 
+/** Browser guidance needs the session's preview capability and the Browser feature. */
+export const hasBrowserGuidance = (
+  hasBrowserTools: boolean,
+  disabled: DisabledAgentFeatures | undefined,
+): boolean => hasBrowserTools && disabled?.has("browser") !== true;
+
 /** ACP lacks system/developer fields; inject context on first prompt and tool/mode changes. */
 export function t3AcpPromptWithInstructions(input: {
   readonly prompt: string;
@@ -202,6 +209,7 @@ export function t3AcpPromptWithInstructions(input: {
     input.previousState?.interactionMode === input.state.interactionMode &&
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
+    input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
     input.previousState.toolExposure === input.state.toolExposure &&
     agentFeaturesKey(input.previousState.disabledAgentFeatures) ===
       agentFeaturesKey(input.state.disabledAgentFeatures)
@@ -215,7 +223,9 @@ export function t3AcpPromptWithInstructions(input: {
       : T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
     ...(hasT3Tools(input.state.hasT3Mcp, disabled)
       ? [
-          ...(on(disabled, "browser") ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
+          ...(hasBrowserGuidance(input.state.hasBrowserTools, disabled)
+            ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()]
+            : []),
           ...(hasDeviceGuidance(input.state.hasDeviceTools, disabled)
             ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS]
             : []),
@@ -230,10 +240,16 @@ export function t3AcpPromptWithInstructions(input: {
   return `<t3_code_instructions>\n${instructions.join("\n\n")}\n</t3_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean, disabled: DisabledAgentFeatures) =>
-  hasDeviceGuidance(hasDeviceTools, disabled)
-    ? `${t3CodeOrchestrationInstructions(disabled)}\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n`
-    : t3CodeOrchestrationInstructions(disabled);
+const orchestrationInstructions = (
+  hasDeviceTools: boolean,
+  hasBrowserTools: boolean,
+  disabled: DisabledAgentFeatures,
+) =>
+  t3CodeOrchestrationInstructions(disabled) +
+  (hasBrowserGuidance(hasBrowserTools, disabled)
+    ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n`
+    : "") +
+  (hasDeviceGuidance(hasDeviceTools, disabled) ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
 
 function prependT3OrchestrationInstructions(prompt: string, instructions: string): string {
   return `<t3_code_orchestration_instructions>${instructions.trim()}</t3_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -244,8 +260,10 @@ export function t3OrchestrationPrompt(input: {
   readonly prompt: string;
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
+  readonly hasBrowserTools: boolean;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
+  readonly browserInstructionsDelivered: boolean;
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
@@ -254,11 +272,16 @@ export function t3OrchestrationPrompt(input: {
   const disabled = input.disabledAgentFeatures ?? NO_DISABLED_FEATURES;
   if (!hasT3Tools(input.hasT3Mcp, disabled)) return input.prompt;
   const instructions = [
-    !input.orchestrationDelivered
-      ? orchestrationInstructions(input.hasDeviceTools, disabled)
-      : hasDeviceGuidance(input.hasDeviceTools, disabled) && !input.deviceInstructionsDelivered
-        ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
-        : undefined,
+    ...(input.orchestrationDelivered
+      ? [
+          hasBrowserGuidance(input.hasBrowserTools, disabled) && !input.browserInstructionsDelivered
+            ? T3_CODE_BROWSER_TOOL_INSTRUCTIONS
+            : undefined,
+          hasDeviceGuidance(input.hasDeviceTools, disabled) && !input.deviceInstructionsDelivered
+            ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
+            : undefined,
+        ]
+      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools, disabled)]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
@@ -269,9 +292,10 @@ export function t3OrchestrationPrompt(input: {
 export function t3OrchestrationSystemPrompt(
   hasT3Mcp: boolean,
   hasDeviceTools: boolean,
+  hasBrowserTools: boolean,
   disabled: DisabledAgentFeatures = NO_DISABLED_FEATURES,
 ): string | undefined {
   return hasT3Tools(hasT3Mcp, disabled)
-    ? orchestrationInstructions(hasDeviceTools, disabled)
+    ? orchestrationInstructions(hasDeviceTools, hasBrowserTools, disabled)
     : undefined;
 }

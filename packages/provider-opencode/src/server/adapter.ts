@@ -1160,6 +1160,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           t3OrchestrationSystemPrompt(
             hasT3Mcp,
             mcpSession?.capabilities?.has("device") === true,
+            mcpSession?.capabilities?.has("preview") === true,
             disabled,
           );
         if (hasT3Mcp) {

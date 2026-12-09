@@ -137,6 +137,8 @@ function layerTray(platform: NodeJS.Platform, activate = Effect.void, quit = Eff
         dispatchMenuAction: () => Effect.void,
         dispatchSnapShotEvent: () => Effect.void,
         zoomMain: () => Effect.void,
+        allowThreadPopout: () => Effect.void,
+        revealThreadPopout: () => Effect.void,
         syncAppearance: Effect.void,
       }),
     ),
