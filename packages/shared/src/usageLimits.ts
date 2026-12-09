@@ -1176,21 +1176,26 @@ export function bankedResets(account: LimitAccount): ReadonlyArray<BankedReset> 
     }));
 }
 
-/** Compact time to a reset's expiry: whole days, then hours, then minutes. */
+/** Time to a reset's expiry in its two largest units, as resets read: "2d 5h", "3h 12m", "8m". */
 export function formatExpiresIn(ms: number): string {
   const remaining = Math.max(0, ms);
-  if (remaining >= DAY) return `${Math.floor(remaining / DAY)}d`;
-  if (remaining >= HOUR) return `${Math.floor(remaining / HOUR)}h`;
-  return `${Math.max(1, Math.floor(remaining / MINUTE))}m`;
+  const days = Math.floor(remaining / DAY);
+  const hours = Math.floor((remaining % DAY) / HOUR);
+  const minutes = Math.floor((remaining % HOUR) / MINUTE);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${Math.max(1, minutes)}m`;
 }
 
-/** A reset's expiry date, such as "Sat, Nov 21", with the year when it isn't this year's. */
+/** A reset's expiry, such as "Sat, Nov 21, 2:30 PM", with the year when it isn't this year's. */
 export function formatExpiryDate(ms: number, now: number): string {
   const year = new Intl.DateTimeFormat(undefined, { year: "numeric" });
   return new Intl.DateTimeFormat(undefined, {
     weekday: "short",
     day: "numeric",
     month: "short",
+    hour: "numeric",
+    minute: "2-digit",
     ...(year.format(ms) === year.format(now) ? {} : { year: "numeric" }),
   }).format(ms);
 }
