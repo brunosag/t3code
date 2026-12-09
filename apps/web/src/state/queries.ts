@@ -35,8 +35,9 @@ import type {
   VcsRef,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
 import { m, type MessageResolver } from "../i18n/messages";
@@ -238,6 +239,23 @@ function vcsRefPageAtom(targetKey: string, cursor: number | undefined) {
       limit: VCS_REF_LIST_LIMIT,
     },
   });
+}
+
+/** The first page of a checkout's refs, as the branch picker lists them; null when it can't be read. */
+export function readFirstVcsRefPage(
+  environmentId: EnvironmentId,
+  cwd: string,
+): Promise<VcsListRefsResult | null> {
+  return Effect.runPromise(
+    AtomRegistry.getResult(
+      appAtomRegistry,
+      vcsRefPageAtom(JSON.stringify([environmentId, cwd, ""]), undefined),
+      { suspendOnWaiting: true },
+    ).pipe(
+      Effect.timeout("10 seconds"),
+      Effect.orElseSucceed(() => null),
+    ),
+  );
 }
 
 const EMPTY_VCS_REF_PAGES_ATOM = Atom.make<
