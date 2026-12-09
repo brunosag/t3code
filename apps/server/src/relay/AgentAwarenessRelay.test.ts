@@ -839,6 +839,7 @@ it.effect("publishes to the local push sink without a relay link", () =>
         register: unused,
         unregister: unused,
         publish: ({ state }) => Effect.sync(() => void local.push(state)),
+        dismiss: () => Effect.void,
         drain: Effect.void,
       }),
     );

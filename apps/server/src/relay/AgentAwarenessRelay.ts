@@ -155,6 +155,23 @@ function shouldPublishAgentAwarenessEvent(
   }
 }
 
+// fork: when the user has seen a thread — looked at it on any client, or settled, snoozed or
+// removed it — the server's own Android pushes take its alert off the phones.
+function threadSeenAt(event: OrchestrationV2DomainEvent): DateTime.Utc | null {
+  switch (event.type) {
+    case "thread.visit-recorded":
+    case "thread.visited":
+      return event.payload.lastVisitedAt ?? null;
+    case "thread.settled":
+    case "thread.snoozed":
+    case "thread.archived":
+    case "thread.deleted":
+      return event.occurredAt;
+    default:
+      return null;
+  }
+}
+
 export const makeAgentAwarenessPublishWorker = Effect.fnUntraced(function* <R>(
   publish: (threadId: ThreadId) => Effect.Effect<void, never, R>,
 ) {
@@ -1057,13 +1074,28 @@ export const make = Effect.gen(function* () {
       yield* forkParked(
         Stream.runForEach(threads.streamDomainEvents, (event) => {
           const threadId = eventThreadId(event);
+          const seenAt = Option.isSome(localPush) ? threadSeenAt(event) : null;
+          const dismiss =
+            seenAt === null || Option.isNone(localPush)
+              ? Effect.void
+              : serverEnvironment.getEnvironmentId.pipe(
+                  Effect.flatMap((environmentId) =>
+                    localPush.value.dismiss({ environmentId, threadId, seenAt }),
+                  ),
+                  Effect.ignore,
+                );
           if (!shouldPublishAgentAwarenessEvent(event)) {
-            return Effect.void;
+            return dismiss;
           }
-          return Effect.logDebug("agent activity publishing queued thread publish", {
-            eventType: event.type,
-            threadId,
-          }).pipe(Effect.andThen(enqueueThreadPublish(threadId)));
+          return dismiss.pipe(
+            Effect.andThen(
+              Effect.logDebug("agent activity publishing queued thread publish", {
+                eventType: event.type,
+                threadId,
+              }),
+            ),
+            Effect.andThen(enqueueThreadPublish(threadId)),
+          );
         }),
       );
     },

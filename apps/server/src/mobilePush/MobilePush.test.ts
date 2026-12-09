@@ -5,6 +5,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { RelayAgentActivityState } from "@t3tools/contracts/relay";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as KeyFormat from "effect/crypto/KeyFormat";
 import * as Signature from "effect/crypto/Signature";
 import * as Effect from "effect/Effect";
@@ -162,6 +163,59 @@ it.effect("replays the card on registration and alerts a completed run", () =>
       alert_group: JSON.stringify(["push-environment", THREAD_ID]),
     });
     assert.match(sent[2]?.data.alert_id ?? "", /^[0-9a-f]{64}$/);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+// fork: seeing a thread anywhere takes its alert off the phones.
+it.effect("dismisses a seen thread's alert and holds back alerts it has already seen", () =>
+  Effect.gen(function* () {
+    const { sent, start, writeCredentials } = yield* setup();
+    yield* writeCredentials;
+    const push = yield* start;
+    yield* push.register({
+      ...device,
+      preferences: { ...preferences, liveActivitiesEnabled: false },
+    });
+    yield* push.drain;
+    const environmentId = EnvironmentId.make("push-environment");
+    const group = JSON.stringify(["push-environment", THREAD_ID]);
+    const dismissals = () => sent.filter((s) => s.data.t3_kind === "agent_activity_dismiss");
+
+    yield* push.publish({ threadId: THREAD_ID, state: state("completed") });
+    yield* push.drain;
+    assert.isTrue(sent.at(-1)?.alert);
+
+    // A visit from before the alert leaves it.
+    const before = DateTime.makeUnsafe(Date.parse(NOW) - 1000);
+    yield* push.dismiss({ environmentId, threadId: THREAD_ID, seenAt: before });
+    yield* push.drain;
+    assert.equal(dismissals().length, 0);
+
+    const seen = DateTime.makeUnsafe(NOW);
+    yield* push.dismiss({ environmentId, threadId: THREAD_ID, seenAt: seen });
+    yield* push.dismiss({ environmentId, threadId: THREAD_ID, seenAt: seen });
+    yield* push.drain;
+    assert.equal(dismissals().length, 1);
+    assert.deepInclude(dismissals()[0], { alert: false, dismiss: true });
+    assert.deepInclude(dismissals()[0]?.data, {
+      device_id: "phone",
+      user_id: "t3-local",
+      alert_group: group,
+    });
+
+    // An alert the user has already seen is never sent.
+    const count = sent.length;
+    yield* push.publish({ threadId: THREAD_ID, state: state("failed") });
+    yield* push.drain;
+    assert.isFalse(sent.slice(count).some((s) => s.alert));
+
+    // After a restart, the first sighting clears whatever the phones may still show.
+    const restarted = yield* start;
+    const other = ThreadId.make("other-thread");
+    yield* restarted.dismiss({ environmentId, threadId: other, seenAt: seen });
+    yield* restarted.dismiss({ environmentId, threadId: other, seenAt: seen });
+    yield* restarted.drain;
+    assert.equal(dismissals().length, 2);
   }).pipe(Effect.provide(layerTest)),
 );
 

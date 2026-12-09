@@ -1,6 +1,7 @@
 // fork: the fork's Android app can't use T3 Connect, so this server pushes agent activity to the
 // devices that register with it, with the data upstream's relay sends (FcmDeliveries.process).
 import {
+  type EnvironmentId,
   MobilePushError,
   type MobilePushDeviceRegistration,
   type MobilePushRegistrationResult,
@@ -77,12 +78,15 @@ function androidAlertForState(
   const notification = notificationForActivity({ ...state, status: statusForPhase(state.phase) });
   return {
     alert_id: JSON.stringify([state.environmentId, state.threadId, state.phase, state.updatedAt]),
-    alert_group: JSON.stringify([state.environmentId, state.threadId]),
+    alert_group: alertGroup(state),
     alert_title: notification.title,
     alert_body: notification.body,
     alert_path: notification.deepLink,
   };
 }
+
+const alertGroup = (state: Pick<RelayAgentActivityState, "environmentId" | "threadId">) =>
+  JSON.stringify([state.environmentId, state.threadId]);
 
 function androidAlertForAggregate(input: {
   readonly previousAggregate: RelayAgentActivityAggregateState;
@@ -103,7 +107,7 @@ function androidAlertForAggregate(input: {
     const notification = notificationForActivity(first);
     return {
       alert_id: JSON.stringify([first.environmentId, first.threadId, first.phase, first.updatedAt]),
-      alert_group: JSON.stringify([first.environmentId, first.threadId]),
+      alert_group: alertGroup(first),
       alert_title: notification.title,
       alert_body: notification.body,
       alert_path: notification.deepLink,
@@ -127,7 +131,13 @@ type Job =
       readonly threadId: ThreadId;
       readonly state: RelayAgentActivityState | null;
     }
-  | { readonly _tag: "replay"; readonly deviceId: string };
+  | { readonly _tag: "replay"; readonly deviceId: string }
+  | {
+      readonly _tag: "dismiss";
+      readonly environmentId: EnvironmentId;
+      readonly threadId: ThreadId;
+      readonly seenAtMs: number;
+    };
 
 export class MobilePush extends Context.Service<
   MobilePush,
@@ -142,6 +152,15 @@ export class MobilePush extends Context.Service<
     readonly publish: (input: {
       readonly threadId: ThreadId;
       readonly state: RelayAgentActivityState | null;
+    }) => Effect.Effect<void>;
+    /**
+     * The user has seen the thread as of `seenAt` (looked at it on any client, settled, snoozed,
+     * or removed it): its alert leaves the phones, and no older alert for it is sent.
+     */
+    readonly dismiss: (input: {
+      readonly environmentId: EnvironmentId;
+      readonly threadId: ThreadId;
+      readonly seenAt: DateTime.Utc;
     }) => Effect.Effect<void>;
     readonly drain: Effect.Effect<void>;
   }
@@ -168,6 +187,13 @@ const make = Effect.gen(function* () {
   // and the receiver's seen-alert ids keep the first alerts after one from repeating.
   const deliveredAggregates = new Map<string, RelayAgentActivityAggregateState | null>();
   const devicesLock = yield* Semaphore.make(1);
+  // When each thread was last seen, and when its newest alert went out. A restart forgets both,
+  // so each thread's first sighting after one dismisses whatever alert the phones may still show.
+  const seenAtByThread = new Map<ThreadId, number>();
+  const alertedAtByThread = new Map<ThreadId, number>();
+  const dismissedSinceStart = new Set<ThreadId>();
+  const seenAsOf = (state: RelayAgentActivityState) =>
+    Date.parse(state.updatedAt) <= (seenAtByThread.get(state.threadId) ?? -Infinity);
 
   const saveDevices = Effect.fnUntraced(function* () {
     yield* writeFileStringAtomically({
@@ -230,7 +256,7 @@ const make = Effect.gen(function* () {
           preferences,
           nowMs,
         });
-      } else if (!isExpiredAgentActivityState(job.state, nowMs)) {
+      } else if (!isExpiredAgentActivityState(job.state, nowMs) && !seenAsOf(job.state)) {
         alert = androidAlertForState(job.state, preferences, nowMs);
       }
     }
@@ -259,7 +285,18 @@ const make = Effect.gen(function* () {
     });
     if (result.unregistered) {
       yield* removeUnregistered(device);
-    } else if (acknowledgeAggregate) {
+      return;
+    }
+    if (
+      alert &&
+      job.state &&
+      "alert_group" in alert &&
+      alert.alert_group === alertGroup(job.state)
+    ) {
+      alertedAtByThread.set(job.state.threadId, Date.parse(job.state.updatedAt));
+      dismissedSinceStart.delete(job.state.threadId);
+    }
+    if (acknowledgeAggregate) {
       deliveredAggregates.set(
         device.deviceId,
         preferences.liveActivitiesEnabled ? aggregate : null,
@@ -267,7 +304,61 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const dismissOn = Effect.fnUntraced(function* (
+    device: StoredDevice,
+    group: string,
+    serviceAccount: string,
+    nowMs: number,
+  ) {
+    const result = yield* sender.send({
+      serviceAccount,
+      token: device.token,
+      packageName: device.packageName,
+      alert: false,
+      dismiss: true,
+      data: {
+        t3_kind: "agent_activity_dismiss",
+        device_id: device.deviceId,
+        user_id: LOCAL_PUSH_USER_ID,
+        updated_at: String(nowMs),
+        alert_group: group,
+      },
+    });
+    if (result.unregistered) yield* removeUnregistered(device);
+  });
+
   const deliver = Effect.fn("MobilePush.deliver")(function* (job: Job) {
+    if (job._tag === "dismiss") {
+      const { threadId, seenAtMs } = job;
+      if (seenAtMs > (seenAtByThread.get(threadId) ?? -Infinity)) {
+        seenAtByThread.set(threadId, seenAtMs);
+      }
+      const alertedAt = alertedAtByThread.get(threadId);
+      const outstanding =
+        alertedAt !== undefined ? alertedAt <= seenAtMs : !dismissedSinceStart.has(threadId);
+      if (!outstanding) return;
+      alertedAtByThread.delete(threadId);
+      dismissedSinceStart.add(threadId);
+      if (devices.size === 0) return;
+      const serviceAccount = yield* readServiceAccount;
+      if (serviceAccount === null) return;
+      const nowMs = yield* Clock.currentTimeMillis;
+      const group = alertGroup(job);
+      yield* Effect.forEach(
+        [...devices.values()],
+        (device) =>
+          dismissOn(device, group, serviceAccount, nowMs).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("mobile push dismissal failed", {
+                deviceId: device.deviceId,
+                error: error.message,
+              }),
+            ),
+          ),
+        { concurrency: 4, discard: true },
+      );
+      return;
+    }
     if (job._tag === "state") {
       const previous = states.get(job.threadId);
       // Relay retries can hand over a state already taken.
@@ -347,6 +438,14 @@ const make = Effect.gen(function* () {
     }),
     publish: Effect.fn("MobilePush.publish")(function* (input) {
       yield* worker.enqueue({ _tag: "state", ...input });
+    }),
+    dismiss: Effect.fn("MobilePush.dismiss")(function* ({ environmentId, threadId, seenAt }) {
+      yield* worker.enqueue({
+        _tag: "dismiss",
+        environmentId,
+        threadId,
+        seenAtMs: DateTime.toEpochMillis(seenAt),
+      });
     }),
     drain: worker.drain,
   });

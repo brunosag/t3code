@@ -65,6 +65,8 @@ export class FcmSender extends Context.Service<
       readonly packageName: string;
       readonly data: Readonly<Record<string, string>>;
       readonly alert: boolean;
+      /** Clears a thread's alert: kept a day for a phone that is offline, and never collapsed into a card update. */
+      readonly dismiss?: boolean;
     }) => Effect.Effect<{ readonly unregistered: boolean }, FcmSendError>;
   }
 >()("t3/mobilePush/FcmSender") {}
@@ -150,8 +152,8 @@ const make = Effect.gen(function* () {
             data: input.data,
             android: {
               priority: "HIGH",
-              ttl: "300s",
-              ...(!input.alert ? { collapse_key: "t3-agent-activity" } : {}),
+              ttl: input.dismiss ? "86400s" : "300s",
+              ...(!input.alert && !input.dismiss ? { collapse_key: "t3-agent-activity" } : {}),
               restricted_package_name: input.packageName,
             },
           },
