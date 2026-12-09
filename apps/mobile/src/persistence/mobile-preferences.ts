@@ -26,7 +26,7 @@ import {
   type SidebarProjectGroupingMode,
   UsageProviderKind,
 } from "@t3tools/contracts";
-import { SurfaceStyle, ToolCallVisibility } from "@t3tools/contracts/settings";
+import { ToolCallVisibility } from "@t3tools/contracts/settings";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
@@ -156,7 +156,6 @@ export interface Preferences {
   readonly lightThemeId?: MobileThemeId;
   readonly darkThemeId?: MobileThemeId;
   readonly themeMode?: MobileThemeMode;
-  readonly surfaceStyle?: SurfaceStyle;
   readonly androidNavigationStyle?: AndroidNavigationStyle;
   readonly baseFontSize?: number;
   readonly fontId?: MobileFontId;
@@ -253,7 +252,6 @@ export class MobilePreferencesStore extends Context.Service<
 
 const isReadAloudSettings = Schema.is(ReadAloudSettings);
 const isToolCallVisibility = Schema.is(ToolCallVisibility);
-const isSurfaceStyle = Schema.is(SurfaceStyle);
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
 function sanitizePreferences(parsed: Preferences): Preferences {
@@ -271,7 +269,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     lightThemeId?: MobileThemeId;
     darkThemeId?: MobileThemeId;
     themeMode?: MobileThemeMode;
-    surfaceStyle?: SurfaceStyle;
     androidNavigationStyle?: AndroidNavigationStyle;
     baseFontSize?: number;
     fontId?: MobileFontId;
@@ -377,9 +374,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     parsed.themeMode === "dark"
   ) {
     preferences.themeMode = parsed.themeMode;
-  }
-  if (isSurfaceStyle(parsed.surfaceStyle)) {
-    preferences.surfaceStyle = parsed.surfaceStyle;
   }
   if (parsed.androidNavigationStyle === "one-ui" || parsed.androidNavigationStyle === "material") {
     preferences.androidNavigationStyle = parsed.androidNavigationStyle;

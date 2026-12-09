@@ -1,6 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { formatMcpServerDisplayName } from "@t3tools/client-runtime/work-log/presentation";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -92,7 +91,7 @@ function openMcpSignInSheet(target: SheetTarget) {
   }
   uikit().presentSheet(
     sheet,
-    mNow(msg`Sign in to ${{ server: formatMcpServerDisplayName(target.target.server) }}`),
+    mNow(msg`Sign in to ${{ server: target.target.server }}`),
     "",
     () => {},
     () => {

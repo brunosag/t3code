@@ -4,10 +4,7 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router";
-import { describe, expect, it, vi } from "vite-plus/test";
-
-// Importing the route also imports the diff viewer; its browser worker is unused by search.
-vi.mock("@pierre/diffs/worker/worker.js?worker", () => ({ default: vi.fn() }));
+import { describe, expect, it } from "vite-plus/test";
 
 import { Route as PullRequestsRoute } from "../../routes/_chat.pull-requests";
 
@@ -30,18 +27,9 @@ function matchedSearch(url: string) {
 }
 
 describe("pull requests route search", () => {
-  it("keeps a project member selection without narrowing to its server", () => {
-    const search = matchedSearch("/pull-requests?projectId=main&projectEnvironmentId=env-cups");
-    expect(search?.projectId).toBe("main");
-    expect(search?.projectEnvironmentId).toBe("env-cups");
-    expect(search?.environmentId).toBeUndefined();
-  });
-
   it("keeps a q that is text, including quoted digits", () => {
     expect(matchedSearch("/pull-requests?q=fix")?.q).toBe("fix");
     expect(matchedSearch("/pull-requests?q=%224089%22")?.q).toBe("4089");
-    expect(matchedSearch("/pull-requests?q=")?.q).toBeUndefined();
-    expect(matchedSearch("/pull-requests?q=null")?.q).toBeUndefined();
   });
 
   it("keeps valid filters, sort, number, and ids", () => {

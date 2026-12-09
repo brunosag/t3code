@@ -31,7 +31,7 @@ import {
   selectHistoryPageFromCursor,
   THREAD_HISTORY_PAGE_POLICY,
 } from "./threadHistoryPaging.ts";
-import { projectTurnItemForWire } from "@t3tools/shared/wireProjection";
+import { projectTurnItemForWire } from "./WireProjection.ts";
 
 vi.mock("@t3tools/shared/threadFindText", { spy: true });
 

@@ -9,7 +9,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { withHubLabel } from "@t3tools/client-runtime/usage-limit-controls";
 import { T, useGT, Var } from "gt-react";
-import { GaugeIcon, PlusIcon, XIcon } from "lucide-react";
+import { PlusIcon, XIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
@@ -30,7 +30,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AccountChip } from "../usage/AccountChip";
 import { AddUsageLimitSourceDialog } from "./AddUsageLimitSourceDialog";
 import { useSearchableSetting } from "./settingsSearch";
-import { SettingsEmptyState, SettingsRow, SettingsSection } from "./settingsLayout";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 const CLI_PROXY_NAME = "CLI Proxy";
 
@@ -76,11 +76,11 @@ export function UsageProviderSettings({
         headerAction={
           !readOnly ? (
             <div className="flex gap-2">
-              <Button size="xs" variant="secondary" onClick={() => setAdding("cliproxy")}>
+              <Button size="xs" variant="outline" onClick={() => setAdding("cliproxy")}>
                 <PlusIcon className="size-3" aria-hidden />
                 <T>Add hub</T>
               </Button>
-              <Button size="xs" variant="secondary" onClick={() => setAdding("http")}>
+              <Button size="xs" variant="outline" onClick={() => setAdding("http")}>
                 <PlusIcon className="size-3" aria-hidden />
                 <T>Add HTTP source</T>
               </Button>
@@ -89,13 +89,7 @@ export function UsageProviderSettings({
         }
       >
         {entries.length === 0 ? (
-          <div className="py-8">
-            <SettingsEmptyState
-              icon={<GaugeIcon />}
-              title={gt`No usage sources configured.`}
-              description={gt`Add a CLIProxyAPI hub or HTTP quota source to show extra quota next to your providers.`}
-            />
-          </div>
+          <SettingsRow title={gt`No usage sources configured.`} />
         ) : (
           entries.map(([id, source]) => {
             const kindLabel = source.kind === "http" ? gt`HTTP quota source` : CLI_PROXY_NAME;
@@ -108,13 +102,7 @@ export function UsageProviderSettings({
                 key={id}
                 title={
                   readOnly ? (
-                    <Tooltip>
-                      <TooltipTrigger render={<span tabIndex={0} />}>{label}</TooltipTrigger>
-                      <TooltipPopup>
-                        <span className="block">{kindLabel}</span>
-                        {label !== source.url ? <span className="block">{source.url}</span> : null}
-                      </TooltipPopup>
-                    </Tooltip>
+                    label
                   ) : (
                     <span className="block w-56 max-w-full">
                       <UsageHubNameInput
@@ -127,7 +115,10 @@ export function UsageProviderSettings({
                   )
                 }
                 description={
-                  source.enabled ? kindLabel : gt({ context: "provider status" })`Disabled`
+                  <span className="break-all">
+                    {source.enabled ? kindLabel : gt`${{ name: kindLabel }} · Disabled`}
+                    {label !== source.url ? ` · ${source.url}` : ""}
+                  </span>
                 }
                 control={
                   !readOnly ? (
@@ -139,7 +130,7 @@ export function UsageProviderSettings({
                 }
               >
                 {accounts.length > 0 ? (
-                  <div className="mt-3 flex flex-col border-t border-divider py-1">
+                  <div className="mt-3 flex flex-col border-t border-border/60 py-1">
                     {accounts.map((account) => {
                       const profile = source.accounts?.[account.id] ?? {};
                       return (
@@ -187,7 +178,7 @@ function UsageHubNameInput({
   const [draft, setDraft] = useState(name);
   return (
     <Input
-      size="settings"
+      size="sm"
       value={draft}
       placeholder={url}
       aria-label="Hub name"
@@ -228,7 +219,7 @@ function RemoveUsageProviderButton({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="secondary" />}>
+            <AlertDialogClose render={<Button variant="outline" />}>
               <T>Cancel</T>
             </AlertDialogClose>
             <Button
@@ -288,7 +279,6 @@ function UsageAccountProfileEditor({
   const fileInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(profile.name ?? "");
   const identity = account.email ?? account.id;
-  const chip = "size-7 text-meta";
 
   const save = (next: { readonly name?: string; readonly image?: string | undefined }) => {
     const nextName = (next.name ?? name).trim();
@@ -311,29 +301,26 @@ function UsageAccountProfileEditor({
 
   return (
     <div className="flex items-center gap-3 py-1.5">
-      {readOnly ? (
-        <AccountChip email={account.email ?? account.id} image={profile.image} className={chip} />
-      ) : (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="bare"
-                size="icon-sm-pill"
-                onClick={() => fileInput.current?.click()}
-                aria-label={`Choose an image for ${identity}`}
-              />
-            }
-          >
-            <AccountChip
-              email={account.email ?? account.id}
-              image={profile.image}
-              className={chip}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => fileInput.current?.click()}
+              aria-label={`Choose an image for ${identity}`}
+              className="shrink-0 cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default"
             />
-          </TooltipTrigger>
-          <TooltipPopup side="top">Choose image</TooltipPopup>
-        </Tooltip>
-      )}
+          }
+        >
+          <AccountChip
+            email={account.email ?? account.id}
+            image={profile.image}
+            className="size-8 text-xs"
+          />
+        </TooltipTrigger>
+        <TooltipPopup side="top">Choose image</TooltipPopup>
+      </Tooltip>
       <input
         ref={fileInput}
         type="file"
@@ -347,7 +334,7 @@ function UsageAccountProfileEditor({
       />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <Input
-          size="settings"
+          size="sm"
           value={name}
           placeholder="Name"
           aria-label={`Name for ${identity}`}
@@ -360,11 +347,9 @@ function UsageAccountProfileEditor({
             if (event.key === "Enter") event.currentTarget.blur();
           }}
         />
-        <span className="flex min-w-0 items-baseline gap-2 text-meta">
-          <span className="truncate text-muted-foreground">{identity}</span>
-          {account.plan ? (
-            <span className="shrink-0 text-dim-foreground">{account.plan}</span>
-          ) : null}
+        <span className="truncate text-xs text-muted-foreground">
+          {identity}
+          {account.plan ? ` · ${account.plan}` : ""}
         </span>
       </div>
       {profile.image && !readOnly ? (

@@ -42,7 +42,7 @@ export function heldComposerSendBannerItem(
     actions: (
       <Button
         size="xs"
-        variant="ghost-muted"
+        variant="ghost"
         onPointerDown={(event) => event.preventDefault()}
         onClick={input.onCancel}
       >

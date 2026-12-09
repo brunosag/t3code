@@ -357,7 +357,7 @@ export function buildThreadActionMenuItems(
             id: "filter-by-project" as const,
             label: state.projectFilter.isActive
               ? resolve(msg("Show all projects"))
-              : resolve(msg("Show only this project")),
+              : resolve(msg`Filter by ${{ project: state.projectFilter.label }}`),
             icon: "folder-tree",
           },
         ]

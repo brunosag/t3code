@@ -98,10 +98,7 @@ async function runOperation<T>(
     const code =
       typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
     throw new VoiceTranscriptionError({
-      code:
-        code === "unavailable" || code === "unsupported-locale" || code === "no-speech"
-          ? code
-          : fallbackCode,
+      code: code === "unavailable" || code === "unsupported-locale" ? code : fallbackCode,
       message:
         m(typeof code === "string" ? nativeErrorMessages[code] : undefined) ??
         (fallbackCode === "preparation-failed"

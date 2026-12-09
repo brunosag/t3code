@@ -68,6 +68,7 @@ vp test run "${test_scope[@]}" \
   apps/web/src/components/GitActionsControl.logic.test.ts \
   apps/web/src/pendingUserInput.test.ts \
   apps/web/src/components/Sidebar.logic.test.ts \
+  apps/web/src/components/tutorStyle.test.ts \
   apps/web/src/components/chat/MessagesTimeline.logic.test.ts \
   apps/web/src/keybindings.test.ts \
   apps/mobile/src/features/threads/thread-settings-sheet-state.test.ts \

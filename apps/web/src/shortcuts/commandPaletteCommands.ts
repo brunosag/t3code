@@ -3,21 +3,19 @@ import { msg, select } from "gt-react";
 
 import {
   dispatchCommandPalette,
-  leaveCommandPaletteOverlay,
   isCommandPaletteMounted,
   useCommandPaletteStore,
 } from "../commandPaletteStore";
 import { overlayModeForCommand } from "../components/CommandPalette.logic";
-import { notifyThemeSaveFailure } from "../components/CommandPaletteThemeItems";
+import { APPEARANCE_OPTIONS, notifyThemeSaveFailure } from "../components/CommandPaletteThemeItems";
 import { toggleThemeEditorForTheme } from "../components/settings/themeEditorStore";
 import { toastManager } from "../components/ui/toast";
-import { APPEARANCE_CHOICES, getThemeSnapshot, setAppearanceChoice } from "../hooks/useTheme";
+import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { m } from "../i18n/messages";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { type CommandHandler, type CommandScopeOptions, registerCommands } from "./dispatcher";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
-import { openLayerMatches } from "../lib/openLayers";
 
 function consume(event: KeyboardEvent): void {
   event.preventDefault();
@@ -65,7 +63,7 @@ export function installCommandPaletteCommands(
         if (!open || mode === "command") return false;
         consume(event);
         if (event.repeat) return;
-        leaveCommandPaletteOverlay();
+        dispatchCommandPalette({ _tag: "BackToCommand" });
       },
     },
   );
@@ -75,14 +73,10 @@ export function installCommandPaletteCommands(
       "appearance.cycle": (event) => {
         consume(event);
         if (event.repeat) return;
-        const { appearanceMode, blackChrome } = getThemeSnapshot();
-        const appearanceChoice =
-          appearanceMode === "light" && blackChrome ? "black-chrome" : appearanceMode;
-        const currentIndex = APPEARANCE_CHOICES.findIndex(
-          (option) => option.choice === appearanceChoice,
-        );
-        const next = APPEARANCE_CHOICES[(currentIndex + 1) % APPEARANCE_CHOICES.length]!;
-        if (!setAppearanceChoice(next.choice)) {
+        const { appearanceMode } = getThemeSnapshot();
+        const index = APPEARANCE_OPTIONS.findIndex((option) => option.mode === appearanceMode);
+        const nextMode = APPEARANCE_OPTIONS[(index + 1) % APPEARANCE_OPTIONS.length]!.mode;
+        if (!setAppearanceMode(nextMode)) {
           notifyThemeSaveFailure();
           return;
         }
@@ -90,11 +84,10 @@ export function installCommandPaletteCommands(
           id: "appearance-cycle",
           title: m(
             msg`${select(
-              { mode: next.choice === "black-chrome" ? "blackChrome" : next.choice },
+              { mode: nextMode },
               {
                 system: "Appearance: System",
                 light: "Appearance: Light",
-                blackChrome: "Appearance: Black chrome",
                 other: "Appearance: Dark",
               },
             )}`,
@@ -125,11 +118,7 @@ export function installCommandPaletteCommands(
     },
     {
       ...options,
-      when: (event) =>
-        isCommandPaletteShortcutEvent(event) &&
-        !openLayerMatches(
-          '[data-slot="dialog-popup"][data-open]:not([data-app-modal]), [data-slot="alert-dialog-popup"][data-open]',
-        ),
+      when: isCommandPaletteShortcutEvent,
       context: () => {
         const target = readRouteTarget();
         const threadRef = target?.kind === "server" ? target.threadRef : null;

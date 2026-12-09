@@ -117,7 +117,7 @@ function ReadAloudBarControls(props: {
               <Link
                 to="/$environmentId/$threadId"
                 params={source}
-                className="max-w-[35%] shrink-0 truncate text-label hover:underline"
+                className="max-w-[35%] shrink-0 truncate font-medium hover:underline"
               >
                 {sourceShell?.title?.trim() || gt`Other thread`}
               </Link>
@@ -137,7 +137,7 @@ function ReadAloudBarControls(props: {
             {away ? (
               <Badge
                 variant="info"
-                size="lg"
+                size="control"
                 render={<button type="button" onClick={returnToReadAloud} />}
               >
                 {away === "above" ? <ArrowUpIcon /> : <ArrowDownIcon />}
@@ -202,7 +202,7 @@ function ReadAloudTimeline({
     void readAloudController.seekSpoken(scrub);
   };
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-2 text-meta text-muted-foreground tabular-nums">
+    <span className="flex min-w-0 flex-1 items-center gap-2 text-muted-foreground text-xs tabular-nums">
       <span>{elapsed}</span>
       <input
         type="range"

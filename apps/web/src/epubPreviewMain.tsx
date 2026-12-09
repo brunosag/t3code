@@ -21,7 +21,7 @@ if (root) {
           {request ? (
             <OfficeFilePreview {...request} kind="epub" />
           ) : (
-            <p className="p-4 text-body">
+            <p className="p-4 text-sm">
               <T>The file is unavailable.</T>
             </p>
           )}

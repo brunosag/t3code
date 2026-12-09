@@ -89,12 +89,7 @@ vi.mock("~/state/use-atom-command", () => ({
             : () => Promise.resolve({ _tag: "Success", value: {} }),
 }));
 vi.mock("~/state/query", () => ({ formatEnvironmentQueryError: () => "Device failed" }));
-// The real closed-view store imports the right panel store back, so loading it would wait on this mock.
-vi.mock("~/closedViewStore", () => ({
-  useClosedViewStore: { getState: () => ({ remember: () => "" }) },
-}));
-vi.mock("~/rightPanelStore", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/rightPanelStore")>()),
+vi.mock("~/rightPanelStore", () => ({
   useRightPanelStore: {
     getState: () => ({
       byThreadKey: {},
@@ -113,10 +108,7 @@ vi.mock("~/rightPanelStore", async (importOriginal) => ({
 vi.mock("~/components/preview/agentOpenedPreviews", () => ({
   trackUserDeviceOpen: () => () => undefined,
 }));
-vi.mock("~/components/device/DeviceHostUpdates", () => ({
-  DeviceHostUpdates: () => null,
-  hasDeviceHostUpdates: () => false,
-}));
+vi.mock("~/components/device/DeviceHostUpdates", () => ({ DeviceHostUpdates: () => null }));
 vi.mock("~/components/device/DeviceWorkspace", () => ({
   DeviceWorkspace: ({ onPowerOff }: { onPowerOff: () => void }) => (
     <button onClick={onPowerOff}>Power off</button>
@@ -153,9 +145,16 @@ const deferred = () => {
 };
 
 let container: HTMLDivElement;
-// Fixed key and a changing threadRef, as the retained device surface mounts it.
+// Fixed key and a changing threadRef, as RightPanelSurfaceContent mounts it.
 const devicePanel = (threadRef: ScopedThreadRef, surface = picker) => (
-  <DevicePanel key="device-panel" mode="embedded" threadRef={threadRef} surface={surface} visible />
+  <DevicePanel
+    key="device-panel"
+    mode="embedded"
+    threadRef={threadRef}
+    surface={surface}
+    visible
+    onDismissSetup={() => undefined}
+  />
 );
 const startButton = () => container.querySelector<HTMLButtonElement>('[aria-label="Start Phone"]');
 const click = (button: HTMLButtonElement | null) =>

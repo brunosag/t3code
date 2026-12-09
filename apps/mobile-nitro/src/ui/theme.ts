@@ -1,7 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { ProjectIconColor } from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS, type SurfaceStyle } from "@t3tools/contracts/settings";
-import { resolveMobileSurfaceStyleTokens } from "@t3tools/shared/mobileSurfaceStyle";
 import {
   DEFAULT_MOBILE_THEME_ID,
   flattenThemeColor,
@@ -158,11 +156,7 @@ function withVisibleSelection(variables: MobileThemeVariables): MobileThemeVaria
 }
 
 /** apps/mobile's theme tokens for a color theme, under the names Nitro's components use. */
-function buildTheme(
-  themeId: ThemeId,
-  appearance: MobileThemeAppearance,
-  surfaceStyle: SurfaceStyle,
-) {
+function buildTheme(themeId: ThemeId, appearance: MobileThemeAppearance) {
   const baseVariables = getMobileThemeVariables(
     themeId === "material-you" ? DEFAULT_MOBILE_THEME_ID : themeId,
     appearance,
@@ -193,7 +187,6 @@ function buildTheme(
     clerkForegroundMuted: clerk["--color-foreground-muted"],
     clerkBorder: clerk["--color-border"],
     appearance,
-    surfaceTokens: resolveMobileSurfaceStyleTokens(surfaceStyle, v, appearance === "dark"),
     header: flattenThemeColor(v["--color-header"], v["--color-screen"]),
     headerForeground: v["--color-header-foreground"],
     composerSurface: v["--color-composer-surface"],
@@ -260,15 +253,11 @@ export type Theme = ReturnType<typeof buildTheme>;
 
 const cache = new Map<string, Theme>();
 
-export function themeFor(
-  themeId: ThemeId,
-  appearance: MobileThemeAppearance,
-  surfaceStyle = DEFAULT_CLIENT_SETTINGS.surfaceStyle,
-): Theme {
-  const key = `${themeId}:${appearance}:${surfaceStyle}`;
+export function themeFor(themeId: ThemeId, appearance: MobileThemeAppearance): Theme {
+  const key = `${themeId}:${appearance}`;
   let theme = cache.get(key);
   if (theme === undefined) {
-    theme = buildTheme(themeId, appearance, surfaceStyle);
+    theme = buildTheme(themeId, appearance);
     cache.set(key, theme);
   }
   return theme;
@@ -311,8 +300,7 @@ export function useTheme(): Theme {
   const themeId = useAtomValue(preferencesAtom, (preferences) =>
     appearance === "dark" ? preferences.darkThemeId : preferences.lightThemeId,
   );
-  const surfaceStyle = useAtomValue(preferencesAtom, (preferences) => preferences.surfaceStyle);
-  return themeFor(themeId, appearance, surfaceStyle);
+  return themeFor(themeId, appearance);
 }
 
 // apps/mobile's project monogram colors: Tailwind 500, on a 15% tint of itself.

@@ -4,7 +4,6 @@ import {
   type ProviderThreadId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { formatMcpServerDisplayName } from "@t3tools/client-runtime/work-log/presentation";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
 import { type KeyboardEvent } from "react";
@@ -14,7 +13,7 @@ import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { Button } from "../ui/button";
+import { InlineButton } from "../ui/button";
 import { useMcpSignInDialog } from "./McpSignInDialog";
 
 const stopRowToggle = (event: KeyboardEvent<HTMLElement>) => event.stopPropagation();
@@ -39,7 +38,6 @@ export function McpSignInAction({
   readonly noticeAt: number;
 }) {
   const gt = useGT();
-  const displayServer = formatMcpServerDisplayName(server);
   const allowed = useAtomValue(threadEnvironment.mcpSignInStart.permissionAtom(environmentId));
   const signedIn = useAtomValue(
     threadEnvironment.mcpSignedInAtom(environmentId, { threadId, server, noticeAt }),
@@ -53,7 +51,7 @@ export function McpSignInAction({
   const complete = useAtomCommand(threadEnvironment.mcpSignInComplete, { reportFailure: false });
   const input = { threadId, providerThreadId, server };
   const { begin, dialog } = useMcpSignInDialog({
-    server: displayServer,
+    server,
     start: async () => {
       const result = await start({ environmentId, input });
       return result._tag === "Failure"
@@ -72,16 +70,13 @@ export function McpSignInAction({
   return (
     <>
       {signedIn ? (
-        <span className="inline-flex h-6 shrink-0 items-center text-meta text-success-foreground">
+        <span className="shrink-0 text-sm text-success-foreground">
           <T>Signed in</T>
         </span>
       ) : (
         <>
-          <Button
-            type="button"
-            size="xs"
-            variant="secondary"
-            aria-label={gt`Sign in to ${{ server: displayServer }}`}
+          <InlineButton
+            aria-label={gt`Sign in to ${{ server }}`}
             onClick={(event) => {
               event.stopPropagation();
               void begin();
@@ -89,13 +84,10 @@ export function McpSignInAction({
             onKeyDown={stopRowToggle}
           >
             <T>Sign in</T>
-          </Button>
+          </InlineButton>
           {canDismiss && dismissedServers !== undefined && !dismissedServers.includes(server) ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost-muted"
-              aria-label={gt`Don't ask to sign in to ${{ server: displayServer }} again`}
+            <InlineButton
+              aria-label={gt`Don't ask to sign in to ${{ server }} again`}
               onClick={(event) => {
                 event.stopPropagation();
                 void updateSettings({
@@ -106,7 +98,7 @@ export function McpSignInAction({
               onKeyDown={stopRowToggle}
             >
               <T>Don't ask again</T>
-            </Button>
+            </InlineButton>
           ) : null}
         </>
       )}

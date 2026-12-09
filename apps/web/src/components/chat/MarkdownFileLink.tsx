@@ -13,10 +13,8 @@ import { useGT } from "gt-react";
 import { FolderIcon } from "lucide-react";
 
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
-import { beginLayoutContentDrag } from "../../layout/layoutDrag";
 import { readLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
-import { fileSurface } from "../../rightPanelStore";
 import { shouldOpenMarkdownFileLinkInEditor } from "../../markdown-links";
 import type { markdownFileCopyPaths } from "../../markdownFileHostPath";
 import { documentChipKindForFileName } from "../../pierre-icons";
@@ -51,7 +49,6 @@ interface MarkdownFileLinkProps {
   onOpen?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   onOpenInPanel: (panelPath: string, line: number | undefined) => void;
   resolveDragPath: () => Promise<string>;
-  resolvePanelPath: (panelPath: string) => string | Promise<string>;
   resolveCopyPaths: () => Promise<ReturnType<typeof markdownFileCopyPaths>>;
   openInEditorMenuLabel: string;
   onOpenInBrowser?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
@@ -79,7 +76,6 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   threadRef,
   onOpen,
   onOpenInPanel,
-  resolvePanelPath,
   openInEditorMenuLabel,
   onOpenInBrowser,
   onOpenMedia,
@@ -268,34 +264,18 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       const copyItems = markdownFileCopyMenuItems({ targetPath, workspaceRelativePath });
       const clicked = await api.contextMenu.show(
         [
-          ...(onOpenMedia
-            ? ([{ id: "preview-media", label: gt`Preview media`, icon: "eye" }] as const)
-            : []),
-          ...(onOpen
-            ? ([{ id: "open", label: openInEditorMenuLabel, icon: "pencil" }] as const)
-            : []),
+          ...(onOpenMedia ? ([{ id: "preview-media", label: gt`Preview media` }] as const) : []),
+          ...(onOpen ? ([{ id: "open", label: openInEditorMenuLabel }] as const) : []),
           ...(onOpenInBrowser
-            ? ([
-                {
-                  id: "open-in-browser",
-                  label: gt`Open in integrated browser`,
-                  icon: "globe",
-                },
-              ] as const)
+            ? ([{ id: "open-in-browser", label: gt`Open in integrated browser` }] as const)
             : []),
-          ...(onReveal && revealLabel
-            ? ([{ id: "reveal", label: revealLabel, icon: "folder-tree" }] as const)
-            : []),
+          ...(onReveal && revealLabel ? ([{ id: "reveal", label: revealLabel }] as const) : []),
           ...(onDownload && !isDirectory
             ? ([
-                {
-                  id: "download",
-                  label: gt({ context: "verb, saves a file" })`Download`,
-                  icon: "download",
-                },
+                { id: "download", label: gt({ context: "verb, saves a file" })`Download` },
               ] as const)
             : []),
-          ...copyItems.map(({ id, label }) => ({ id, label, icon: "copy" })),
+          ...copyItems.map(({ id, label }) => ({ id, label })),
         ] as const,
         position,
         source,
@@ -366,8 +346,6 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     canOpenInPanel,
   });
   const chipKind = documentChipKindForFileName(iconPath) ?? "mention";
-  const layoutDragThreadRef =
-    threadRef && panelPath && !useBrowserPrimaryAction && !nativeDrag.draggable ? threadRef : null;
 
   const tooltipContent = (
     <WorkspaceEntryTooltip path={iconPath} label={targetPath} environmentId={environmentId} />
@@ -382,7 +360,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       {...nativeDrag}
       kind={chipKind}
       dir="ltr"
-      render={<a href={href} {...(layoutDragThreadRef ? { draggable: false } : {})} />}
+      render={<a href={href} />}
       className={MARKDOWN_FILE_LINK_CLASS_NAME}
       data-markdown-copy={copyMarkdown}
       data-spoken-file={spoken ? "" : undefined}
@@ -405,15 +383,6 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       }}
       onContextMenu={handleContextMenu}
       onKeyDown={openContextMenuFromKeyboard}
-      onPointerDown={(event) => {
-        if (!layoutDragThreadRef || !panelPath) return;
-        beginLayoutContentDrag(event, {
-          kind: "surface",
-          threadRef: layoutDragThreadRef,
-          surface: fileSurface(panelPath, line ?? null, 0),
-          resolve: async () => fileSurface(await resolvePanelPath(panelPath), line ?? null, 0),
-        });
-      }}
     >
       <FileTagChipContent
         icon={
@@ -482,7 +451,6 @@ function areMarkdownFileLinkPropsEqual(
     previous.isAppBundle === next.isAppBundle &&
     previous.onOpen === next.onOpen &&
     previous.onOpenInPanel === next.onOpenInPanel &&
-    previous.resolvePanelPath === next.resolvePanelPath &&
     previous.openInEditorMenuLabel === next.openInEditorMenuLabel &&
     previous.onOpenInBrowser === next.onOpenInBrowser &&
     previous.onOpenMedia === next.onOpenMedia &&

@@ -360,7 +360,7 @@ const hoursLabel = (count: number, resolve: MessageResolver) =>
 const daysLabel = (count: number, resolve: MessageResolver) =>
   resolve(msg({ context: "days, abbreviated" })`${{ count }}d`);
 
-export function relativeElapsedLabel(elapsedMs: number, resolve: MessageResolver): string {
+function relativeElapsedLabel(elapsedMs: number, resolve: MessageResolver): string {
   const seconds = Math.floor(elapsedMs / 1000);
   if (seconds < 60) return resolve(msg("just now"));
   const minutes = Math.floor(seconds / 60);

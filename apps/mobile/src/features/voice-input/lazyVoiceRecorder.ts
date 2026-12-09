@@ -66,16 +66,13 @@ export function createLazyVoiceRecorder<TStatus, TRecorderState>(input: {
     subscription?.remove();
     subscription = null;
     retired = released;
-    void pending
-      .then(() => {
-        try {
-          if (retired === released) retiredUri = released.uri;
-        } finally {
-          if (retired === released) retired = null;
-          released.release();
-        }
-      })
-      .catch(() => {});
+    void pending.then(() => {
+      if (retired === released) {
+        retiredUri = released.uri;
+        retired = null;
+      }
+      released.release();
+    });
   };
 
   return {

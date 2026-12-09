@@ -4,15 +4,11 @@ import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-
+import { ComposerContextPermissions } from "../ComposerContextPermissions";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { focusRequestedPermission, useComposerMenuProps } from "./composerEventScope";
-import { ComposerFooterModeControls, ComposerPermissionsSection } from "./ComposerFooterControls";
-import {
-  resolveRuntimeModeOption,
-  resolveRuntimeModeOptions,
-  runtimeModeOptions,
-} from "./runtimeModeConfig";
+import { ComposerPermissionsSection } from "./ComposerFooterControls";
+import { resolveRuntimeModeOption, runtimeModeOptions } from "./runtimeModeConfig";
 
 const options = runtimeModeOptions.map((mode) => resolveRuntimeModeOption(mode));
 
@@ -68,12 +64,12 @@ it("reaches Permissions with arrow keys, previews, and picks with Enter", async 
 function ContextPermissions() {
   const [mode, setMode] = useState<RuntimeMode>("full-access");
   return (
-    <ComposerFooterModeControls
+    <ComposerContextPermissions
+      environmentId={null}
       runtimeMode={mode}
-      runtimeModeOptions={resolveRuntimeModeOptions(
-        ["approval-required", "full-access"],
-        undefined,
-      )}
+      supportedRuntimeModes={["approval-required", "full-access"]}
+      instanceId={undefined}
+      cwd={null}
       onRuntimeModeChange={setMode}
     />
   );

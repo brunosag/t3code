@@ -4,6 +4,7 @@ import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-groupi
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { memo } from "react";
 
 import { cn } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -12,7 +13,6 @@ import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
-import { SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const FOLDER_DOT_CLASS_NAME = {
@@ -39,7 +39,7 @@ export function sidebarFolderRowId(projectKey: string) {
  * count and chevron, with the count only while closed and a status dot whenever hidden
  * threads need you.
  */
-export function SidebarProjectFolderHeader(props: {
+export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
@@ -76,8 +76,7 @@ export function SidebarProjectFolderHeader(props: {
       data-testid="sidebar-project-folder"
       className="group/project-folder relative mt-2 list-none first:mt-0"
     >
-      <SidebarMenuButton
-        size="project"
+      <button
         type="button"
         data-sidebar-row={rowId}
         aria-expanded={!collapsed}
@@ -90,13 +89,14 @@ export function SidebarProjectFolderHeader(props: {
             contextMenuSourceOf(event),
           );
         }}
+        className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <ProjectFavicon
           project={group}
           fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
           className="size-4 shrink-0"
         />
-        <span className="min-w-0 flex-1 truncate text-label text-sidebar-foreground/90">
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
           {group.displayName}
         </span>
         {dot ? (
@@ -113,7 +113,7 @@ export function SidebarProjectFolderHeader(props: {
           )}
         >
           {hasCount ? (
-            <span className="text-meta tabular-nums text-dim-foreground group-hover/project-folder:invisible group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:invisible">
+            <span className="text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:invisible">
               {hiddenThreads.length}
             </span>
           ) : null}
@@ -121,11 +121,11 @@ export function SidebarProjectFolderHeader(props: {
         <ChevronDownIcon
           aria-hidden
           className={cn(
-            "size-3 shrink-0 text-dim-foreground transition-transform",
+            "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
             collapsed && "-rotate-90",
           )}
         />
-      </SidebarMenuButton>
+      </button>
       {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
       <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
         <SharedTooltipTrigger
@@ -151,4 +151,4 @@ export function SidebarProjectFolderHeader(props: {
       </span>
     </li>
   );
-}
+});

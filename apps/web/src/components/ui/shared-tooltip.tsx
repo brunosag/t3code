@@ -21,7 +21,6 @@ import {
   type SafePolygonSide,
 } from "~/lib/safePolygon";
 
-import { isReturningFocus } from "./focus-return";
 import {
   Tooltip,
   TooltipPopup,
@@ -441,7 +440,7 @@ export function useSharedTooltip(
   return {
     // Touch never opens it, as Base UI's mouseOnly trigger; taps also send compatibility mouse events.
     onPointerEnter: (event) => {
-      if (event.pointerType === "touch" || !enabled || scrollTracker?.suppressHover()) return;
+      if (event.pointerType === "touch" || !enabled) return;
       const trigger = event.currentTarget;
       anchorRef.current = trigger;
       // Scrolling the timeline closes it, as it does a TooltipTrigger's.
@@ -459,7 +458,6 @@ export function useSharedTooltip(
       }),
     // Keyboard focus shows it at once, as Base UI does.
     onFocus: (event) => {
-      if (isReturningFocus(event.currentTarget.ownerDocument)) return;
       // A wrapper's handler sees focus bubble from the control inside it, so check the focused element.
       const focused = event.target instanceof Element ? event.target : event.currentTarget;
       if (enabled && focused.matches(":focus-visible")) {

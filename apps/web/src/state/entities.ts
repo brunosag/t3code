@@ -23,7 +23,6 @@ import {
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 import type {
   EnvironmentId,
-  HostPressure,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2RemoteTaskChild,
   OrchestrationV2ThreadShell,
@@ -32,15 +31,10 @@ import type {
   TurnItemId,
 } from "@t3tools/contracts";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
-import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentProjects } from "./projects";
-import {
-  environmentHostPressureAtom,
-  environmentHostPressuresAtom,
-  environmentPresentations,
-} from "./presentation";
+import { environmentPresentations } from "./presentation";
 import { environmentServerConfigsAtom } from "./server";
 import {
   allEnvironmentProjectSnapshotsReadyAtom,
@@ -111,34 +105,12 @@ export function useProjects(): ReadonlyArray<EnvironmentProject> {
   return useAtomValue(environmentProjects.projectsAtom);
 }
 
-const loadedServerConfigEnvironmentIdsAtom = Atom.make((get) => {
-  const configs = get(environmentPresentations.serverConfigsAtom);
-  const previous = Option.getOrNull(get.self<ReadonlySet<EnvironmentId>>());
-  if (
-    previous !== null &&
-    previous.size === configs.size &&
-    [...previous].every((environmentId) => configs.has(environmentId))
-  ) {
-    return previous;
-  }
-  return new Set(configs.keys());
-}).pipe(Atom.withLabel("web-loaded-server-config-environment-ids"));
-
-/** Providers and host pressure are left out; read them with their dedicated hooks. */
+/**
+ * Providers and host pressure are left out; read them with `useEnvironmentProviders()` and
+ * `environmentHostPressureAtom`.
+ */
 export function useServerConfigs() {
   return useAtomValue(environmentPresentations.serverConfigsAtom);
-}
-
-export function useLoadedServerConfigEnvironmentIds(): ReadonlySet<EnvironmentId> {
-  return useAtomValue(loadedServerConfigEnvironmentIdsAtom);
-}
-
-export function useHostPressures(): ReadonlyMap<EnvironmentId, HostPressure> {
-  return useAtomValue(environmentHostPressuresAtom);
-}
-
-export function useHostPressure(environmentId: EnvironmentId): HostPressure | undefined {
-  return useAtomValue(environmentHostPressureAtom(environmentId));
 }
 
 export function useThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
@@ -393,15 +365,6 @@ export function readThreadShell(ref: ScopedThreadRef): EnvironmentThreadShell | 
   return appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
 }
 
-/** The shell list leaves out idle subagents, so an open one's lineage comes from its detail. */
-export function readThreadLineage(ref: ScopedThreadRef) {
-  return (
-    readThreadShell(ref)?.lineage ??
-    appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(ref))?.projection.thread.lineage ??
-    null
-  );
-}
-
 export function waitForThreadShell(ref: ScopedThreadRef, timeoutMs = 5_000): Promise<boolean> {
   return waitForAtomValue({
     registry: appAtomRegistry,
@@ -504,14 +467,9 @@ export function selectThreadRelationshipShells(
   const current = threads.find((thread) => thread.id === threadId);
   const currentParentId = current === undefined ? null : shellParentThreadId(current);
   if (currentParentId !== null) named.add(currentParentId);
-  return threads.filter((thread) => {
-    const parentId = shellParentThreadId(thread);
-    return (
-      named.has(thread.id) ||
-      parentId === threadId ||
-      (currentParentId !== null && parentId === currentParentId)
-    );
-  });
+  return threads.filter(
+    (thread) => named.has(thread.id) || shellParentThreadId(thread) === threadId,
+  );
 }
 
 const relationshipShellsAtomFamily = Atom.family((key: string) => {

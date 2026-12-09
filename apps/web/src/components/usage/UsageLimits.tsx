@@ -18,6 +18,7 @@ import {
   remainingPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
+import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { Fragment, useLayoutEffect, useState } from "react";
 
@@ -39,17 +40,22 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
-import { Text } from "../ui/text";
 import type { LimitsView } from "./usagePagePreferences";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-const PACE: Record<LimitPace, string> = {
-  ahead: msg("Ahead of pace: spending faster than the window elapses"),
-  on: msg("On pace with the window"),
-  under: msg("Under pace: headroom left for the rest of the window"),
+const PACE: Record<LimitPace, { readonly label: string; readonly icon: typeof GaugeIcon }> = {
+  ahead: {
+    label: msg("Ahead of pace: spending faster than the window elapses"),
+    icon: TrendingUpIcon,
+  },
+  on: { label: msg("On pace with the window"), icon: GaugeIcon },
+  under: {
+    label: msg("Under pace: headroom left for the rest of the window"),
+    icon: TrendingDownIcon,
+  },
 };
 
 export function barColor(driver: ServerProvider["driver"]): string {
@@ -57,6 +63,25 @@ export function barColor(driver: ServerProvider["driver"]): string {
     (entry) => entry.driverKind === driver,
   );
   return presentation?.color ?? "var(--foreground)";
+}
+
+function PaceIcon({ pace }: { readonly pace: LimitPace }) {
+  const Icon = PACE[pace].icon;
+  const m = useMessages();
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="img"
+          aria-label={m(PACE[pace].label)}
+          className="inline-flex text-muted-foreground"
+        />
+      }
+      label={m(PACE[pace].label)}
+    >
+      <Icon className="size-3.5" aria-hidden />
+    </SharedTooltipTrigger>
+  );
 }
 
 // The tick sits in a transparent gap cut from the bar, clamped so it stays inside at 0% and 100%.
@@ -115,7 +140,6 @@ function WindowBar({
   const gt = useGT();
   const m = useMessages();
   const remaining = remainingPercent(window);
-  const pace = paceOf(window, now);
   const timeLeft = paceRemainingPercent(window, now);
   const [barRef, paceMark] = usePaceMark(timeLeft);
   const resetsIn = formatResetsIn(window, now, m);
@@ -146,20 +170,27 @@ function WindowBar({
         />
       }
       label={
-        <div className="flex flex-col gap-0.5">
-          <span className="text-foreground">{gt`${{ remaining }}% left`}</span>
-          {timeLeft !== null ? <span>{gt`${{ timeLeft }}% of the window left`}</span> : null}
-          {timeLeft !== null ? (
-            <span className="text-muted-foreground">
-              <T>The line is where even spending would be.</T>
+        <>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-foreground">
+              {timeLeft !== null
+                ? gt`${{ remaining }}% left · ${{ timeLeft }}% of the window left`
+                : gt`${{ remaining }}% left`}
             </span>
-          ) : null}
-          {pace ? <Text variant="meta">{m(PACE[pace])}</Text> : null}
-          {resetsAt ? (
-            <span className="text-muted-foreground">{gt`Resets ${{ resetsAt }}`}</span>
-          ) : null}
-          {resetsIn ? <span className="text-muted-foreground">{resetsIn}</span> : null}
-        </div>
+            {timeLeft !== null ? (
+              <span className="text-muted-foreground">
+                <T>The line is where even spending would be.</T>
+              </span>
+            ) : null}
+            {resetsAt ? (
+              <span className="text-muted-foreground">
+                {resetsIn
+                  ? gt`Resets ${{ resetsAt }} · ${{ resetsIn }}`
+                  : gt`Resets ${{ resetsAt }}`}
+              </span>
+            ) : null}
+          </div>
+        </>
       }
     >
       {/* Clip both layers so the gap exposes even a translucent composer surface. */}
@@ -209,32 +240,31 @@ export function LimitWindows({
 }) {
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
   const gt = useGT();
+  const m = useMessages();
   return (
     <div
       className={
         compact
-          ? "grid grid-cols-[minmax(0,1fr)_minmax(3rem,1fr)_auto] items-center gap-x-3 gap-y-0.5"
-          : "grid grid-cols-[minmax(0,11rem)_minmax(3rem,1fr)_auto] items-center gap-x-4 gap-y-1"
+          ? "grid grid-cols-[minmax(0,9rem)_minmax(3rem,1fr)_auto] gap-x-3 gap-y-0.5"
+          : "grid grid-cols-[11rem_minmax(0,1fr)_7rem] gap-x-4 gap-y-1"
       }
     >
       {windows.map((window) => {
-        const [period, ...model] = window.label.split(/\s*\u00b7\s*/);
+        const pace = paceOf(window, now);
+        const resetsIn = formatResetsIn(window, now, m);
         return (
           <Fragment key={window.id}>
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2 wrap-anywhere">
-              <Text variant="meta" tone="muted">
-                {period}
-              </Text>
-              {model.map((name) => (
-                <Text key={name} variant="meta">
-                  {name}
-                </Text>
-              ))}
+            <span className="flex min-w-0 items-center gap-2 text-xs">
+              <span className="truncate text-muted-foreground">{window.label}</span>
+              <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
+                {gt`${{ remaining: remainingPercent(window) }}% left`}
+              </span>
             </span>
             <WindowBar color={color} window={window} now={now} />
-            <Text variant="meta" numeric>
-              {gt`${{ remaining: remainingPercent(window) }}% left`}
-            </Text>
+            <span className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+              {pace ? <PaceIcon pace={pace} /> : null}
+              <span className="ms-auto shrink-0">{resetsIn ?? ""}</span>
+            </span>
           </Fragment>
         );
       })}
@@ -307,7 +337,7 @@ function ResetCreditDialog({
           <AlertDialogDescription>{choice?.confirmDescription}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="secondary" />}>
+          <AlertDialogClose render={<Button variant="outline" />}>
             <T>Cancel</T>
           </AlertDialogClose>
           <Button disabled={disabled} onClick={onConfirm}>
@@ -341,7 +371,7 @@ export function ResetCredits({
   return (
     <div
       className={cn(
-        "grid grid-cols-[minmax(0,auto)_auto] items-center justify-start justify-items-start gap-x-3 gap-y-1 text-meta text-muted-foreground",
+        "grid grid-cols-[minmax(0,auto)_auto] items-center justify-start justify-items-start gap-x-3 gap-y-1 text-xs text-muted-foreground",
         className,
       )}
     >
@@ -351,7 +381,7 @@ export function ResetCredits({
           {choice.availableCount > 0 ? (
             <Button
               size="xs"
-              variant="secondary"
+              variant="outline"
               disabled={busy || !canManageProviders}
               onClick={() => confirm(choice)}
             >

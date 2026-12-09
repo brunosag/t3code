@@ -6,7 +6,6 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { formatMcpServerDisplayName } from "@t3tools/client-runtime/work-log/presentation";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -46,7 +45,7 @@ export function McpSignInSheet(props: {
   const gt = useGT();
   const m = useMessages();
   const insets = useSafeAreaInsets();
-  const displayServer = formatMcpServerDisplayName(props.target.server);
+  const { server } = props.target;
   const start = useAtomCommand(threadEnvironment.mcpSignInStart, {
     label: "start MCP sign-in",
     reportFailure: false,
@@ -130,7 +129,7 @@ export function McpSignInSheet(props: {
   };
 
   return (
-    <Sheet title={gt`Sign in to ${{ server: displayServer }}`} onClose={close}>
+    <Sheet title={gt`Sign in to ${{ server }}`} onClose={close}>
       <ScrollView
         className="flex-1 bg-sheet-solid"
         contentInsetAdjustmentBehavior="automatic"
@@ -186,9 +185,7 @@ export function McpSignInSheet(props: {
             fullWidth
           />
         ) : null}
-        {canDismiss &&
-        dismissedServers !== undefined &&
-        !dismissedServers.includes(props.target.server) ? (
+        {canDismiss && dismissedServers !== undefined && !dismissedServers.includes(server) ? (
           <Button
             label={gt`Don't ask again`}
             tone="secondary"
@@ -198,9 +195,7 @@ export function McpSignInSheet(props: {
               setError(null);
               const result = await updateSettings({
                 environmentId: props.environmentId,
-                input: {
-                  patch: { dismissedMcpSignIns: [...dismissedServers, props.target.server] },
-                },
+                input: { patch: { dismissedMcpSignIns: [...dismissedServers, server] } },
               });
               if (closed.current) return;
               setBusy(false);

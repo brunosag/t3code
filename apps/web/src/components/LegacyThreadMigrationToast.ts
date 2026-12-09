@@ -1,6 +1,4 @@
 import { msg, plural, part } from "gt-react";
-import { HistoryIcon } from "lucide-react";
-import { createElement } from "react";
 
 import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -25,18 +23,12 @@ export function startLegacyThreadMigrationToast(): () => void {
             msg`${plural(
               { count: migration.totalThreadCount },
               {
-                one: part`Moving ${{ total: migration.totalThreadCount.toLocaleString() }} thread from the old store. You can keep working.`,
-                other: part`Moving ${{ total: migration.totalThreadCount.toLocaleString() }} threads from the old store. You can keep working.`,
+                one: part`Migrating ${{ total: migration.totalThreadCount.toLocaleString() }} thread from the previous version. You can keep working while this finishes.`,
+                other: part`Migrating ${{ total: migration.totalThreadCount.toLocaleString() }} threads from the previous version. You can keep working while this finishes.`,
               },
             )}`,
           ),
           timeout: 0,
-          data: {
-            leadingIcon: createElement(HistoryIcon, {
-              "aria-hidden": true,
-              className: "size-[15px] text-info-foreground",
-            }),
-          },
         });
         return;
       }

@@ -6,8 +6,7 @@ import { documentChipKindForFileName } from "~/pierre-icons";
 import { isSvgAttachment } from "@t3tools/shared/image";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { ReadOnlySourcePreview } from "../files/AttachmentFilePreview";
-import { beginLayoutContentDrag } from "~/layout/layoutDrag";
-import { fileSurface, useRightPanelStore } from "~/rightPanelStore";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { readThreadShell } from "~/state/entities";
 import { COMPOSER_CONTEXT_KINDS } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
@@ -88,14 +87,6 @@ function UserMessageMentionChip(props: {
             if (ctx.threadRef)
               useRightPanelStore.getState().openFile(ctx.threadRef, props.record.path);
           }}
-          onPointerDown={(event) => {
-            if (!ctx.threadRef || nativeDrag.draggable) return;
-            beginLayoutContentDrag(event, {
-              kind: "surface",
-              threadRef: ctx.threadRef,
-              surface: fileSurface(props.record.path, null, 0),
-            });
-          }}
         >
           <WorkspaceEntryIcon
             path={props.record.path}
@@ -107,11 +98,13 @@ function UserMessageMentionChip(props: {
         </ContextChip>
       }
       label={
-        <WorkspaceEntryTooltip
-          path={props.record.path}
-          environmentId={ctx.activeThreadEnvironmentId}
-          cwd={ctx.workspaceRoot}
-        />
+        <>
+          <WorkspaceEntryTooltip
+            path={props.record.path}
+            environmentId={ctx.activeThreadEnvironmentId}
+            cwd={ctx.workspaceRoot}
+          />
+        </>
       }
       className="pointer-events-auto"
     />
@@ -167,11 +160,11 @@ function UserMessagePreviewAnnotationDetails(props: {
   const visibleElements = props.record.elements ?? [];
   const targetText = previewAnnotationTargetText(props.record, messages);
   return (
-    <div className="max-w-full overflow-hidden rounded-card border border-transparent surface-card">
+    <div className="max-w-full overflow-hidden rounded-lg border border-border/70 bg-background/70">
       {props.image?.previewUrl ? (
         <button
           type="button"
-          className="block max-h-64 w-full cursor-zoom-in overflow-hidden border-b border-border bg-muted"
+          className="block max-h-64 w-full cursor-zoom-in overflow-hidden border-b border-border/70 bg-muted"
           aria-label={gt`Preview ${{ name: props.image.name }}`}
           onClick={() => {
             if (!props.image) return;
@@ -186,7 +179,7 @@ function UserMessagePreviewAnnotationDetails(props: {
           />
         </button>
       ) : (
-        <div className="border-b border-border bg-muted/40 px-3 py-2 text-muted-foreground text-xs">
+        <div className="border-b border-border/70 bg-muted/40 px-3 py-2 text-secondary-label text-xs">
           <T>Screenshot unavailable</T>
         </div>
       )}
@@ -199,7 +192,7 @@ function UserMessagePreviewAnnotationDetails(props: {
             {props.record.comment}
           </div>
         ) : null}
-        <div className="mt-1 flex items-center gap-2 text-muted-foreground text-3xs">
+        <div className="mt-1 flex items-center gap-2 text-secondary-label text-3xs">
           {targetText ? <span className="truncate">{targetText}</span> : null}
           {(props.record.styleChanges?.length ?? 0) > 0 ? (
             <span className="inline-flex shrink-0 items-center gap-1">
@@ -209,7 +202,7 @@ function UserMessagePreviewAnnotationDetails(props: {
           ) : null}
         </div>
         {visibleElements.length > 0 ? (
-          <div className="mt-2 space-y-2 border-t border-border pt-2">
+          <div className="mt-2 space-y-2 border-t border-border/60 pt-2">
             {visibleElements.map((element) => {
               const source = element.source;
               const sourceLabel = source?.fileName
@@ -225,11 +218,11 @@ function UserMessagePreviewAnnotationDetails(props: {
                       {element.selector || `<${element.tagName}>`}
                     </code>
                     {sourceLabel ? (
-                      <span className="ml-auto shrink-0 text-muted-foreground">{sourceLabel}</span>
+                      <span className="ml-auto shrink-0 text-secondary-label">{sourceLabel}</span>
                     ) : null}
                   </div>
                   {element.htmlPreview?.trim() ? (
-                    <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap rounded-row surface-card px-2 py-1.5 text-3xs leading-relaxed">
+                    <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap rounded bg-muted/60 px-2 py-1.5 text-3xs leading-relaxed">
                       {element.htmlPreview.trim()}
                     </pre>
                   ) : null}
@@ -252,12 +245,12 @@ function UserMessageElementDetails({
     ? `${record.source.fileName}${record.source.lineNumber === null ? "" : `:${record.source.lineNumber}`}`
     : null;
   return (
-    <div className="max-w-full overflow-hidden rounded-card border border-transparent surface-card">
-      <div className="border-b border-border px-3 py-2.5">
+    <div className="max-w-full overflow-hidden rounded-lg border border-border/70 bg-background/70">
+      <div className="border-b border-border/70 px-3 py-2.5">
         <div className="truncate text-message-foreground text-xs font-medium">
           {record.pageTitle?.trim() || record.pageUrl}
         </div>
-        <div className="mt-0.5 truncate text-muted-foreground text-3xs">{record.pageUrl}</div>
+        <div className="mt-0.5 truncate text-secondary-label text-3xs">{record.pageUrl}</div>
       </div>
       <div className="space-y-2 px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2 text-xs">
@@ -265,7 +258,7 @@ function UserMessageElementDetails({
             {record.selector || `<${record.tagName}>`}
           </code>
           {sourceLabel ? (
-            <span className="ml-auto shrink-0 text-muted-foreground">{sourceLabel}</span>
+            <span className="ml-auto shrink-0 text-secondary-label">{sourceLabel}</span>
           ) : null}
         </div>
         {record.htmlPreview?.trim() ? (

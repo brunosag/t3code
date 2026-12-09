@@ -372,8 +372,6 @@ interface TerminalSessionState {
   unsubscribeExit: (() => void) | null;
   hasRunningSubprocess: boolean;
   childCommandLabel: string | null;
-  /** Exit code from the shell's last OSC 133/633 command-finished mark, if it reported one. */
-  lastCommandExitCode: number | null;
   runtimeEnv: Record<string, string> | null;
   /** Inherited variables the shell must not see, such as an instance secret that did not resolve. */
   runtimeUnsetEnv: ReadonlyArray<string>;
@@ -415,12 +413,6 @@ type DrainProcessEventAction =
       sequence: number;
       history: BoundedTerminalHistory | null;
       data: string;
-      activity: {
-        sequence: number;
-        hasRunningSubprocess: boolean;
-        lastCommandExitCode: number | null;
-        label: string;
-      } | null;
     }
   | {
       type: "exit";
@@ -603,9 +595,6 @@ function summary(session: TerminalSessionState): TerminalSummary {
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
     hasRunningSubprocess: session.hasRunningSubprocess,
-    ...(session.lastCommandExitCode !== null
-      ? { lastCommandExitCode: session.lastCommandExitCode }
-      : {}),
     label: terminalWireLabel(session),
     updatedAt: session.updatedAt,
   };
@@ -1637,19 +1626,6 @@ function findEscapeSequenceEndIndex(input: string, start: number): number | null
 const HISTORY_SEQUENCE_START = /\u001b/;
 const NEXT_HISTORY_SEQUENCE_START = new RegExp(HISTORY_SEQUENCE_START.source, "g");
 
-/**
- * Reads a shell-integration "command finished" mark (OSC 133;D or VS Code's
- * OSC 633;D). Returns the exit code, null for a mark without one, and
- * undefined for any other OSC.
- */
-function readCommandFinishedExitCode(content: string): number | null | undefined {
-  const match = /^(?:133|633);D(?:;(-?\d+))?(?:;|$)/.exec(content);
-  if (!match) return undefined;
-  if (match[1] === undefined) return null;
-  const exitCode = Number.parseInt(match[1], 10);
-  return Number.isSafeInteger(exitCode) ? exitCode : null;
-}
-
 // Clients keep this much output and drop a sequence their trim cuts through, so none of them
 // could replay a longer string or CSI whole.
 const MAX_HELD_SEQUENCE_LENGTH = DEFAULT_MAX_TERMINAL_BUFFER_BYTES;
@@ -1719,14 +1695,9 @@ export function sanitizeTerminalHistoryChunk(
   pendingControlSequence: string,
   data: string,
   omitted?: string[],
-): {
-  visibleText: string;
-  pendingControlSequence: string;
-  /** Last command-finished mark in this chunk; undefined when there was none. */
-  commandExitCode: number | null | undefined;
-} {
+): { visibleText: string; pendingControlSequence: string } {
   if (pendingControlSequence.length === 0 && !HISTORY_SEQUENCE_START.test(data)) {
-    return { visibleText: data, pendingControlSequence: "", commandExitCode: undefined };
+    return { visibleText: data, pendingControlSequence: "" };
   }
 
   const resumesOversized = pendingControlSequence.startsWith(OVERSIZED_SEQUENCE);
@@ -1739,11 +1710,6 @@ export function sanitizeTerminalHistoryChunk(
   let index = 0;
   // Set when a C1 code point began the sequence at `index`: the ESC form that stands in for it.
   let c1Introducer = "";
-  let commandExitCode: number | null | undefined;
-  const readOsc = (content: string) => {
-    const exitCode = readCommandFinishedExitCode(content);
-    if (exitCode !== undefined) commandExitCode = exitCode;
-  };
 
   const append = (value: string) => {
     visibleText += value;
@@ -1760,7 +1726,7 @@ export function sanitizeTerminalHistoryChunk(
       const contentStart = prefix.length > 0 ? index : index + 2;
       const nextCodePoint = (prefix || input).charCodeAt(prefix.length > 0 ? 1 : index + 1);
       if (Number.isNaN(nextCodePoint)) {
-        return { visibleText, pendingControlSequence: input.slice(index), commandExitCode };
+        return { visibleText, pendingControlSequence: input.slice(index) };
       }
 
       if (nextCodePoint === 0x5b) {
@@ -1822,10 +1788,9 @@ export function sanitizeTerminalHistoryChunk(
             return {
               visibleText,
               pendingControlSequence: `${OVERSIZED_SEQUENCE}\u001b[${endStart}`,
-              commandExitCode,
             };
           }
-          return { visibleText, pendingControlSequence: unfinished, commandExitCode };
+          return { visibleText, pendingControlSequence: unfinished };
         }
         continue;
       }
@@ -1849,16 +1814,14 @@ export function sanitizeTerminalHistoryChunk(
             return {
               visibleText,
               pendingControlSequence: OVERSIZED_SEQUENCE + unfinished.slice(0, 2) + endStart,
-              commandExitCode,
             };
           }
-          return { visibleText, pendingControlSequence: unfinished, commandExitCode };
+          return { visibleText, pendingControlSequence: unfinished };
         }
         const { end, c1 } = stringEnd;
         const content = stripStringTerminator(
           prefix.slice(2) + input.slice(contentStart, c1?.index ?? end),
         );
-        if (!oversized && nextCodePoint === 0x5d) readOsc(content);
         // ST ends what the query's ESC cut short and leaves ground state, as the query does when it
         // has its own terminator. Without one, the query ends at the next ESC, which history may
         // strip, so ST would not replay the same and the query stays.
@@ -1904,7 +1867,6 @@ export function sanitizeTerminalHistoryChunk(
         return {
           visibleText,
           pendingControlSequence: input.slice(index, index + MAX_HELD_ESCAPE_LENGTH),
-          commandExitCode,
         };
       }
       // ESC Z (DECID) is the legacy primary device attributes query.
@@ -1924,7 +1886,7 @@ export function sanitizeTerminalHistoryChunk(
     index = nextSequenceStart;
   }
 
-  return { visibleText, pendingControlSequence: c1Introducer, commandExitCode };
+  return { visibleText, pendingControlSequence: c1Introducer };
 }
 
 function legacySafeThreadId(threadId: string): string {
@@ -3249,19 +3211,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             sanitized.visibleText,
             session.pendingHistoryControlSequence.length > 0,
           );
-          let activity: Extract<DrainProcessEventAction, { type: "output" }>["activity"] = null;
-          if (
-            sanitized.commandExitCode !== undefined &&
-            sanitized.commandExitCode !== session.lastCommandExitCode
-          ) {
-            session.lastCommandExitCode = sanitized.commandExitCode;
-            activity = {
-              sequence: advanceEventSequence(session).sequence,
-              hasRunningSubprocess: session.hasRunningSubprocess,
-              lastCommandExitCode: session.lastCommandExitCode,
-              label: terminalWireLabel(session),
-            };
-          }
 
           return {
             type: "output",
@@ -3270,7 +3219,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             sequence: eventStamp.sequence,
             history: sanitized.visibleText.length > 0 ? session.history : null,
             data: nextEvent.data,
-            activity,
           } as const;
         }
 
@@ -3281,7 +3229,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         session.pid = null;
         session.hasRunningSubprocess = false;
         session.childCommandLabel = null;
-        session.lastCommandExitCode = null;
         session.status = "exited";
         session.pendingHistoryControlSequence = "";
         session.omittedQueries = [];
@@ -3323,19 +3270,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           sequence: action.sequence,
           data: action.data,
         });
-        if (action.activity !== null) {
-          yield* publishEvent({
-            type: "activity",
-            threadId: action.threadId,
-            terminalId: action.terminalId,
-            sequence: action.activity.sequence,
-            hasRunningSubprocess: action.activity.hasRunningSubprocess,
-            ...(action.activity.lastCommandExitCode !== null
-              ? { lastCommandExitCode: action.activity.lastCommandExitCode }
-              : {}),
-            label: action.activity.label,
-          });
-        }
         continue;
       }
 
@@ -3369,7 +3303,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       session.pid = null;
       session.hasRunningSubprocess = false;
       session.childCommandLabel = null;
-      session.lastCommandExitCode = null;
       session.status = "exited";
       session.pendingHistoryControlSequence = "";
       session.omittedQueries = [];
@@ -3525,7 +3458,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       session.exitSignal = null;
       session.hasRunningSubprocess = false;
       session.childCommandLabel = null;
-      session.lastCommandExitCode = null;
       session.pendingProcessEvents = [];
       session.pendingProcessEventIndex = 0;
       session.processEventDrainRunning = false;
@@ -3660,7 +3592,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         session.process = null;
         session.hasRunningSubprocess = false;
         session.childCommandLabel = null;
-        session.lastCommandExitCode = null;
         session.pendingProcessEvents = [];
         session.pendingProcessEventIndex = 0;
         session.processEventDrainRunning = false;
@@ -3861,9 +3792,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             terminalId: liveSession.value.terminalId,
             sequence: eventStamp.sequence,
             hasRunningSubprocess: next.hasRunningSubprocess,
-            ...(liveSession.value.lastCommandExitCode !== null
-              ? { lastCommandExitCode: liveSession.value.lastCommandExitCode }
-              : {}),
             label: terminalWireLabel(liveSession.value),
           }),
           state,
@@ -4032,7 +3960,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         unsubscribeExit: null,
         hasRunningSubprocess: false,
         childCommandLabel: null,
-        lastCommandExitCode: null,
         runtimeEnv: normalizedRuntimeEnv(input.env),
         runtimeUnsetEnv: normalizedRuntimeUnsetEnv(input.unsetEnv, platform),
         stopOnSettle: input.stopOnSettle ?? false,

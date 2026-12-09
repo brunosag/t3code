@@ -9,7 +9,6 @@ import type { PreviewAnnotationPoint, PreviewAnnotationRect } from "@t3tools/con
 import { useGT } from "gt-react";
 import { EraserIcon, MoveUpRightIcon, PencilIcon, TypeIcon, Undo2Icon } from "lucide-react";
 import { use, useEffect, useEffectEvent, useRef, useState, type PointerEvent } from "react";
-import { createPortal } from "react-dom";
 
 import { isContextMenuOpen } from "../../contextMenuFallback";
 import { createCanvas, readImageColorSpace } from "../../lib/imageCanvas";
@@ -17,8 +16,6 @@ import { encodeCanvas } from "../../lib/imageCompression";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { ScrollArea } from "../ui/scroll-area";
-import { toastManager } from "../ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { ZoomableImageNaturalSize } from "./ZoomableImage";
 
@@ -265,19 +262,16 @@ async function flattenAnnotatedImage(
 }
 
 /**
- * Draws over an image in place: the surface covers the image exactly and the drawing tools
- * render into the preview's own toolbar, so nothing floats over its header.
+ * Draws over an image in place: the surface covers the image exactly and the toolbar floats
+ * above it, so nothing around the image moves while editing.
  */
 export function ImageAnnotationOverlay({
   target,
-  toolbar,
   onStatusChange,
   onSaved,
   onExit,
 }: {
   readonly target: ImageAnnotationTarget;
-  /** The preview toolbar's slot that holds the drawing tools while drawing. */
-  readonly toolbar: HTMLElement | null;
   readonly onStatusChange: (status: ImageAnnotationStatus) => void;
   readonly onSaved: (edited: EditedImage) => void;
   /** Leaves edit mode without changing the image. */
@@ -291,6 +285,7 @@ export function ImageAnnotationOverlay({
   const [history, setHistory] = useState<ReadonlyArray<ReadonlyArray<Mark>>>([]);
   const [labelDraft, setLabelDraft] = useState<LabelDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const liveLayerRef = useRef<SVGGElement>(null);
   const activeStrokeRef = useRef<ActiveStroke | null>(null);
   const nextMarkIdRef = useRef(0);
@@ -354,6 +349,7 @@ export function ImageAnnotationOverlay({
       return;
     }
     setSaving(true);
+    setFailed(false);
     onStatusChange({ dirty: true, saving: true });
     const file = await flattenAnnotatedImage(target, next, naturalSize).catch(() => null);
     const edited = file ? await target.save(file).catch(() => null) : null;
@@ -362,10 +358,7 @@ export function ImageAnnotationOverlay({
       return;
     }
     setSaving(false);
-    toastManager.add({
-      type: "error",
-      title: gt`The drawing could not be saved. Try again or cancel.`,
-    });
+    setFailed(true);
     onStatusChange({ dirty: true, saving: false });
   };
 
@@ -398,9 +391,9 @@ export function ImageAnnotationOverlay({
     if (Object.hasOwn(TOOL_SHORTCUTS, key))
       selectTool(TOOL_SHORTCUTS[key as keyof typeof TOOL_SHORTCUTS]);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for drawing keys anywhere in the preview and moves focus to Done once the toolbar slot shows it, so Enter saves
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for drawing keys anywhere in the preview and moves focus to Done so Enter saves
   useEffect(() => {
-    if (toolbar) doneButtonRef.current?.focus({ preventScroll: true });
+    doneButtonRef.current?.focus({ preventScroll: true });
     const onKeyDown = (event: globalThis.KeyboardEvent) => handleKey(event);
     const onEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") handleKey(event);
@@ -411,7 +404,7 @@ export function ImageAnnotationOverlay({
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("keydown", onEscape, true);
     };
-  }, [toolbar]);
+  }, []);
 
   const toViewPoint = (event: PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -549,7 +542,7 @@ export function ImageAnnotationOverlay({
         aria-label={gt`Draw on ${{ name: target.name }}`}
         role="img"
         className={cn(
-          "absolute inset-0 size-full touch-none rounded-card",
+          "absolute inset-0 size-full touch-none rounded-lg",
           tool === "draw" || tool === "arrow"
             ? "cursor-crosshair"
             : tool === "text"
@@ -582,7 +575,7 @@ export function ImageAnnotationOverlay({
       </svg>
       {labelDraft ? (
         <div
-          className="absolute z-10 w-48 surface-popover rounded-control"
+          className="absolute z-10 w-48 rounded-md bg-popover"
           style={{
             left: `clamp(0px, ${(labelDraft.anchor.x / naturalSize.width) * 100}%, calc(100% - 12rem))`,
             top:
@@ -615,114 +608,93 @@ export function ImageAnnotationOverlay({
           />
         </div>
       ) : null}
-      {toolbar
-        ? createPortal(
-            <>
-              {/* A narrow window scrolls the tools sideways, so the toolbar stays one row and the image never moves. */}
-              <ScrollArea
-                orientation="horizontal"
-                scrollFade
-                hideScrollbars
-                className="min-w-0 flex-1"
-              >
-                <div className="flex w-max items-center gap-1 p-0.5">
-                  <ToggleGroup
-                    variant="default"
-                    size="sm"
-                    aria-label={gt`Drawing tool`}
-                    value={[tool]}
-                    onValueChange={(values) => {
-                      const next = values[0];
-                      if (next) selectTool(next as AnnotationTool);
-                    }}
-                  >
-                    <ToggleGroupItem value="draw" aria-label={gt`Draw freehand (D)`}>
-                      <PencilIcon />
-                      <span className="max-sm:sr-only">
-                        {gt({ context: "drawing tool, freehand pen" })`Draw`}
-                      </span>
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="arrow" aria-label={gt`Draw an arrow (A)`}>
-                      <MoveUpRightIcon />
-                      <span className="max-lg:sr-only">{gt`Arrow`}</span>
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="text" aria-label={gt`Add a text label (T)`}>
-                      <TypeIcon />
-                      <span className="max-lg:sr-only">{gt`Text`}</span>
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="erase" aria-label={gt`Erase a stroke (E)`}>
-                      <EraserIcon />
-                      <span className="max-sm:sr-only">
-                        {gt({ context: "drawing tool, removes a stroke" })`Erase`}
-                      </span>
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={undo}
-                    disabled={(!labelDraft && history.length === 0) || saving}
-                    aria-label={gt`Undo`}
-                  >
-                    <Undo2Icon />
-                    <span className="max-sm:sr-only">{gt`Undo`}</span>
-                  </Button>
-                  <div
-                    role="radiogroup"
-                    aria-label={gt`Stroke color`}
-                    className="flex items-center"
-                  >
-                    {STROKE_COLORS.map((swatch) => (
-                      <Button
-                        key={swatch}
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        role="radio"
-                        aria-checked={color === swatch}
-                        data-pressed={color === swatch ? "" : undefined}
-                        aria-label={colorLabels[swatch]}
-                        onClick={() => {
-                          setColor(swatch);
-                          if (tool === "erase") setTool("draw");
-                          setLabelDraft((current) => {
-                            if (!current) return null;
-                            const colors = labelColors(swatch);
-                            return {
-                              ...current,
-                              ...colors,
-                              mark: current.mark ? { ...current.mark, ...colors } : null,
-                            };
-                          });
-                        }}
-                      >
-                        <span
-                          className="size-4 rounded-full ring-1 ring-foreground/20 ring-inset"
-                          style={{ background: swatch }}
-                        />
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              </ScrollArea>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="max-sm:hidden"
+      {/* Floats above the image and takes no layout space, so entering edit mode moves nothing. */}
+      <div className="absolute bottom-full left-1/2 z-10 mb-2 flex w-max max-w-[calc(100vw-7rem)] -translate-x-1/2 flex-col items-center gap-1 rounded-lg border border-border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur-xl">
+        <div className="flex flex-wrap items-center justify-center gap-1">
+          <ToggleGroup
+            variant="default"
+            size="sm"
+            aria-label={gt`Drawing tool`}
+            value={[tool]}
+            onValueChange={(values) => {
+              const next = values[0];
+              if (next) selectTool(next as AnnotationTool);
+            }}
+          >
+            <ToggleGroupItem value="draw" aria-label={gt`Draw freehand (D)`}>
+              <PencilIcon />
+              <span className="max-sm:sr-only">
+                {gt({ context: "drawing tool, freehand pen" })`Draw`}
+              </span>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="arrow" aria-label={gt`Draw an arrow (A)`}>
+              <MoveUpRightIcon />
+              <span className="max-lg:sr-only">{gt`Arrow`}</span>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="text" aria-label={gt`Add a text label (T)`}>
+              <TypeIcon />
+              <span className="max-lg:sr-only">{gt`Text`}</span>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="erase" aria-label={gt`Erase a stroke (E)`}>
+              <EraserIcon />
+              <span className="max-sm:sr-only">
+                {gt({ context: "drawing tool, removes a stroke" })`Erase`}
+              </span>
+            </ToggleGroupItem>
+          </ToggleGroup>
+          <div role="radiogroup" aria-label={gt`Stroke color`} className="flex items-center px-1">
+            {STROKE_COLORS.map((swatch) => (
+              <button
+                key={swatch}
+                type="button"
+                role="radio"
+                aria-checked={color === swatch}
+                aria-label={colorLabels[swatch]}
                 onClick={() => {
-                  if (!saving) onExit();
+                  setColor(swatch);
+                  if (tool === "erase") setTool("draw");
+                  setLabelDraft((current) => {
+                    if (!current) return null;
+                    const colors = labelColors(swatch);
+                    return {
+                      ...current,
+                      ...colors,
+                      mark: current.mark ? { ...current.mark, ...colors } : null,
+                    };
+                  });
                 }}
-                disabled={saving}
+                className={cn(
+                  "flex size-7 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                  color === swatch && "bg-accent",
+                )}
               >
-                {gt`Cancel`}
-              </Button>
-              <Button ref={doneButtonRef} size="sm" onClick={() => void done()} disabled={saving}>
-                {gt`Done`}
-              </Button>
-            </>,
-            toolbar,
-          )
-        : null}
+                <span
+                  className="size-4 rounded-full ring-1 ring-foreground/20 ring-inset"
+                  style={{ background: swatch }}
+                />
+              </button>
+            ))}
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={undo}
+            disabled={(!labelDraft && history.length === 0) || saving}
+            aria-label={gt`Undo`}
+          >
+            <Undo2Icon />
+            <span className="max-sm:sr-only">{gt`Undo`}</span>
+          </Button>
+          <Button ref={doneButtonRef} size="sm" onClick={() => void done()} disabled={saving}>
+            {gt`Done`}
+          </Button>
+        </div>
+        {failed ? (
+          <p role="alert" className="px-2 pb-1 text-xs text-destructive">
+            {gt`The drawing could not be saved. Try again or cancel.`}
+          </p>
+        ) : null}
+      </div>
     </>
   );
 }

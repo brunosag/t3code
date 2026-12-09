@@ -192,23 +192,22 @@ function ThreadGroupDialog({ request }: { request: Request }) {
                       g.name.toLowerCase().includes(name.trim().toLowerCase()),
                   )
                   .map((g) => (
-                    <Button
+                    <button
                       key={g.id}
                       type="button"
-                      variant="ghost"
                       disabled={busy}
                       onClick={() => void apply(g)}
-                      className="w-full justify-start"
+                      className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent"
                     >
-                      <ListTreeIcon className="text-muted-foreground" />
+                      <ListTreeIcon className="size-4 shrink-0 text-muted-foreground" />
                       <span className="truncate">{g.name}</span>
-                    </Button>
+                    </button>
                   ))}
               </div>
             ) : null}
           </DialogPanel>
           <DialogFooter>
-            <Button type="button" variant="secondary" disabled={busy} onClick={close}>
+            <Button type="button" variant="outline" disabled={busy} onClick={close}>
               <T>Cancel</T>
             </Button>
             <Button type="submit" disabled={busy || (!removing && !name.trim())}>

@@ -1,4 +1,3 @@
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { FilePasswordPrompt } from "./FilePasswordPrompt";
 /* oxlint-disable react/no-array-index-key -- Read-only cells retain their database row and column positions. */
 import { decodeFilePreviewText, filePreviewKind } from "@t3tools/shared/filePreview";
@@ -7,7 +6,6 @@ import { ChevronLeftIcon, ChevronRightIcon, FileIcon, FolderIcon } from "lucide-
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Button } from "~/components/ui/button";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { m } from "~/i18n/messages";
 
@@ -302,7 +300,7 @@ export default function BinaryViewer(props: {
       {archive ? (
         <div
           ref={archiveHeaderRef}
-          className="flex h-10 shrink-0 items-center gap-2 border-b border-border/60 px-3 text-meta"
+          className="flex h-10 shrink-0 items-center gap-2 border-b border-border/60 px-3 text-xs"
         >
           <FileSurfaceAction
             label={selectedPath ? gt`Back to archive` : gt`Parent folder`}
@@ -333,22 +331,14 @@ export default function BinaryViewer(props: {
             {selectedPath ?? (folder || archive.volume || gt`Archive contents`)}
           </span>
           <span className="shrink-0 text-muted-foreground">
-            <Tooltip>
-              <TooltipTrigger render={<span tabIndex={0} />}>
-                {entriesLabel(archive.entries.length, gt, numberFormat)}
-              </TooltipTrigger>
-              <TooltipPopup>
-                {sizeBytes !== null
-                  ? formatAttachmentSize(sizeBytes, messages, locale)
-                  : gt`Size unavailable`}
-              </TooltipPopup>
-            </Tooltip>
+            {entriesLabel(archive.entries.length, gt, numberFormat)}
+            {sizeBytes !== null ? ` · ${formatAttachmentSize(sizeBytes, messages, locale)}` : ""}
           </span>
         </div>
       ) : null}
       {database && table ? (
         <>
-          <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-border/60 px-3 py-1 text-meta">
+          <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-border/60 px-3 py-1 text-xs">
             <div className="min-w-32 flex-1">
               <Select
                 value={selectedTable}
@@ -398,22 +388,12 @@ export default function BinaryViewer(props: {
             </FileSurfaceAction>
           </div>
           <div
-            className="flex flex-wrap gap-x-3 border-b border-border/60 px-3 py-2 text-meta text-muted-foreground tabular-nums"
+            className="border-b border-border/60 px-3 py-2 text-xs text-muted-foreground tabular-nums"
             role="status"
           >
-            <Tooltip>
-              <TooltipTrigger render={<span tabIndex={0} />}>
-                {rowsLabel(table.count, gt, numberFormat)}
-              </TooltipTrigger>
-              <TooltipPopup>
-                <span className="block">
-                  {rows ? columnsLabel(rows.columns.length, gt, numberFormat) : gt`… columns`}
-                </span>
-                {sizeBytes !== null ? (
-                  <span className="block">{formatAttachmentSize(sizeBytes, messages, locale)}</span>
-                ) : null}
-              </TooltipPopup>
-            </Tooltip>
+            {rowsLabel(table.count, gt, numberFormat)} ·{" "}
+            {rows ? columnsLabel(rows.columns.length, gt, numberFormat) : gt`… columns`}
+            {sizeBytes !== null ? ` · ${formatAttachmentSize(sizeBytes, messages, locale)}` : ""}
           </div>
           <FileSurfaceNotice>
             <T>
@@ -453,17 +433,17 @@ export default function BinaryViewer(props: {
         >
           <table
             aria-label={gt`Archive entries`}
-            className="w-full border-separate border-spacing-0 text-meta"
+            className="w-full border-separate border-spacing-0 text-xs"
           >
             <thead className="sticky top-0 bg-background text-muted-foreground">
               <tr>
-                <th scope="col" className="px-3 py-2 text-left text-meta">
+                <th scope="col" className="px-3 py-2 text-left font-normal">
                   <T context="column header, file name">Name</T>
                 </th>
-                <th scope="col" className="px-3 py-2 text-right text-meta">
+                <th scope="col" className="px-3 py-2 text-right font-normal">
                   <T context="column header, file size">Size</T>
                 </th>
-                <th scope="col" className="px-3 py-2 text-right text-meta">
+                <th scope="col" className="px-3 py-2 text-right font-normal">
                   <T context="column header, last modified date">Modified</T>
                 </th>
               </tr>
@@ -475,11 +455,9 @@ export default function BinaryViewer(props: {
                   className="hover:bg-muted/40"
                 >
                   <td className="max-w-0 border-b border-border/60">
-                    <Button
+                    <button
                       type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="w-full justify-start"
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       onClick={() => {
                         flushSync(() => {
                           if (item.directory) setFolder(`${item.path}/`);
@@ -506,7 +484,7 @@ export default function BinaryViewer(props: {
                           → {item.link}
                         </span>
                       ) : null}
-                    </Button>
+                    </button>
                   </td>
                   <td className="w-20 border-b border-border/60 px-3 py-2 text-right whitespace-nowrap text-muted-foreground tabular-nums">
                     {formatAttachmentSize(item.size, messages, locale)}
@@ -519,7 +497,7 @@ export default function BinaryViewer(props: {
             </tbody>
           </table>
           {children.size === 0 ? (
-            <p className="p-6 text-meta text-muted-foreground">
+            <p className="p-6 text-xs text-muted-foreground">
               <T>This folder is empty.</T>
             </p>
           ) : null}
@@ -533,7 +511,7 @@ export default function BinaryViewer(props: {
         >
           <table
             aria-label={`${props.name}: ${rows.table}`}
-            className="min-w-full border-separate border-spacing-0 text-meta"
+            className="min-w-full border-separate border-spacing-0 text-xs"
           >
             <thead className="sticky top-0 bg-background">
               <tr>
@@ -541,7 +519,7 @@ export default function BinaryViewer(props: {
                   <th
                     key={name}
                     scope="col"
-                    className="border-r border-b border-border/60 px-3 py-2 text-left text-meta whitespace-nowrap"
+                    className="border-r border-b border-border/60 px-3 py-2 text-left font-medium whitespace-nowrap"
                   >
                     {name}
                   </th>
@@ -564,13 +542,13 @@ export default function BinaryViewer(props: {
             </tbody>
           </table>
           {rows.rows.length === 0 ? (
-            <p className="p-6 text-meta text-muted-foreground">
+            <p className="p-6 text-xs text-muted-foreground">
               <T>This table is empty.</T>
             </p>
           ) : null}
         </div>
       ) : (
-        <p className="p-6 text-meta text-muted-foreground">
+        <p className="p-6 text-xs text-muted-foreground">
           <T>This database has no readable tables.</T>
         </p>
       )}

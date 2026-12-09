@@ -30,15 +30,20 @@ import {
 } from "../../modelSelection";
 import { useEnvironmentProviders } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
-import { GitCommitHorizontalIcon } from "lucide-react";
+import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { TraitsPicker } from "../chat/TraitsPicker";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
+import {
+  SETTINGS_PICKER_TRIGGER_CLASSNAME,
+  SettingResetButton,
+  SettingsRow,
+  SettingsSection,
+} from "./settingsLayout";
 import { AdvancedSettings } from "./AdvancedSettings";
-import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
-import { SettingsModelPicker } from "./SettingsModelPicker";
 import { useSearchableSetting } from "./settingsSearch";
 
 const MODE_OPTIONS: Record<SourceControlWritingStyleMode, { label: string; description: string }> =
@@ -233,11 +238,9 @@ export function SourceControlWritingSettingsSection() {
             }}
           >
             <SelectTrigger
-              variant="well"
-              size="compact"
+              size="sm"
               className="w-full sm:w-56"
               aria-label={gt`Commit and pull request writing`}
-              leadingIcon={<GitCommitHorizontalIcon />}
             >
               <SelectValue>
                 {(value: SourceControlWritingStyleMode | null) =>
@@ -247,7 +250,7 @@ export function SourceControlWritingSettingsSection() {
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               {(Object.keys(MODE_OPTIONS) as SourceControlWritingStyleMode[]).map((mode) => (
-                <SelectItem key={mode} value={mode}>
+                <SelectItem key={mode} hideIndicator value={mode}>
                   {messages(MODE_OPTIONS[mode].label)}
                 </SelectItem>
               ))}
@@ -268,7 +271,7 @@ export function SourceControlWritingSettingsSection() {
                 />
                 <Button
                   size="sm"
-                  variant="secondary"
+                  variant="outline"
                   disabled={allInstructions === null}
                   onClick={() => {
                     if (allInstructions === null) return;
@@ -287,7 +290,7 @@ export function SourceControlWritingSettingsSection() {
             ) : (
               <Button
                 size="sm"
-                variant="secondary"
+                variant="outline"
                 onClick={() => {
                   setAllInstructions(null);
                   setEditingAllInstructions(true);
@@ -342,37 +345,21 @@ export function SourceControlWritingSettingsSection() {
             description={gt`Must be a coding agent: it reads the pull request over many steps. Off uses the writer model, or Codex or Claude if that model is a text generator.`}
             control={
               !hasServerTargets ? (
-                <span className="text-body text-muted-foreground">
+                <span className="text-sm text-muted-foreground">
                   <T>Connect an environment to choose its review guide model.</T>
                 </span>
               ) : (
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {(usesReviewGuideModel || mixedReviewGuideModel) && canEnableReviewGuideModel ? (
-                    <SettingsModelPicker
+                    <ProviderModelPicker
                       environmentId={environmentId}
                       activeInstanceId={reviewGuideSelection.instanceId}
                       model={reviewGuideSelection.model}
+                      lockedProvider={null}
                       instanceEntries={instanceEntries}
                       modelOptionsByInstance={reviewGuideModelOptionsByInstance}
+                      triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
                       triggerAriaLabel={gt`Review guide model`}
-                      traits={
-                        usesReviewGuideModel && !mixedReviewGuideModel && reviewGuideInstanceEntry
-                          ? {
-                              provider: reviewGuideInstanceEntry.driverKind,
-                              models: reviewGuideInstanceEntry.models,
-                              modelOptions: reviewGuideSelection.options ?? [],
-                              includePlanAgent: selectsPlanAgent(reviewGuideSelection.options),
-                              onModelOptionsChange: (options) =>
-                                updateSettings({
-                                  reviewGuideModelSelection: createModelSelection(
-                                    reviewGuideSelection.instanceId,
-                                    reviewGuideSelection.model,
-                                    options,
-                                  ),
-                                }),
-                            }
-                          : null
-                      }
                       {...(mixedReviewGuideModel ? { triggerLabel: gt`Mixed` } : {})}
                       getModelDisabledReason={writerModelDisabledReason}
                       onInstanceModelChange={(instanceId, model) => {
@@ -393,6 +380,29 @@ export function SourceControlWritingSettingsSection() {
                           ),
                         });
                       }}
+                    />
+                  ) : null}
+                  {usesReviewGuideModel &&
+                  canEnableReviewGuideModel &&
+                  !mixedReviewGuideModel &&
+                  reviewGuideInstanceEntry ? (
+                    <TraitsPicker
+                      provider={reviewGuideInstanceEntry.driverKind}
+                      models={reviewGuideInstanceEntry.models}
+                      model={reviewGuideSelection.model}
+                      modelOptions={reviewGuideSelection.options ?? []}
+                      allowPromptInjectedEffort={false}
+                      includePlanAgent={selectsPlanAgent(reviewGuideSelection.options)}
+                      triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                      onModelOptionsChange={(options) =>
+                        updateSettings({
+                          reviewGuideModelSelection: createModelSelection(
+                            reviewGuideSelection.instanceId,
+                            reviewGuideSelection.model,
+                            options,
+                          ),
+                        })
+                      }
                     />
                   ) : null}
                   <Switch
@@ -523,41 +533,25 @@ export function SourceControlWritingSettingsSection() {
           description={gt`Model for commit messages, pull request text, and branch or bookmark names. When disabled, use the text generation model configured for this environment.`}
           control={
             !hasServerTargets ? (
-              <span className="text-body text-muted-foreground">
+              <span className="text-sm text-muted-foreground">
                 <T>Connect an environment to choose its source control writer model.</T>
               </span>
             ) : (
               <div className="flex flex-wrap items-center justify-end gap-2">
                 {usesDedicatedModel && !canEnableDedicatedModel ? (
-                  <span className="text-body text-muted-foreground">
+                  <span className="text-sm text-muted-foreground">
                     <T>No text generation providers available.</T>
                   </span>
                 ) : null}
                 {usesDedicatedModel && canEnableDedicatedModel ? (
-                  <SettingsModelPicker
+                  <ProviderModelPicker
                     environmentId={environmentId}
                     activeInstanceId={activeSelection.instanceId}
                     model={activeSelection.model}
+                    lockedProvider={null}
                     instanceEntries={writerEntries}
                     modelOptionsByInstance={modelOptionsByInstance}
-                    traits={
-                      !mixedWriterModel && writerInstanceEntry
-                        ? {
-                            provider: writerInstanceEntry.driverKind,
-                            models: writerInstanceEntry.models,
-                            modelOptions: activeSelection.options ?? [],
-                            includePlanAgent: selectsPlanAgent(activeSelection.options),
-                            onModelOptionsChange: (options) =>
-                              updateSettings({
-                                sourceControlWriterModelSelection: createModelSelection(
-                                  activeSelection.instanceId,
-                                  activeSelection.model,
-                                  options,
-                                ),
-                              }),
-                          }
-                        : null
-                    }
+                    triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
                     triggerAriaLabel={gt`Source control writer model`}
                     {...(mixedWriterModel ? { triggerLabel: gt`Mixed` } : {})}
                     {...(environmentId
@@ -589,6 +583,29 @@ export function SourceControlWritingSettingsSection() {
                         ),
                       });
                     }}
+                  />
+                ) : null}
+                {usesDedicatedModel &&
+                canEnableDedicatedModel &&
+                !mixedWriterModel &&
+                writerInstanceEntry ? (
+                  <TraitsPicker
+                    provider={writerInstanceEntry.driverKind}
+                    models={writerInstanceEntry.models}
+                    model={activeSelection.model}
+                    modelOptions={activeSelection.options ?? []}
+                    allowPromptInjectedEffort={false}
+                    includePlanAgent={selectsPlanAgent(activeSelection.options)}
+                    triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                    onModelOptionsChange={(options) =>
+                      updateSettings({
+                        sourceControlWriterModelSelection: createModelSelection(
+                          activeSelection.instanceId,
+                          activeSelection.model,
+                          options,
+                        ),
+                      })
+                    }
                   />
                 ) : null}
                 <Switch

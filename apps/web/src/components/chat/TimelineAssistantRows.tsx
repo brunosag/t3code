@@ -1,9 +1,3 @@
-import {
-  MESSAGE_HEADING_LEVEL,
-  MessageAuthorHeading,
-  useCarriedTextFade,
-} from "./TimelineRowParts";
-import { type TimelineRow, TimelineRowActivityCtx, TimelineRowCtx } from "./timelineRowContext";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
   clearReadAloudHover,
@@ -34,6 +28,8 @@ import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
+import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
+import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
@@ -50,7 +46,6 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
       ? gt`(empty response)`
       : text;
-  const textRef = useCarriedTextFade(row.message.id, Boolean(row.message.streaming));
 
   return (
     <>
@@ -58,10 +53,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
         <div
           data-thread-find-text="true"
-          ref={(node) => {
-            textRef.current = node;
-            return readAloudHighlightRoot(readAloudId)(node);
-          }}
+          ref={readAloudHighlightRoot(readAloudId)}
           onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
           onMouseLeave={() => clearReadAloudHover(readAloudId)}
           onClick={(event) => {
@@ -99,11 +91,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             />
           </AssistantCitationSource>
         </div>
-        {!row.showAssistantMeta &&
-        !row.assistantMetaBelow &&
-        row.projectedItem?.item.status === "interrupted" ? (
+        {!row.showAssistantMeta && row.projectedItem?.item.status === "interrupted" ? (
           <div className="mt-1.5 flex">
-            <AssistantStatusNote status="interrupted" />
+            <AssistantStatusBadge status="interrupted" />
           </div>
         ) : null}
         {row.showAssistantMeta ? (
@@ -253,8 +243,7 @@ function AssistantMessageMeta({
   return (
     <div
       className={cn(
-        // A leading icon button pulls out by its padding, so its glyph starts on the text edge.
-        "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200 [&>button:first-child]:-ms-1.5",
+        "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
         alwaysVisible
           ? "opacity-100"
           : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100",
@@ -262,7 +251,7 @@ function AssistantMessageMeta({
       )}
     >
       {projectedItem && projectedItem.item.status !== "completed" ? (
-        <AssistantStatusNote status={projectedItem.item.status} />
+        <AssistantStatusBadge status={projectedItem.item.status} />
       ) : null}
       <AssistantCopyButton
         message={message}
@@ -281,7 +270,7 @@ function AssistantMessageMeta({
       )}
       {!message.streaming && (
         <SharedTooltipTrigger
-          render={<p className="text-dim-foreground font-medium text-xs tabular-nums" />}
+          render={<p className="text-muted-foreground text-xs tabular-nums" />}
           label={formatChatTimestampTooltip(message.updatedAt, ctx.timestampFormat, m)}
         >
           {formatDayAwareTimestamp(message.updatedAt, ctx.timestampFormat, undefined, undefined, m)}
@@ -340,28 +329,10 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
   );
 }
 
-function AssistantStatusNote({
-  status,
-}: {
-  status: NonNullable<Extract<TimelineRow, { kind: "message" }>["projectedItem"]>["item"]["status"];
-}) {
-  const gt = useGT();
-  if (status !== "cancelled" && status !== "interrupted" && status !== "failed") return null;
-  const label =
-    status === "failed"
-      ? gt({ context: "status of an assistant reply that failed" })`Failed`
-      : status === "interrupted"
-        ? gt({ context: "status of an assistant reply that was interrupted" })`Interrupted`
-        : gt({ context: "status of an assistant reply that was cancelled" })`Cancelled`;
+function AssistantStatusBadge({ status }: { status: string }) {
   return (
-    <span
-      data-assistant-message-status={status}
-      className={cn(
-        "text-meta",
-        status === "failed" ? "text-error-foreground" : "text-dim-foreground",
-      )}
-    >
-      {label}
+    <span className="rounded-full border border-border/70 px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">
+      {status}
     </span>
   );
 }

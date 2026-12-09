@@ -113,7 +113,6 @@ function layerTray(platform: NodeJS.Platform, activate = Effect.void, quit = Eff
               ? new URL(`../../resources/${fileName}`, import.meta.url).pathname
               : fileName,
           ),
-        resolveAppIconPath: () => Effect.succeedNone,
       }),
     ),
     Layer.provide(

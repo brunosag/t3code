@@ -6,12 +6,11 @@ import {
   type EnvironmentId,
   type PullRequestListEntry,
   type PullRequestListResult,
-  type ScopedProjectRef,
 } from "@t3tools/contracts";
 import { foldPullRequestCompletionSearch } from "@t3tools/shared/pullRequestComposerTrigger";
 import * as Schema from "effect/Schema";
 
-import { pullRequestFilterProjectsByEnvironmentLabels } from "./pullRequestProjectFilter.ts";
+import { pullRequestFilterProjects } from "./pullRequestProjectFilter.ts";
 import { combinePullRequestFilters, parsePullRequestQuery } from "./pullRequestQuery.ts";
 import { SavedViewIdentity } from "./savedViews.ts";
 import { sourceControlClients } from "./sourceControlClients.ts";
@@ -59,7 +58,7 @@ export function withoutScratchProjectScope(
     : controls;
 }
 
-type FilterProject = Parameters<typeof pullRequestFilterProjectsByEnvironmentLabels>[0][number];
+type FilterProject = Parameters<typeof pullRequestFilterProjects>[0][number];
 
 export function pullRequestProjectChoices<
   Project extends FilterProject & { readonly isScratch?: true },
@@ -75,7 +74,7 @@ export function pullRequestProjectChoices<
   const isSelected = (project: Project) =>
     project.id === input.controls.projectId &&
     project.environmentId === input.controls.projectEnvironmentId;
-  return pullRequestFilterProjectsByEnvironmentLabels(
+  return pullRequestFilterProjects(
     projects.filter(
       (project) =>
         !project.isScratch &&
@@ -280,7 +279,6 @@ export function filterPullRequestList<
   localSearchHosts: ReadonlySet<string>,
   connectedEnvironmentIds?: ReadonlySet<string>,
   coveredRepositories?: ReadonlyMap<string, ReadonlySet<string>>,
-  projectRefs?: ReadonlyArray<ScopedProjectRef>,
 ) {
   const normalize = (value: string) => value.toLowerCase();
   const parsed = parsePullRequestQuery(query);
@@ -288,18 +286,9 @@ export function filterPullRequestList<
   const filters = combinePullRequestFilters(controls.filters, parsed.filters);
   const filtered = entries.filter((entry) => {
     if (controls.state !== "all" && entry.state !== controls.state) return false;
-    if (projectRefs !== undefined) {
-      if (
-        !projectRefs.some(
-          (ref) => ref.projectId === entry.projectId && ref.environmentId === entry.environmentId,
-        )
-      )
-        return false;
-    } else {
-      if (controls.projectId && entry.projectId !== controls.projectId) return false;
-      if (controls.projectEnvironmentId && entry.environmentId !== controls.projectEnvironmentId)
-        return false;
-    }
+    if (controls.projectId && entry.projectId !== controls.projectId) return false;
+    if (controls.projectEnvironmentId && entry.environmentId !== controls.projectEnvironmentId)
+      return false;
     const viewerKey = entry.environmentId ? `${entry.environmentId} ${entry.host}` : entry.host;
     const viewer = viewers[viewerKey];
     if (controls.involvement === "reviewing" && !entry.viewerReviewRequested) return false;

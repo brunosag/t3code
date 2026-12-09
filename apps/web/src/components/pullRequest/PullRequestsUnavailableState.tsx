@@ -3,22 +3,18 @@ import { useOpenLink } from "~/browser/useOpenLink";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { T, useGT } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
-import type { ElementType } from "react";
 
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { PullRequestGlyph } from "./pullRequestIcons";
 
 export function PullRequestsUnavailableState({
-  icon: Icon = PullRequestGlyph.pullRequest,
   title,
   error,
   onRetry,
   refreshing = false,
   host,
 }: {
-  /** The glyph of what could not load; a pull request by default. */
-  icon?: ElementType;
   title?: string;
   error: string;
   onRetry?: () => void;
@@ -34,7 +30,7 @@ export function PullRequestsUnavailableState({
   return (
     <Empty className="scrollbar-gutter-both min-h-0 justify-center-safe overflow-y-auto [&>*]:shrink-0">
       <EmptyMedia variant="icon">
-        <Icon />
+        <PullRequestGlyph.pullRequest />
       </EmptyMedia>
       <EmptyHeader>
         <EmptyTitle>{title ?? gt`Could not load pull requests`}</EmptyTitle>
@@ -45,7 +41,7 @@ export function PullRequestsUnavailableState({
           {onRetry ? (
             <Button
               size="sm"
-              variant="secondary"
+              variant="outline"
               onClick={onRetry}
               disabled={refreshing}
               aria-busy={refreshing}
@@ -57,7 +53,7 @@ export function PullRequestsUnavailableState({
           {host ? (
             <Button
               size="sm"
-              variant="secondary"
+              variant="outline"
               render={<a href={host.url} target="_blank" rel="noopener noreferrer" />}
               onClick={(event) => {
                 event.preventDefault();

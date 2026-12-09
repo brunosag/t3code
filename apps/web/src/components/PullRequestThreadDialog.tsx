@@ -11,7 +11,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "../i18n/messages";
 import { useDebouncedValue } from "@tanstack/react-pacer";
 import { useRef, useState } from "react";
-import { useGT, select, part } from "gt-react";
+import { T, useGT, Var, select, part } from "gt-react";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 
 import {
@@ -61,11 +61,11 @@ interface PullRequestThreadDialogProps {
 function pullRequestStatusTone(state: string | undefined): string {
   switch (state) {
     case "merged":
-      return "text-merged-foreground";
+      return "text-violet-600 dark:text-violet-300/90";
     case "closed":
-      return "text-dim-foreground";
+      return "text-zinc-500 dark:text-zinc-400/80";
     case "open":
-      return "text-success-foreground";
+      return "text-emerald-600 dark:text-emerald-300/90";
     default:
       return "text-muted-foreground";
   }
@@ -303,18 +303,17 @@ export function PullRequestThreadDialog({
           </label>
 
           {resolvedPullRequest ? (
-            <div className="rounded-card surface-panel p-3">
+            <div className="rounded-xl border border-border/70 bg-muted/24 p-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-sm text-strong-foreground">
-                    {resolvedPullRequest.title}
+                  <p className="truncate font-medium text-sm">{resolvedPullRequest.title}</p>
+                  <p className="truncate text-muted-foreground text-xs">
+                    <T>
+                      #<Var>{resolvedPullRequest.number}</Var> ·{" "}
+                      <Var>{resolvedPullRequest.headBranch}</Var> to{" "}
+                      <Var>{resolvedPullRequest.baseBranch}</Var>
+                    </T>
                   </p>
-                  <div className="text-muted-foreground text-meta">
-                    <p>#{resolvedPullRequest.number}</p>
-                    <p className="truncate">
-                      {resolvedPullRequest.headBranch} to {resolvedPullRequest.baseBranch}
-                    </p>
-                  </div>
                 </div>
                 <span className={cn("shrink-0 text-xs capitalize", statusTone)}>
                   {gt({ context: "pull request state, capitalized by CSS" })`${select(
@@ -350,7 +349,7 @@ export function PullRequestThreadDialog({
         <DialogFooter>
           <Button
             type="button"
-            variant="secondary"
+            variant="outline"
             size="sm"
             onClick={() => onOpenChange(false)}
             disabled={preparePullRequestThreadAction.isPending}
@@ -360,7 +359,7 @@ export function PullRequestThreadDialog({
           <Button
             type="button"
             size="sm"
-            variant="secondary"
+            variant="outline"
             onClick={() => handleConfirm("local")}
             disabled={
               !preparePullRequestThreadAction.isAllowed ||

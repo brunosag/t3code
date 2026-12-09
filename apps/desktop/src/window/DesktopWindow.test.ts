@@ -171,7 +171,9 @@ function makeFakeBrowserWindow() {
   };
 }
 
-const layerDesktopClientSettings = DesktopClientSettings.layerTest();
+const layerDesktopClientSettings = Layer.mock(DesktopClientSettings.DesktopClientSettings)({
+  get: Effect.succeedNone,
+});
 
 const layerElectronApp = Layer.mock(ElectronApp.ElectronApp)({
   quit: Effect.void,
@@ -185,7 +187,6 @@ const layerDesktopAssets = Layer.succeed(DesktopAssets.DesktopAssets, {
     png: Option.none<string>(),
   }),
   resolveResourcePath: () => Effect.succeed(Option.none<string>()),
-  resolveAppIconPath: () => Effect.succeed(Option.none<string>()),
 } satisfies DesktopAssets.DesktopAssets["Service"]);
 
 const layerDesktopServerExposure = Layer.succeed(DesktopServerExposure.DesktopServerExposure, {
@@ -205,9 +206,7 @@ const layerDesktopServerExposure = Layer.succeed(DesktopServerExposure.DesktopSe
 
 const layerElectronTheme = Layer.succeed(ElectronTheme.ElectronTheme, {
   shouldUseDarkColors: Effect.succeed(false),
-  shouldUseDarkChrome: Effect.succeed(false),
   setSource: () => Effect.void,
-  setBlackChrome: () => Effect.void,
   onUpdated: () => Effect.void,
 } satisfies ElectronTheme.ElectronTheme["Service"]);
 
@@ -393,7 +392,6 @@ function layerTest(input: {
       ),
     ),
     Layer.merge(DesktopState.layer),
-    Layer.merge(layerDesktopClientSettings),
   );
 }
 
@@ -1191,9 +1189,10 @@ describe("DesktopWindow", () => {
     }),
   );
 
+  // Fork: Tutor's 60px top row, and Linux draws its own close button instead of an overlay.
   it.effect.each([
-    { platform: "linux" as const, expectedHeight: 52 },
-    { platform: "win32" as const, expectedHeight: 40 },
+    { platform: "linux" as const, expectedHeight: undefined },
+    { platform: "win32" as const, expectedHeight: 60 },
   ])(
     "sets titleBarOverlay height to $expectedHeight on $platform",
     ({ platform, expectedHeight }) =>
@@ -1215,9 +1214,10 @@ describe("DesktopWindow", () => {
 
         assert.equal(createdWindowOptions.length, 1);
         const overlay = createdWindowOptions[0]?.titleBarOverlay;
-        assert.isObject(overlay);
-        if (typeof overlay === "object") {
-          assert.equal(overlay.height, expectedHeight);
+        if (expectedHeight === undefined) assert.isUndefined(overlay);
+        else {
+          assert.isObject(overlay);
+          if (typeof overlay === "object") assert.equal(overlay.height, expectedHeight);
         }
       }),
   );

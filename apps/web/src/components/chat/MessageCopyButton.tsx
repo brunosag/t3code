@@ -15,7 +15,7 @@ export const MessageCopyButton = memo(function MessageCopyButton({
   icon: Icon = CopyIcon,
   extraFlavors,
   size = "xs",
-  variant = "secondary",
+  variant = "outline",
   className,
 }: {
   text: string;
@@ -23,7 +23,7 @@ export const MessageCopyButton = memo(function MessageCopyButton({
   icon?: LucideIcon;
   extraFlavors?: Readonly<Record<string, string>>;
   size?: "xs" | "icon-xs";
-  variant?: "secondary" | "ghost";
+  variant?: "outline" | "ghost";
   className?: string;
 }) {
   const gt = useGT();

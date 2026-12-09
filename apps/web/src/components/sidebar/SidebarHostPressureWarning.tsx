@@ -17,20 +17,19 @@ import {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, plural, part } from "gt-react";
-import { CalendarClockIcon, CircleCheckIcon, ClockIcon, TriangleAlertIcon } from "lucide-react";
-import { memo, useId } from "react";
+import { TriangleAlertIcon, XIcon } from "lucide-react";
+import { memo } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { formatBytes } from "../../lib/formatBytes";
-import { useHostPressures, useServerConfigs, useThreadShell } from "../../state/entities";
-import { environmentPresentations } from "../../state/presentation";
+import { useServerConfigs, useThreadShell } from "../../state/entities";
+import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useForceStopThread } from "../chat/useForceStopThread";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 
 type GT = ReturnType<typeof useGT>;
 type Strained = {
@@ -46,15 +45,14 @@ const DISMISSALS_KEY = "t3code:host-pressure-dismissals";
 /** Only severe pressure earns a warning: a machine that is merely busy is working as intended. */
 export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarning() {
   const gt = useGT();
-  const dismissLabelId = useId();
   const configs = useServerConfigs();
-  const hostPressures = useHostPressures();
+  const pressures = useAtomValue(environmentHostPressureAtom);
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const [dismissals, setDismissals] = useLocalStorage(DISMISSALS_KEY, [], HostPressureDismissals);
   // A timed hide ends on the minute it is due.
   const now = Date.parse(`${useNowMinute()}:00Z`);
   const strained = [...configs].flatMap(([environmentId, config]): ReadonlyArray<Strained> => {
-    const pressure = hostPressures.get(environmentId);
+    const pressure = pressures.get(environmentId);
     // A disconnected machine's last sample is stale, not a current warning.
     const connected = presentations.get(environmentId)?.connection.phase === "connected";
     if (!connected || pressure === undefined) return [];
@@ -65,92 +63,78 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
   });
   const only = strained.length === 1 ? strained[0]! : null;
   if (strained.length === 0) return null;
-  // One icon in the footer utility row, so warnings never shift the thread list above.
-  const fullTitle =
+  // One notice however many machines are strained, so the sidebar never fills with warnings.
+  const pillTitle =
     only === null ? machinesTitle(gt, strained) : kindTitle(gt, only.kinds[0]!, only.label);
   // The click time, not the minute tick, so an hour is a full hour.
   const hide = (choice: HostPressureHide) =>
     setDismissals((current) => hideHostPressure(current, strained, choice, Date.now()));
   const canHideUntilClear = canHideHostPressureUntilClear(strained);
   return (
-    <SidebarMenuItem data-sidebar-footer-trailing="" className="ml-auto shrink-0">
-      <Popover>
+    <Popover>
+      <div className="group/host-pressure relative mx-(--sidebar-row-content-inset) shrink-0">
         <SharedTooltipTrigger
           render={
             <PopoverTrigger
               render={
-                <SidebarMenuButton
-                  size="icon"
-                  type="button"
-                  aria-label={fullTitle}
+                <Button
+                  variant="warning-outline"
+                  size="compact"
                   data-host-pressure={strained.map((entry) => entry.environmentId).join(" ")}
+                  className="w-full justify-start"
                 />
               }
             />
           }
-          label={fullTitle}
+          label={pillTitle}
+          align="start"
         >
-          <span className="inline-flex text-warning-foreground">
-            <TriangleAlertIcon className="size-4" />
-          </span>
+          <TriangleAlertIcon />
+          <span className="mr-5 min-w-0 truncate">{pillTitle}</span>
         </SharedTooltipTrigger>
-        <PopoverPopup side="top" align="end" padding="compact" width="md">
-          {only === null ? (
-            <MachinesDetails strained={strained} />
-          ) : (
-            <>
-              <KindExplanations
-                kinds={only.kinds}
-                pressure={only.pressure}
-                machineName={only.label}
-              />
-              <AgentList environmentId={only.environmentId} pressure={only.pressure} />
-            </>
-          )}
-          <div
-            role="group"
-            aria-labelledby={dismissLabelId}
-            className="mt-3 border-t border-divider pt-2"
+        {/* Same default as mobile's swipe; the popover still offers every duration. */}
+        <span className="absolute inset-y-0 right-1 flex items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover/host-pressure:opacity-100 pointer-coarse:opacity-100">
+          <Button
+            variant="ghost-warning"
+            size="icon-tiny"
+            aria-label={gt`Dismiss notice`}
+            onClick={() => hide(canHideUntilClear ? "untilClear" : "hour")}
           >
-            <p id={dismissLabelId} className="text-meta text-muted-foreground">
-              <T>Dismiss notice</T>
-            </p>
-            {/* Menu-like ghost rows whose hover fill reaches into the popover's padding. */}
-            <div className="-mx-2 mt-1 flex flex-col">
-              {canHideUntilClear ? (
-                <Button
-                  variant="ghost"
-                  size="compact"
-                  className="w-full justify-start"
-                  onClick={() => hide("untilClear")}
-                >
-                  <CircleCheckIcon />
-                  <T>Until it clears</T>
-                </Button>
-              ) : null}
-              <Button
-                variant="ghost"
-                size="compact"
-                className="w-full justify-start"
-                onClick={() => hide("hour")}
-              >
-                <ClockIcon />
-                <T>For 1 hour</T>
-              </Button>
-              <Button
-                variant="ghost"
-                size="compact"
-                className="w-full justify-start"
-                onClick={() => hide("tomorrow")}
-              >
-                <CalendarClockIcon />
-                <T>Until tomorrow</T>
-              </Button>
-            </div>
-          </div>
-        </PopoverPopup>
-      </Popover>
-    </SidebarMenuItem>
+            <XIcon className="size-3" />
+          </Button>
+        </span>
+      </div>
+      <PopoverPopup side="top" align="start" padding="compact">
+        {only === null ? (
+          <MachinesDetails strained={strained} />
+        ) : (
+          <>
+            <KindExplanations
+              kinds={only.kinds}
+              pressure={only.pressure}
+              machineName={only.label}
+            />
+            <AgentList environmentId={only.environmentId} pressure={only.pressure} />
+          </>
+        )}
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-xs">
+          <span className="text-muted-foreground">
+            <T>Dismiss notice</T>
+          </span>
+          {canHideUntilClear ? (
+            <InlineButton onClick={() => hide("untilClear")}>
+              <T>Until it clears</T>
+            </InlineButton>
+          ) : null}
+          <InlineButton onClick={() => hide("hour")}>
+            <T>For 1 hour</T>
+          </InlineButton>
+          <InlineButton onClick={() => hide("tomorrow")}>
+            <T>Until tomorrow</T>
+          </InlineButton>
+        </div>
+      </PopoverPopup>
+    </Popover>
   );
 });
 
@@ -214,7 +198,7 @@ function KindExplanations(props: {
       {startsTitleGroup(props.kinds, index) ? (
         <PopoverTitle>{kindTitle(gt, kind, props.machineName)}</PopoverTitle>
       ) : null}
-      <p className="mt-1 max-w-64 text-caption text-muted-foreground">
+      <p className="mt-1 max-w-64 text-2xs text-muted-foreground">
         {kindExplanation(gt, kind, props.pressure)}
       </p>
     </div>
@@ -231,14 +215,12 @@ function MachinesDetails(props: { readonly strained: ReadonlyArray<Strained> }) 
     <>
       <KindExplanations kinds={kinds} pressure={null} machineName={null} />
       {props.strained.map((entry) => (
-        <section key={entry.environmentId} className="mt-3 border-t border-divider pt-2">
-          <p className="truncate text-meta">{entry.label}</p>
+        <section key={entry.environmentId} className="mt-3 border-t border-border/60 pt-2">
+          <p className="truncate text-xs font-medium">{entry.label}</p>
           {kinds.length > 1 ? (
-            <ul className="mt-0.5 text-caption text-muted-foreground">
-              {[...new Set(entry.kinds.map((kind) => kindTitle(gt, kind, null)))].map((title) => (
-                <li key={title}>{title}</li>
-              ))}
-            </ul>
+            <p className="mt-0.5 text-2xs text-muted-foreground">
+              {[...new Set(entry.kinds.map((kind) => kindTitle(gt, kind, null)))].join(" · ")}
+            </p>
           ) : null}
           <AgentList environmentId={entry.environmentId} pressure={entry.pressure} />
         </section>
@@ -299,13 +281,12 @@ function HostPressureAgentRow(props: {
     thread?.title ??
     (threadId === null ? gt`${{ agent: props.agent.agent }} (shared)` : props.agent.agent);
   return (
-    <li className="flex min-w-0 items-center gap-2 text-meta">
+    <li className="flex min-w-0 items-center gap-2 text-xs">
       {threadRef === null ? (
         <span className="min-w-0 flex-1 truncate">{name}</span>
       ) : (
         <span className="min-w-0 flex-1 truncate">
           <InlineButton
-            className="max-w-full"
             onClick={() =>
               void navigate({
                 to: "/$environmentId/$threadId",
@@ -313,7 +294,7 @@ function HostPressureAgentRow(props: {
               })
             }
           >
-            <span className="truncate">{name}</span>
+            {name}
           </InlineButton>
         </span>
       )}

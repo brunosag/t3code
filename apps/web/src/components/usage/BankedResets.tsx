@@ -176,7 +176,7 @@ export function BankedResetButton({
           ))}
         </ul>
         <div className="mt-4 flex justify-end gap-2">
-          <PopoverClose render={<Button size="sm" variant="secondary" />}>Cancel</PopoverClose>
+          <PopoverClose render={<Button size="sm" variant="outline" />}>Cancel</PopoverClose>
           <Button
             size="sm"
             disabled={busy || !canManage}

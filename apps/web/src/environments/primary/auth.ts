@@ -68,14 +68,9 @@ export class PrimaryEnvironmentRequestError extends Schema.TaggedError<PrimaryEn
       msg`Primary environment request failed during ${{ operation: this.operation }} (HTTP ${{ status: this.status }}).`,
     );
   }
-
-  /** Whether the server answered at all; without a response `status` is a stand-in 500. */
-  get responded(): boolean {
-    return readHttpApiStatus(this.cause) !== null;
-  }
 }
 
-export const isPrimaryEnvironmentRequestError = Schema.is(PrimaryEnvironmentRequestError);
+const isPrimaryEnvironmentRequestError = Schema.is(PrimaryEnvironmentRequestError);
 
 export class PrimaryEnvironmentPairingCredentialRejectedError extends Schema.TaggedError<PrimaryEnvironmentPairingCredentialRejectedError>()(
   "PrimaryEnvironmentPairingCredentialRejectedError",

@@ -424,7 +424,7 @@ function BankedResetRow({
       </span>
       <Button
         size="xs"
-        variant="secondary"
+        variant="outline"
         disabled={!canManage}
         onClick={() => onRedeem({ reset, environmentId, accountName })}
       >
@@ -454,7 +454,7 @@ function RedeemConfirm({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="secondary" />}>Cancel</AlertDialogClose>
+          <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
           <Button
             disabled={busy || !canManage}
             onClick={() => void redeem(redeeming.reset).then(() => onOpenChange(false))}

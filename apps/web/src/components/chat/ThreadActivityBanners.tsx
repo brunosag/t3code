@@ -52,7 +52,6 @@ export function extensionStatusBannerItem(
     id: "pi-extension-status",
     variant: "default",
     icon: <span>▸</span>,
-    // oxlint-disable-next-line t3code/no-dot-separated-text -- Main's Pi extension status line; the redesign restyles it later.
     title: <output>{`Pi · ${statuses.map((status) => status.text).join(" · ")}`}</output>,
   };
 }
@@ -107,9 +106,7 @@ export function childInputNowItem(
       </Fragment>
     )),
     actions: (
-      <Button
-        size="xs"
-        variant="ghost-muted"
+      <InlineButton
         onClick={(event) =>
           onOpenThread(
             first.id,
@@ -119,7 +116,7 @@ export function childInputNowItem(
         }
       >
         {first.hasPendingApprovals ? <T>Open approval</T> : <T>Open question</T>}
-      </Button>
+      </InlineButton>
     ),
   };
 }
@@ -148,11 +145,9 @@ export function goalNowItem(
     icon: <TargetIcon />,
     title: (
       <Popover>
-        <PopoverTrigger openOnHover render={<InlineButton className="min-w-0 max-w-full" />}>
-          <span className="min-w-0 truncate">
-            {presentation.title}
-            {presentation.usage === null ? null : <> {presentation.usage}</>}
-          </span>
+        <PopoverTrigger openOnHover render={<InlineButton />}>
+          {presentation.title}
+          {presentation.usage === null ? null : ` · ${presentation.usage}`}
         </PopoverTrigger>
         <PopoverPopup
           side="top"
@@ -160,7 +155,7 @@ export function goalNowItem(
           padding="compact"
           aria-label={resolve(msg("Goal objective"))}
         >
-          <p className="whitespace-pre-wrap wrap-anywhere text-body">{presentation.objective}</p>
+          <p className="whitespace-pre-wrap wrap-anywhere text-sm">{presentation.objective}</p>
         </PopoverPopup>
       </Popover>
     ),
@@ -168,23 +163,23 @@ export function goalNowItem(
     actions: controls.canClear ? (
       <>
         {controls.canResume ? (
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            onClick={() =>
-              void onSendCommand("/goal resume", resolve(msg("Failed to resume goal.")))
-            }
-          >
-            <T context="verb, resumes the goal">Resume</T>
-          </Button>
+          <>
+            <InlineButton
+              onClick={() =>
+                void onSendCommand("/goal resume", resolve(msg("Failed to resume goal.")))
+              }
+            >
+              <T context="verb, resumes the goal">Resume</T>
+            </InlineButton>
+            <span aria-hidden>·</span>
+          </>
         ) : null}
-        <Button
-          size="xs"
-          variant="ghost-muted"
+        <InlineButton
+          tone="muted"
           onClick={() => void onSendCommand("/goal clear", resolve(msg("Failed to clear goal.")))}
         >
           <T context="verb, clears the goal">Clear</T>
-        </Button>
+        </InlineButton>
       </>
     ) : undefined,
   };
@@ -225,14 +220,9 @@ export function runStopNowItem(input: {
           className="tabular-nums"
         />
         {unresponsive && input.canForceStop ? (
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            disabled={input.forceStopping}
-            onClick={input.onForceStop}
-          >
+          <InlineButton disabled={input.forceStopping} onClick={input.onForceStop}>
             {input.forceStopping ? <T>Force stopping...</T> : <T>Force stop</T>}
-          </Button>
+          </InlineButton>
         ) : null}
       </>
     ),
@@ -299,10 +289,15 @@ export function backgroundWorkNowItem(
     title:
       only && typeof only.label !== "string" && only.task.label !== only.task.kind ? (
         <>
-          {presentation.waiting
-            ? resolve(msg({ context: "status of background work" })`Waiting`)
-            : resolve(msg({ context: "status of background work" })`Running`)}{" "}
-          {only.label}
+          {presentation.waiting ? (
+            <T>
+              Waiting · <Var>{only.label}</Var>
+            </T>
+          ) : (
+            <T>
+              Running · <Var>{only.label}</Var>
+            </T>
+          )}
         </>
       ) : (
         presentation.title
@@ -340,14 +335,9 @@ export function backgroundWorkNowItem(
           onOpenThread={onOpenThread}
           lineLabel={only?.task.label}
         />
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          disabled={input.stopDisabled}
-          onClick={() => void input.onStop()}
-        >
+        <InlineButton disabled={input.stopDisabled} onClick={() => void input.onStop()}>
           {input.stopping ? <T>Stopping...</T> : <T context="verb, stops background work">Stop</T>}
-        </Button>
+        </InlineButton>
       </>
     ),
   };
@@ -366,34 +356,37 @@ export function branchMismatchBannerItem(
   resolve: MessageResolver = m,
 ): ComposerBannerStackItem {
   const { mismatch } = input;
-  return {
-    id: `branch-mismatch:${input.mismatchKey}`,
-    variant: "warning",
-    icon: <GitBranchIcon />,
-    title: resolve(msg("Branch changed")),
-    description: (
-      <SharedTooltipTrigger
-        render={<span className="min-w-0 truncate" />}
-        label={
+  const branchTooltip = (
+    <SharedTooltipTrigger
+      render={
+        <code className="min-w-0 truncate font-medium text-foreground">
+          {mismatch.threadBranch}
+        </code>
+      }
+      label={
+        <>
           <T>
             This thread last ran on <Var>{mismatch.threadBranch}</Var>. Sending will continue on{" "}
             <Var>{mismatch.currentBranch}</Var>.
           </T>
-        }
-        side="top"
-      >
+        </>
+      }
+    />
+  );
+  return {
+    id: `branch-mismatch:${input.mismatchKey}`,
+    variant: "info",
+    icon: <GitBranchIcon />,
+    title: (
+      <span className="flex min-w-0 items-baseline gap-1.5">
         <T>
-          was <Var>{mismatch.threadBranch}</Var>
+          <span className="shrink-0 font-normal text-muted-foreground">Branch changed from</span>
+          <Var>{branchTooltip}</Var>
         </T>
-      </SharedTooltipTrigger>
+      </span>
     ),
     actions: (
-      <Button
-        size="xs"
-        variant="ghost-muted"
-        disabled={input.restoreDisabled}
-        onClick={input.onRestore}
-      >
+      <Button size="xs" variant="ghost" disabled={input.restoreDisabled} onClick={input.onRestore}>
         {input.restoring ? <T>Restoring...</T> : <T>Restore branch</T>}
       </Button>
     ),

@@ -54,10 +54,9 @@ function ownsShortcut(id: symbol) {
     return phase !== "idle" && phase !== "error";
   });
   if (busy) return busy[0] === id;
-  // A focused text field wins over the pane it sits in (a comment editor in a chat).
   const focused =
-    entries.find(([, read]) => read().targetRef?.current?.contains(document.activeElement)) ??
-    entries.find(([, read]) => read().ownsFocus?.());
+    entries.find(([, read]) => read().ownsFocus?.()) ??
+    entries.find(([, read]) => read().targetRef?.current?.contains(document.activeElement));
   if (focused) return focused[0] === id;
   return entries.find(([, read]) => !read().targetRef && !read().ownsFocus)?.[0] === id;
 }
@@ -176,18 +175,6 @@ export function useDictationShortcut(input: ShortcutInput) {
         event.stopImmediatePropagation();
         speech.cancel();
         cancelHold();
-        return;
-      }
-      // An error only clears from its own editor, and Esc still reaches whatever else it closes.
-      if (
-        event.key === "Escape" &&
-        speech.state.phase === "error" &&
-        !inOtherShortcutTarget(id.current, event) &&
-        (current.current.targetRef?.current?.contains(event.target as Node) ||
-          current.current.ownsFocus?.() ||
-          event.target === document.body)
-      ) {
-        speech.cancel();
         return;
       }
       const { keybindings, terminalOpen, modelPickerOpen, disabled } = current.current;
