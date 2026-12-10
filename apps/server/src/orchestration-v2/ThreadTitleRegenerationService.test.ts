@@ -583,14 +583,17 @@ describe("ThreadTitleRegenerationService", () => {
     }),
   );
 
-  it.effect("retries an initial title after a transient failure", () =>
+  it.effect.each([
+    { detail: "Codex CLI request timed out.", attempts: 3 },
+    { detail: "Claude CLI command failed: API Error: Request rejected (429)", attempts: 1 },
+  ])("initial title generation makes $attempts attempt(s) after $detail", ({ detail, attempts }) =>
     Effect.gen(function* () {
       const harness = makeHarness({
         generateTitle: () =>
           Effect.fail(
             new TextGenerationError({
               operation: "generateThreadTitle",
-              detail: "Codex CLI request timed out.",
+              detail,
             }),
           ),
       });
@@ -614,7 +617,7 @@ describe("ThreadTitleRegenerationService", () => {
         yield* TestClock.adjust("1 minute");
         yield* Fiber.join(fiber);
 
-        assert.equal(harness.generateThreadTitle.mock.calls.length, 3);
+        assert.equal(harness.generateThreadTitle.mock.calls.length, attempts);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

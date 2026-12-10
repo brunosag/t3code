@@ -73,6 +73,9 @@ const INVESTIGATING_DRIVERS = new Set(["codex", "claudeAgent"]);
 const USAGE_LIMIT_ERROR =
   /\b(?:Request rejected \(429\)|(?:(?:HTTP|status(?: code)?|API Error:)\s+429|too many requests|rate_limit_error|insufficient_quota|rate[ -]limit(?:ed| exceeded| reached)|hit your (?:usage )?limit|(?:usage limit|quota) (?:exceeded|reached|exhausted))\b)/iu;
 
+export const isUsageLimitError = (error: TextGenerationError) =>
+  USAGE_LIMIT_ERROR.test(error.detail);
+
 /** @public */
 export const make = Effect.gen(function* () {
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -186,7 +189,7 @@ export const make = Effect.gen(function* () {
     return yield* run(fallback ?? selection).pipe(
       Effect.catchTags({
         TextGenerationError: Effect.fnUntraced(function* (error) {
-          if (fallback !== null || !USAGE_LIMIT_ERROR.test(error.detail)) return yield* error;
+          if (fallback !== null || !isUsageLimitError(error)) return yield* error;
           const retry = yield* findFallback(false).pipe(Effect.orElseSucceed(() => null));
           return retry === null ? yield* error : yield* run(retry);
         }),
