@@ -70,6 +70,9 @@ const resolveInstance = (
 // Review guides investigate the checkout read-only; the other drivers reject that request.
 const INVESTIGATING_DRIVERS = new Set(["codex", "claudeAgent"]);
 
+const USAGE_LIMIT_ERROR =
+  /\b(?:Request rejected \(429\)|(?:(?:HTTP|status(?: code)?|API Error:)\s+429|too many requests|rate_limit_error|insufficient_quota|rate[ -]limit(?:ed| exceeded| reached)|hit your (?:usage )?limit|(?:usage limit|quota) (?:exceeded|reached|exhausted))\b)/iu;
+
 /** @public */
 export const make = Effect.gen(function* () {
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -88,7 +91,6 @@ export const make = Effect.gen(function* () {
   ) {
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     // A review guide reaches a text generator only through a fallback; it needs an agent instead.
-    const textGeneratorId = selection.instanceId;
     const textGeneratorCannotRun =
       textGenerator !== undefined && operation === "generateReviewGuide";
     if (textGenerator !== undefined && !textGeneratorCannotRun) {
@@ -115,7 +117,9 @@ export const make = Effect.gen(function* () {
             ?.supportsTextGeneration === false ||
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
-    if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
+    const findFallback = Effect.fn("TextGeneration.findFallback")(function* (
+      allowSameInstance: boolean,
+    ) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
           (cause) =>
@@ -126,14 +130,13 @@ export const make = Effect.gen(function* () {
             }),
         ),
       );
-      const rejected = selection;
       const fallbackWhere = (sameInstance: boolean) =>
         fallbackTextGenerationModelSelection(
           settings.providerInstances,
           (instanceId, driver, model) => {
             const provider = snapshots.find((candidate) => candidate.instanceId === instanceId);
             return (
-              (sameInstance ? model !== rejected.model : instanceId !== rejected.instanceId) &&
+              (sameInstance ? model !== selection.model : instanceId !== selection.instanceId) &&
               provider?.enabled === true &&
               resolveProjectProviderInstanceEnabled(settings, projectId ?? null, instanceId) &&
               provider.installed &&
@@ -150,27 +153,44 @@ export const make = Effect.gen(function* () {
           { defaultModelSelection: settings.defaultModelSelection },
         );
       // Another instance first; the rejected instance's other models only when none qualifies.
-      selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
-    }
-    if (textGeneratorCannotRun && selection.instanceId === textGeneratorId) {
+      return fallbackWhere(false) ?? (allowSameInstance ? fallbackWhere(true) : null);
+    });
+    const fallback =
+      unusable || exhaustedUsageWindow(selected, now, selection.model)
+        ? yield* findFallback(true)
+        : null;
+    if (
+      textGeneratorCannotRun &&
+      (fallback === null || fallback.instanceId === selection.instanceId)
+    ) {
       return yield* new TextGenerationError({
         operation,
         detail:
           "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Source control & issues.",
       });
     }
-    if (selectedDisabled && selection.instanceId === selected.instanceId) {
+    if (selectedDisabled && fallback === null) {
       return yield* new TextGenerationError({
         operation,
         detail:
           "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
       });
     }
-    return yield* installationGate.execute(
-      selection.instanceId,
-      resolveInstance(registry, operation, selection.instanceId).pipe(
-        Effect.flatMap((service) => invoke(service, selection)),
-      ),
+    const run = (target: ModelSelection) =>
+      installationGate.execute(
+        target.instanceId,
+        resolveInstance(registry, operation, target.instanceId).pipe(
+          Effect.flatMap((service) => invoke(service, target)),
+        ),
+      );
+    return yield* run(fallback ?? selection).pipe(
+      Effect.catchTags({
+        TextGenerationError: Effect.fnUntraced(function* (error) {
+          if (fallback !== null || !USAGE_LIMIT_ERROR.test(error.detail)) return yield* error;
+          const retry = yield* findFallback(false).pipe(Effect.orElseSucceed(() => null));
+          return retry === null ? yield* error : yield* run(retry);
+        }),
+      }),
     );
   });
   return TextGeneration.of({

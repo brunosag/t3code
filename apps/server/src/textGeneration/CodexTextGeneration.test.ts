@@ -4,6 +4,7 @@ import {
   ProviderDriverKind,
   type ModelSelection,
   type ServerProvider,
+  TextGenerationError,
 } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
@@ -456,7 +457,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
   );
 });
 
-const PREFLIGHT_PRIMARY_STATES = [
+const TEXT_GENERATION_PRIMARY_STATES = [
   "ready",
   "pending",
   "exhausted",
@@ -470,9 +471,13 @@ const PREFLIGHT_PRIMARY_STATES = [
   "disabled",
   "disabled, thread default model cannot generate text",
   "disabled, fallback disabled for project",
+  "request rate limited",
+  "request rate limited, fallback disabled for project",
+  "request rate limited, fallback also rate limited",
+  "request rejected",
 ] as const;
 
-it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (primaryState) =>
+it.effect.each(TEXT_GENERATION_PRIMARY_STATES)("text generation routing: %s", (primaryState) =>
   Effect.gen(function* () {
     const primary = ProviderInstanceId.make("codex");
     const fallback = ProviderInstanceId.make("claude_work");
@@ -488,6 +493,22 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       options: [{ id: "thinking", value: false }],
     };
     const calls: ModelSelection[] = [];
+    const rateLimitDetail =
+      "Claude CLI command failed: API Error: Request rejected (429) · All credentials for model claude-haiku-5-5 are cooling down (last error: rate_limit_error: This request would exceed your account's rate limit. Please try again later.)";
+    const run = (operation: string, modelSelection: ModelSelection) =>
+      Effect.gen(function* () {
+        calls.push(modelSelection);
+        if (
+          (modelSelection.instanceId === primary &&
+            primaryState.startsWith("request rate limited")) ||
+          primaryState === "request rate limited, fallback also rate limited"
+        ) {
+          return yield* new TextGenerationError({ operation, detail: rateLimitDetail });
+        }
+        if (primaryState === "request rejected") {
+          return yield* new TextGenerationError({ operation, detail: "Invalid API key." });
+        }
+      });
     const instances: ProviderInstance[] = [primary, fallback].map((instanceId) => {
       const driver = ProviderDriverKind.make(instanceId === primary ? "codex" : "claudeAgent");
       const snapshot: ServerProvider = {
@@ -568,14 +589,14 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         textGeneration: TextGeneration.TextGeneration.of({
           generateCommitMessage: () => Effect.die("unused"),
           generatePrContent: () => Effect.die("unused"),
-          generateBranchName: () => Effect.die("unused"),
+          generateBranchName: ({ modelSelection }) =>
+            run("generateBranchName", modelSelection).pipe(Effect.as({ branch: "feat/test" })),
           generateReviewGuide: () => Effect.die("unused"),
           generateTranscriptionPostProcessing: () => Effect.die("unused"),
-          generateThreadTitle: (input) =>
-            Effect.sync(() => {
-              calls.push(input.modelSelection);
-              return { title: "Generated title" };
-            }),
+          generateThreadTitle: ({ modelSelection }) =>
+            run("generateThreadTitle", modelSelection).pipe(
+              Effect.as({ title: "Generated title" }),
+            ),
         }),
       };
     });
@@ -611,6 +632,16 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         ),
       ),
     );
+    if (primaryState === "request rate limited") {
+      const branch = yield* service.generateBranchName({
+        cwd: "/tmp",
+        message: "hello",
+        modelSelection: selection,
+        projectId,
+      });
+      expect(branch.branch).toBe("feat/test");
+      expect(calls.splice(0)).toEqual([selection, threadDefault]);
+    }
     const generated = yield* service
       .generateThreadTitle({
         cwd: "/tmp",
@@ -626,6 +657,23 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
     if (primaryState === "disabled, fallback disabled for project") {
       expect(Exit.isFailure(generated)).toBe(true);
       expect(calls).toEqual([]);
+      return;
+    }
+    if (primaryState.startsWith("request")) {
+      expect(calls).toEqual(
+        primaryState === "request rate limited" ||
+          primaryState === "request rate limited, fallback also rate limited"
+          ? [selection, threadDefault]
+          : [selection],
+      );
+      if (primaryState === "request rate limited") {
+        expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
+      } else {
+        expect(Exit.isFailure(generated) && Cause.squash(generated.cause)).toMatchObject({
+          _tag: "TextGenerationError",
+          detail: primaryState === "request rejected" ? "Invalid API key." : rateLimitDetail,
+        });
+      }
       return;
     }
     expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
