@@ -1,13 +1,16 @@
 export interface ReadAloudTimelineProps {
-  /** How far into what is spoken, in characters; the dragged value while scrubbing. */
+  /** Seconds, shown at the thumb; the dragged value while scrubbing. */
   readonly position: number;
-  /** Characters the track spans. */
+  /** Seconds the track spans, which may include audio still being generated. */
   readonly length: number;
-  /** How far accessibility increments and decrements move, in characters. */
-  readonly skip: number;
-  /** Spoken position, such as "0:12 of ~1:30". */
+  /** Seconds generated so far: the furthest point the thumb can reach. */
+  readonly seekable: number;
+  /** Spoken position, such as "0:12 of 1:30". */
   readonly valueLabel: string;
   /** The dragged position, or null when the drag ends. */
   readonly onScrub: (position: number | null) => void;
   readonly onSeek: (position: number) => void;
 }
+
+/** Accessibility increments and decrements move by this many seconds. */
+export const READ_ALOUD_SKIP_SECONDS = 10;

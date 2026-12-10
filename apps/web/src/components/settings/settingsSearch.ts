@@ -701,16 +701,6 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "read-aloud",
-    title: msg("Read aloud"),
-    to: "/settings/voice",
-    searchTerms: [
-      msg(
-        "tts text to speech speak read aloud Grok OpenRouter ElevenLabs Gemini voice playback rewrite listening script",
-      ),
-    ],
-  },
-  {
     id: "voice-microphone",
     title: msg("Microphone"),
     to: "/settings/voice",
@@ -951,6 +941,26 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Send shortcut"),
     to: "/settings/chat",
     searchTerms: [msg("enter return command ctrl multiline prompt new line composer")],
+  },
+  {
+    id: "read-aloud-voice",
+    title: msg("Read aloud voice"),
+    to: "/settings/chat",
+    searchTerms: [msg("speech text to speech tts voice listen narrate phonon preview accent")],
+  },
+  {
+    id: "read-aloud-gemini",
+    title: msg("Gemini voices"),
+    to: "/settings/chat",
+    scope: "environment",
+    searchTerms: [msg("read aloud speech tts gemini google api key flash lite voice cloud")],
+  },
+  {
+    id: "read-aloud-model",
+    title: msg("Rewriting model"),
+    to: "/settings/chat",
+    scope: "environment",
+    searchTerms: [msg("read aloud speech tts rewrite model sonnet code maths listen")],
   },
   {
     id: "follow-up-behavior",

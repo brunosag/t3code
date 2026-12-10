@@ -108,6 +108,8 @@ import {
   ProviderUploadFeedbackError,
   ProviderSetupError,
   RelayClientInstallFailedError,
+  SpeechSynthesisError,
+  GeminiVoiceLibraryError,
   type RelayClientInstallProgressEvent,
   type CompactServerConfig,
   type ResolvedKeybindingsConfig,
@@ -3808,9 +3810,38 @@ export const layerWsRpc = (
             ),
           ),
         [WS_METHODS.cloudGetRelayClientStatus]: (_input) => relayClient.resolve,
-        [WS_METHODS.speechSynthesize]: (input) => speechSynthesis.synthesize(input),
+        [WS_METHODS.speechSynthesize]: (input) =>
+          speechSynthesis.synthesize(input).pipe(
+            Stream.catchTags({
+              ReadAloudScriptError: (error) =>
+                Stream.fail(
+                  new SpeechSynthesisError({
+                    reason: "wording",
+                    message: `Couldn't rewrite this reply for speech: ${error.detail}`,
+                  }),
+                ),
+              SpeechModelDownloadError: () =>
+                Stream.fail(
+                  new SpeechSynthesisError({
+                    reason: "model-download",
+                    message:
+                      "Couldn't download the speech model. Check this host's internet connection and try again.",
+                  }),
+                ),
+              SpeechEngineError: () =>
+                Stream.fail(
+                  new SpeechSynthesisError({
+                    reason: "engine",
+                    message: "The speech engine on this host stopped unexpectedly. Try again.",
+                  }),
+                ),
+            }),
+          ),
         [WS_METHODS.speechGeminiVoices]: (_input) =>
-          speechSynthesis.geminiVoices.pipe(Effect.map((voices) => ({ voices }))),
+          speechSynthesis.geminiVoices.pipe(
+            Effect.map((voices) => ({ voices })),
+            Effect.mapError((error) => new GeminiVoiceLibraryError({ message: error.message })),
+          ),
         [WS_METHODS.cloudInstallRelayClient]: (_input) =>
           Stream.callback<RelayClientInstallProgressEvent, RelayClientInstallFailedError>((queue) =>
             relayClient

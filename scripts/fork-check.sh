@@ -70,15 +70,18 @@ vp test run "${test_scope[@]}" \
   apps/web/src/components/Sidebar.logic.test.ts \
   apps/web/src/components/tutorStyle.test.ts \
   apps/web/src/components/chat/MessagesTimeline.logic.test.ts \
+  packages/client-runtime/src/readAloudController.test.ts \
+  packages/client-runtime/src/readAloud.test.ts \
   apps/web/src/keybindings.test.ts \
+  apps/mobile/src/features/read-aloud/expoPlaybackAudio.test.ts \
+  apps/mobile/src/features/read-aloud/backgroundPlayback.test.ts \
   apps/mobile/src/features/threads/thread-settings-sheet-state.test.ts \
   apps/mobile/src/features/usage/limitBarFill.test.ts \
+  apps/server/src/speech/speechText.test.ts \
   apps/server/src/speech/SpeechSynthesis.test.ts \
+  apps/server/src/speech/GeminiSpeech.test.ts \
   apps/server/src/speech/readAloudScript.test.ts \
   apps/server/src/speech/SpeechCache.test.ts \
-  apps/server/src/speech/synthesisStreams.test.ts \
-  packages/shared/src/readAloud.test.ts \
-  packages/client-runtime/src/readAloud.test.ts \
   scripts/lib/cli-external-packages.test.ts \
   packages/client-runtime/src/modelSearch.test.ts \
   packages/client-runtime/src/state/sharedProviderSettings.test.ts \

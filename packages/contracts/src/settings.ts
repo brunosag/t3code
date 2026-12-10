@@ -1,6 +1,4 @@
 import { AgentFeature } from "./agentFeatures.ts";
-import { ReadAloudPreference, ReadAloudSettings } from "./readAloud.ts";
-import { GeminiSpeechModel } from "./speechSynthesis.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
   AuthOrchestrationOperateScope,
@@ -254,6 +252,97 @@ export const SnapShotSound = Schema.Literals(["soft-pop", "camera-shutter"]);
 export type SnapShotSound = typeof SnapShotSound.Type;
 const DEFAULT_SNAP_SHOT_SOUND: SnapShotSound = "soft-pop";
 
+// Phonon 31M English voices: the checkpoint's own voice, then gradium/phonon-voices by name.
+export const PHONON_VOICES = [
+  "default",
+  "zoey",
+  "juniper",
+  "everly",
+  "harper",
+  "hadley",
+  "delia",
+  "easton",
+  "micah",
+  "trevor",
+  "russell",
+  "preston",
+  "miles",
+  "maeve",
+  "freya",
+  "pippa",
+  "elodie-rose",
+  "imogen",
+  "lottie",
+  "bryony",
+  "alfie",
+  "hugh",
+  "edwin",
+  "spencer",
+  "toby",
+  "teddy",
+] as const;
+export type PhononVoice = (typeof PHONON_VOICES)[number];
+// Gemini's 30 studio voices, spoken through the host's Gemini API key; saved by these lowercase ids.
+export const GEMINI_STUDIO_VOICES = [
+  "gemini-zephyr",
+  "gemini-puck",
+  "gemini-charon",
+  "gemini-kore",
+  "gemini-fenrir",
+  "gemini-leda",
+  "gemini-orus",
+  "gemini-aoede",
+  "gemini-callirrhoe",
+  "gemini-autonoe",
+  "gemini-enceladus",
+  "gemini-iapetus",
+  "gemini-umbriel",
+  "gemini-algieba",
+  "gemini-despina",
+  "gemini-erinome",
+  "gemini-algenib",
+  "gemini-rasalgethi",
+  "gemini-laomedeia",
+  "gemini-achernar",
+  "gemini-alnilam",
+  "gemini-schedar",
+  "gemini-gacrux",
+  "gemini-pulcherrima",
+  "gemini-achird",
+  "gemini-zubenelgenubi",
+  "gemini-vindemiatrix",
+  "gemini-sadachbia",
+  "gemini-sadaltager",
+  "gemini-sulafat",
+] as const;
+export type GeminiStudioVoice = (typeof GEMINI_STUDIO_VOICES)[number];
+/** `gemini-` and the voice's id in Gemini's voice library, for voices beyond the studio ones. */
+export const GeminiVoice = Schema.TemplateLiteral([
+  Schema.Literal("gemini-"),
+  Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][\w.:-]{0,127}$/)),
+]);
+export type GeminiVoice = typeof GeminiVoice.Type;
+export const ReadAloudVoice = Schema.Union([Schema.Literals(PHONON_VOICES), GeminiVoice]);
+export type ReadAloudVoice = typeof ReadAloudVoice.Type;
+export const isGeminiVoice = (voice: ReadAloudVoice): voice is GeminiVoice =>
+  voice.startsWith("gemini-");
+export const GEMINI_SPEECH_MODELS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"] as const;
+export const GeminiSpeechModel = Schema.Literals(GEMINI_SPEECH_MODELS);
+export type GeminiSpeechModel = typeof GeminiSpeechModel.Type;
+const DEFAULT_READ_ALOUD_VOICE: ReadAloudVoice = "default";
+
+// Kokoro voice ids saved before read aloud moved to Phonon, and still sent by older clients.
+const LegacyKokoroVoice = Schema.String.check(Schema.isPattern(/^[ab][fm]_[a-z]+$/)).pipe(
+  Schema.decodeTo(
+    ReadAloudVoice,
+    SchemaTransformation.transform<ReadAloudVoice, string>({
+      decode: () => DEFAULT_READ_ALOUD_VOICE,
+      encode: (voice) => voice,
+    }),
+  ),
+);
+export const ReadAloudVoiceSetting = Schema.Union([ReadAloudVoice, LegacyKokoroVoice]);
+
 export type SnapShotModifierPairShortcut = Extract<SnapShotShortcut, { readonly kind: string }>;
 
 export function isModifierPairShortcut(
@@ -422,7 +511,7 @@ export const VoiceTranscriptionDestination = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("cloud"),
     environmentId: EnvironmentId,
-    provider: Schema.Literals(["openai", "xai", "neon", "elevenlabs"]),
+    provider: Schema.Literals(["openai", "xai", "neon"]),
   }),
   Schema.Struct({
     kind: Schema.Literal("cloud"),
@@ -566,6 +655,9 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDE_THREAD_OPEN_TARGET)),
   ),
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  readAloudVoice: ReadAloudVoiceSetting.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_READ_ALOUD_VOICE)),
+  ),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
@@ -622,7 +714,6 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   voiceShortcutMode: VoiceShortcutMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
-  readAloud: ReadAloudPreference,
   speechLanguage: SpeechLanguage.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   speechTranslateToEnglish: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   speechCustomWords: SpeechCustomWords.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -1456,7 +1547,6 @@ export const CloudSpeechCredentials = Schema.Struct({
   openrouter: CloudSpeechCredential,
   /** A Gemini API key: speaks read aloud's Gemini voices and transcribes with Gemini 4 Neon. */
   gemini: CloudSpeechCredential,
-  elevenlabs: CloudSpeechCredential,
 });
 
 export const ServerSettings = Schema.Struct({
@@ -1512,9 +1602,7 @@ export const ServerSettings = Schema.Struct({
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
-    Schema.withDecodingDefault(
-      Effect.succeed({ openai: "", xai: "", openrouter: "", gemini: "", elevenlabs: "" }),
-    ),
+    Schema.withDecodingDefault(Effect.succeed({ openai: "", xai: "", openrouter: "", gemini: "" })),
   ),
   speechModelId: Schema.String.pipe(
     Schema.withDecodingDefault(Effect.succeed("handy-computer/parakeet-unified-en-0.6b-gguf")),
@@ -1529,11 +1617,11 @@ export const ServerSettings = Schema.Struct({
   speechPostProcessingModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  // Fork: rewrites replies for listening before read aloud speaks them; null reads them as written.
+  // Null reads replies with the rule-based text; a selection rewrites each reply for speech first.
+  // Named for the version that rewrote with highlighting, so a saved choice carries over.
   readAloudRewriteModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  // Fork: the model t3-one's read aloud starts with.
   readAloudGeminiModel: GeminiSpeechModel.pipe(
     Schema.withDecodingDefault(Effect.succeed("gemini-3.8-flash-tts" as const)),
   ),
@@ -2262,7 +2350,6 @@ export const ServerSettingsPatch = Schema.Struct({
       xai: Schema.optionalKey(SettingsSecretValue),
       openrouter: Schema.optionalKey(SettingsSecretValue),
       gemini: Schema.optionalKey(SettingsSecretValue),
-      elevenlabs: Schema.optionalKey(SettingsSecretValue),
     }),
   ),
   speechModelId: Schema.optionalKey(Schema.String),
@@ -2549,6 +2636,7 @@ export const ClientSettingsPatch = Schema.Struct({
   followUpBehavior: Schema.optionalKey(Schema.Literals(["queue", "steer"])),
   sideThreadOpenTarget: Schema.optionalKey(SideThreadOpenTarget),
   proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
+  readAloudVoice: Schema.optionalKey(ReadAloudVoiceSetting),
   showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),
   boringSidebarEnabled: Schema.optionalKey(Schema.Boolean),
   boringSidebarMultilineRows: Schema.optionalKey(Schema.Boolean),
@@ -2571,7 +2659,6 @@ export const ClientSettingsPatch = Schema.Struct({
   voiceMicrophone: Schema.optionalKey(Schema.String),
   voiceMicrophones: Schema.optionalKey(Schema.Array(VoiceMicrophoneEntry)),
   voiceShortcutMode: Schema.optionalKey(VoiceShortcutMode),
-  readAloud: Schema.optionalKey(ReadAloudSettings),
   speechLanguage: Schema.optionalKey(SpeechLanguage),
   speechTranslateToEnglish: Schema.optionalKey(Schema.Boolean),
   speechCustomWords: Schema.optionalKey(SpeechCustomWords),

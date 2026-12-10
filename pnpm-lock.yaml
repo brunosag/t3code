@@ -793,9 +793,6 @@ importers:
       expo-sharing:
         specifier: 58.0.23
         version: 58.0.23(patch_hash=e886a75e866008d250bcbab91b8e7ea430a47fd53fbcb9acfec9d6fb47bc4728)(a401faf132b2fb4e7c6444596cf5bc03)
-      expo-speech:
-        specifier: ~58.0.3
-        version: 58.0.4(861052346dfdd1a6f487b21362f64eab)
       expo-splash-screen:
         specifier: ~58.0.14
         version: 58.0.14(295eb3a88785ced637964e88999aa005)
@@ -1089,9 +1086,6 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.321
         version: 0.3.321(@anthropic-ai/sdk@0.93.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@8.1.1)(zod@4.6.7))(zod@4.6.7)
-      '@breezystack/lamejs':
-        specifier: 1.2.7
-        version: 1.2.7
       '@cursor/sdk':
         specifier: 1.5.5
         version: 1.5.5(patch_hash=555fbe36fdc91b00f3d97ea9b4815b4b72a60a627e5d338c001ebdf6d2b872f9)(zod@4.6.7)
@@ -1191,15 +1185,12 @@ importers:
       jsonc-parser:
         specifier: 'catalog:'
         version: 3.3.1
-      katex:
-        specifier: ^0.18.2
-        version: 0.18.10
-      koffi:
-        specifier: 3.3.6
-        version: 3.3.6
       node-pty:
         specifier: 1.2.0-beta.15
         version: 1.2.0-beta.15(patch_hash=ff8117509663fe1d5a07ef2648c324e80a9349b7d90401a00a591702615b8b30)
+      phonon-tts:
+        specifier: 0.7.1
+        version: 0.7.1
       playwright-core:
         specifier: 1.64.1
         version: 1.64.1
@@ -1212,9 +1203,6 @@ importers:
       smol-toml:
         specifier: 1.9.1
         version: 1.9.1
-      speech-rule-engine:
-        specifier: 4.1.5
-        version: 4.1.5
       stream-chain:
         specifier: ^4.2.5
         version: 4.2.5
@@ -1252,9 +1240,6 @@ importers:
       '@opencode-ai/sdk':
         specifier: 1.15.13
         version: 1.15.13(patch_hash=8baa895f1aa22188d41ec6b96e3cbce8d43af74e7e8f57ea497341df40bc1fe4)
-      '@t3tools/audio-cpp':
-        specifier: workspace:*
-        version: link:../../packages/audio-cpp
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -1519,9 +1504,6 @@ importers:
       saxes:
         specifier: 6.0.0
         version: 6.0.0
-      speech-rule-engine:
-        specifier: 4.1.5
-        version: 4.1.5
       sql.js:
         specifier: 1.15.0
         version: 1.15.0
@@ -1771,15 +1753,6 @@ importers:
         specifier: 1.9.0
         version: 1.9.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.28(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(yaml@2.9.0)
 
-  packages/audio-cpp:
-    devDependencies:
-      '@types/node':
-        specifier: 24.12.4
-        version: 24.12.4
-      koffi:
-        specifier: 3.3.6
-        version: 3.3.6
-
   packages/client-runtime:
     dependencies:
       '@pierre/diffs':
@@ -1833,21 +1806,30 @@ importers:
       effect:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
-      emojibase-data:
-        specifier: 18.0.0
-        version: 18.0.0(emojibase@18.0.0)
       gt-i18n:
         specifier: 2.0.0-samsara.15
         version: 2.0.0-samsara.15(typescript@6.0.3)
       jszip:
         specifier: 3.10.1
         version: 3.10.1
+      remark-gfm:
+        specifier: 'catalog:'
+        version: 4.0.1(supports-color@8.1.1)
+      remark-math:
+        specifier: 6.0.0
+        version: 6.0.0(supports-color@8.1.1)
+      remark-parse:
+        specifier: 'catalog:'
+        version: 11.0.0(supports-color@8.1.1)
       three:
         specifier: 0.180.0
         version: 0.180.0
       unbash:
         specifier: ^5.0.0
         version: 5.0.0
+      unified:
+        specifier: 'catalog:'
+        version: 11.0.5
     devDependencies:
       '@effect/vitest':
         specifier: 4.2.0
@@ -1858,15 +1840,6 @@ importers:
       '@types/three':
         specifier: 0.180.0
         version: 0.180.0
-      remark-gfm:
-        specifier: 'catalog:'
-        version: 4.0.1(supports-color@8.1.1)
-      remark-parse:
-        specifier: 'catalog:'
-        version: 11.0.0(supports-color@8.1.1)
-      unified:
-        specifier: 'catalog:'
-        version: 11.0.5
       vite-plus:
         specifier: 1.9.0
         version: 1.9.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.28(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(yaml@2.9.0)
@@ -3765,9 +3738,6 @@ packages:
   '@bramus/specificity@2.4.2':
     resolution: {integrity: sha512-ctxtJ/eA+t+6q2++vj5j7FYX3nRu311q1wfYH3xjlLOsczhlhxAg2FWNUXhpGvAw3BWo1xBcvOV6/YLc2r5FJw==}
     hasBin: true
-
-  '@breezystack/lamejs@1.2.7':
-    resolution: {integrity: sha512-6wc7ck65ctA75Hq7FYHTtTvGnYs6msgdxiSUICQ+A01nVOWg6rqouZB8IdyteRlfpYYiFovkf67dIeOgWIUzTA==}
 
   '@bruits/satteri-darwin-arm64@0.10.5':
     resolution: {integrity: sha512-27KTVl4TJkVahMy/ohyA7qd4938G5UNneFUz/PsScYfpIhj0IVAS23mpcJXdPF44sa6nva198lmV/cKIb2YPyA==}
@@ -9633,10 +9603,6 @@ packages:
     resolution: {integrity: sha512-Vw8qHK3bZM9y/P10u3Vib8o/DdkvA2OtPtZvD871QKjy74Wj1WSKFILMPRPSdUSx5RFK1arlJzEtA4PkFgnbuA==}
     engines: {node: '>=18'}
 
-  commander@13.1.0:
-    resolution: {integrity: sha512-/rFeCpNJQbhSZjGVwO9RFV3xPqbnERS8MmIQzCtD/zl6gpJuV/bMLuN92oG3F7d8oDEHHRrujSXNUr8fpjntKw==}
-    engines: {node: '>=18'}
-
   commander@14.0.3:
     resolution: {integrity: sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw==}
     engines: {node: '>=20'}
@@ -10421,15 +10387,6 @@ packages:
   emoji-regex@8.0.0:
     resolution: {integrity: sha512-MSjYzcWNOA0ewAHpz0MxpYFvwg6yjy1NG3xteoqz644VCo/RPgnr1/GGt+ic3iJTzQ8Eu3TdM14SawnVUmGE6A==}
 
-  emojibase-data@18.0.0:
-    resolution: {integrity: sha512-TPPRRYv2zPd0jKI+pTpMquwWNZXYAsC3IVsCMeg2X8y8fEzKwOks4/5bz0YavF5r6d71aGPpb6oDnUEwSLLMoA==}
-    peerDependencies:
-      emojibase: '*'
-
-  emojibase@18.0.0:
-    resolution: {integrity: sha512-5PG+EEt5zQ9qvqdHZw61+T9iz96g+r621QS/w8jEzPg+3mjzAdjl8LPLc+e9ABv/yboNfMwEair7aK9qKnwAbQ==}
-    engines: {node: '>=20.0.0'}
-
   encodeurl@1.0.2:
     resolution: {integrity: sha512-TPJXq8JqFaVYm2CWmPvnP2Iyo4ZSM7/QKcSmuMLDObfpH5fi7RUGmd/rTDf+rut/saiDiQEeVTNgAmJEdAOx0w==}
     engines: {node: '>= 0.8'}
@@ -10874,11 +10831,6 @@ packages:
       expo: '*'
       react: '*'
       react-native: '*'
-
-  expo-speech@58.0.4:
-    resolution: {integrity: sha512-AOwi6VkWfLh4OVUlK1bpvMqTgXHVMqcb+sqBu+mHfiCp4DZpsdDC7JGJEterXz7jdF9qPFwqwrtIarA2EaDHuQ==}
-    peerDependencies:
-      expo: '*'
 
   expo-splash-screen@58.0.14:
     resolution: {integrity: sha512-Z05ihk8LoBX3GeUd1EiV8yG9hd1Pw9wa5AaiAFQx4c81laMVo0LX6x+0o5fXFKnBA9VjlMe5CYWQqUtZf3BCIw==}
@@ -13030,6 +12982,9 @@ packages:
   pgpass@1.0.5:
     resolution: {integrity: sha512-FdW9r/jQZhSeohs1Z3sI1yxFQNFvMcnmfuj4WBMUTxOrAyLMaTcE1aAMBiTlbMNaXvBCQuVi0R7hd8udDSP7ug==}
 
+  phonon-tts@0.7.1:
+    resolution: {integrity: sha512-GcZocsKijvnw/imx2gzbay6yRcLhZG/sbVRw1OWRdwfXbPB1W7csWSgfWl4rO5GWWTZnSSjVhkPklsk9iH9/vg==}
+
   piccolore@0.1.3:
     resolution: {integrity: sha512-o8bTeDWjE086iwKrROaDf31K0qC/BENdm15/uH9usSC/uZjJOKb2YGiVHfLY4GhwsERiPI1jmwI2XrA7ACOxVw==}
 
@@ -13911,10 +13866,6 @@ packages:
 
   space-separated-tokens@2.0.2:
     resolution: {integrity: sha512-PEGlAwrG8yXGXRjW32fGbg66JAlOAwbObuqVoJpv/mRgoWDQfgH1wDPvtzWyUSNAXBGSk8h755YDbbcEy3SH2Q==}
-
-  speech-rule-engine@4.1.5:
-    resolution: {integrity: sha512-Nx4d44Ca0FQ4ve9WS8Ja6w2zkI9q7JvH1+3nI9zh4aU/vICXTZWzzYR4MyYRkk/5vcF7OMkwjYkX3qrfahfOgg==}
-    hasBin: true
 
   split2@4.2.0:
     resolution: {integrity: sha512-UcjcJOWknrNkF6PLX83qcHM6KHgVKNkV62Y8a5uYDVv9ydGQVwAHMKqHdJje1VTWpljG0WYpCDhrCdAOYH4TWg==}
@@ -14800,9 +14751,6 @@ packages:
     resolution: {integrity: sha512-Tb2FUhB4vUsGQlfSquQLYkApkuPAFQXGFzxWKHHumVz2dK+X1RUm/HnID4+TfIGYJ1kTcwOaCk/buYCEJr6YjQ==}
     engines: {node: '>=20.11'}
     hasBin: true
-
-  wicked-good-xpath@1.3.0:
-    resolution: {integrity: sha512-Gd9+TUn5nXdwj/hFsPVx5cuHHiF5Bwuc30jZ4+ronF1qHK5O7HD0sgmXWSEgwKquT3ClLoKPVbO6qGwVwLzvAw==}
 
   workerd@1.20261026.1:
     resolution: {integrity: sha512-zMkGDn4DHj7AEDrD0FT3VuaVf9QKWbE3Xg6j8oGt1vE+UtDY5gubW5jcyEYXULy5ojCYwVbmEyDkiukWY7gtVg==}
@@ -15952,8 +15900,6 @@ snapshots:
   '@bramus/specificity@2.4.2':
     dependencies:
       css-tree: 3.2.1
-
-  '@breezystack/lamejs@1.2.7': {}
 
   '@bruits/satteri-darwin-arm64@0.10.5':
     optional: true
@@ -21393,8 +21339,6 @@ snapshots:
 
   commander@12.1.0: {}
 
-  commander@13.1.0: {}
-
   commander@14.0.3: {}
 
   commander@15.1.0: {}
@@ -22102,12 +22046,6 @@ snapshots:
   emoji-regex@10.6.0: {}
 
   emoji-regex@8.0.0: {}
-
-  emojibase-data@18.0.0(emojibase@18.0.0):
-    dependencies:
-      emojibase: 18.0.0
-
-  emojibase@18.0.0: {}
 
   encodeurl@1.0.2: {}
 
@@ -22876,19 +22814,6 @@ snapshots:
       - react-native-worklets
       - supports-color
       - typescript
-
-  expo-speech@58.0.4(861052346dfdd1a6f487b21362f64eab):
-    dependencies:
-      expo: 58.0.26(21442c6c0c06fd7f99a2e39b76bd3d1b)
-    transitivePeerDependencies:
-      - '@babel/core'
-      - '@expo/dom-webview'
-      - '@expo/log-box'
-      - '@expo/metro-runtime'
-      - expo-widgets
-      - react-native
-      - react-native-webview
-      - react-native-worklets
 
   expo-splash-screen@58.0.14(295eb3a88785ced637964e88999aa005):
     dependencies:
@@ -26033,6 +25958,8 @@ snapshots:
     dependencies:
       split2: 4.2.0
 
+  phonon-tts@0.7.1: {}
+
   piccolore@0.1.3: {}
 
   picocolors@1.1.1: {}
@@ -27161,12 +27088,6 @@ snapshots:
 
   space-separated-tokens@2.0.2: {}
 
-  speech-rule-engine@4.1.5:
-    dependencies:
-      '@xmldom/xmldom': 0.9.12
-      commander: 13.1.0
-      wicked-good-xpath: 1.3.0
-
   split2@4.2.0: {}
 
   split@0.3.3:
@@ -28023,8 +27944,6 @@ snapshots:
       isexe: 4.0.0
 
   why-is-node-running@3.2.1: {}
-
-  wicked-good-xpath@1.3.0: {}
 
   workerd@1.20261026.1:
     optionalDependencies:

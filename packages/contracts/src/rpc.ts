@@ -212,7 +212,8 @@ import {
 } from "./mobilePush.ts";
 import {
   GeminiVoiceLibrary,
-  SpeechStreamError,
+  GeminiVoiceLibraryError,
+  SpeechSynthesisError,
   SpeechSynthesisEvent,
   SpeechSynthesisInput,
 } from "./speechSynthesis.ts";
@@ -1420,14 +1421,14 @@ const WsCloudInstallRelayClientRpc = Rpc.make(WS_METHODS.cloudInstallRelayClient
 const WsSpeechSynthesizeRpc = Rpc.make(WS_METHODS.speechSynthesize, {
   payload: SpeechSynthesisInput,
   success: SpeechSynthesisEvent,
-  error: Schema.Union([SpeechStreamError, EnvironmentAuthorizationError]),
+  error: Schema.Union([SpeechSynthesisError, EnvironmentAuthorizationError]),
   stream: true,
 });
 
 const WsSpeechGeminiVoicesRpc = Rpc.make(WS_METHODS.speechGeminiVoices, {
   payload: Schema.Struct({}),
   success: GeminiVoiceLibrary,
-  error: Schema.Union([SpeechStreamError, EnvironmentAuthorizationError]),
+  error: Schema.Union([GeminiVoiceLibraryError, EnvironmentAuthorizationError]),
 });
 
 const WsServerReportClientActivityRpc = Rpc.make(WS_METHODS.serverReportClientActivity, {

@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./read-aloud": "./src/readAloud.ts",
     "./navigation-entries": {
       "types": "./src/navigationEntries.ts",
       "default": "./src/navigationEntries.ts"
@@ -796,6 +795,18 @@
       "types": "./src/providerClients.ts",
       "default": "./src/providerClients.ts"
     },
+    "./read-aloud": {
+      "types": "./src/readAloud.ts",
+      "default": "./src/readAloud.ts"
+    },
+    "./read-aloud-controller": {
+      "types": "./src/readAloudController.ts",
+      "default": "./src/readAloudController.ts"
+    },
+    "./read-aloud-speech": {
+      "types": "./src/readAloudSpeech.ts",
+      "default": "./src/readAloudSpeech.ts"
+    },
     "./provider-instance-ids": {
       "types": "./src/providerInstanceIds.ts",
       "default": "./src/providerInstanceIds.ts"
@@ -827,19 +838,19 @@
     "@t3tools/source-control-definitions": "workspace:*",
     "@zip.js/zip.js": "2.25.0",
     "effect": "catalog:",
-    "emojibase-data": "18.0.0",
     "gt-i18n": "2.0.0-samsara.15",
     "jszip": "3.10.1",
+    "remark-gfm": "catalog:",
+    "remark-math": "6.0.0",
+    "remark-parse": "catalog:",
     "three": "0.180.0",
-    "unbash": "^5.0.0"
+    "unbash": "^5.0.0",
+    "unified": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@types/mdast": "^4.0.4",
     "@types/three": "0.180.0",
-    "remark-gfm": "catalog:",
-    "remark-parse": "catalog:",
-    "unified": "catalog:",
     "vite-plus": "catalog:"
   }
 }

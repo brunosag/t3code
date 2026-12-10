@@ -1,807 +1,431 @@
+import remarkParse from "remark-parse";
+import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import { unified } from "unified";
+import { remarkCodexDirectives } from "@t3tools/shared/codexMarkdownDirectives";
 import {
-  SPEECH_SYNTHESIS_MAX_TEXT,
-  speechSpeedAppliedByProvider,
-  type EnvironmentId,
-  type ReadAloudSettings,
-  type SpeechSynthesisCatalog,
-  type SpeechSynthesisLevel,
-  type SpeechSynthesisTimings,
-  type SpeechSynthesisWord,
+  GEMINI_STUDIO_VOICES,
+  isGeminiVoice,
+  PHONON_VOICES,
+  type GeminiLibraryVoice,
+  type GeminiStudioVoice,
+  type PhononVoice,
+  type ReadAloudVoice,
 } from "@t3tools/contracts";
-import type * as Effect from "effect/Effect";
-import type { HttpClient } from "effect/http";
-import type { PreparedConnection } from "./connection/model.ts";
-import {
-  getSpeechSynthesisModels,
-  getSpeechSynthesisTimings,
-  prepareSpeechSynthesis,
-  startSpeechSynthesis,
-  writeSpeechScript,
-} from "./voice-input/index.ts";
-import {
-  READ_ALOUD_LEVEL_INTERVAL_MS,
-  readAloudBlockFrom,
-  readAloudBlockSources,
-  rewrittenReadAloudSpeech,
-  readAloudPosition,
-  readAloudSentenceStart,
-  readAloudSpeech,
-  smoothReadAloudLevel,
-  splitReadAloudSpans,
-  spokenWordAt,
-  type ReadAloudSpeech,
-  type ReadAloudPosition,
-  type ReadAloudWords,
-  type SpeakMath,
-} from "@t3tools/shared/read-aloud";
-import { prepareReadAloudEmoji } from "./readAloudEmoji.ts";
-import { mFallback, msg, type M } from "gt-i18n";
 
-const WARM_INTERVAL_MS = 4 * 60_000;
+interface SpeechNode {
+  readonly type: string;
+  readonly value?: string;
+  readonly url?: string;
+  readonly data?:
+    | {
+        readonly codexArtifactTemplate?: unknown;
+        readonly codexFileCitationMarkdown?: string;
+      }
+    | undefined;
+  readonly children?: readonly SpeechNode[];
+}
+
+const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath).use(remarkCodexDirectives);
 
 /**
- * Asks an environment to load its local model before playback, at most once per interval for each
- * environment and model. A failed request is retried the next time.
+ * Turns an inline code span or file name into words: paths become their last segment,
+ * line suffixes and URLs are dropped, identifiers split at case changes, and dots
+ * before a name are read as "dot". `src/lib/readAloud.ts:12` reads "read Aloud dot ts".
  */
-export function createReadAloudWarmup(
-  warm: (environmentId: EnvironmentId, model: string) => Promise<unknown>,
-  now: () => number = Date.now,
-) {
-  const requested = new Map<string, number>();
-  return (settings: ReadAloudSettings) => {
-    if (settings.provider !== "local" || !settings.environmentId) return;
-    const key = JSON.stringify([settings.environmentId, settings.model]);
-    const last = requested.get(key);
-    if (last !== undefined && now() - last < WARM_INTERVAL_MS) return;
-    requested.set(key, now());
-    void warm(settings.environmentId, settings.model).catch(() => requested.delete(key));
-  };
+function speakableCode(code: string): string {
+  return code
+    .split(/\s+/)
+    .map((token) =>
+      /^[a-z][a-z\d+.-]*:\/\//i.test(token)
+        ? ""
+        : token
+            .replace(/(?<=[./][^/]*)(?::\d+(?:[-:]\d+)*|#L\d+(?:-L?\d+)?)$/, "")
+            .replace(/\/+$/, "")
+            .replace(/^.*\//, ""),
+    )
+    .join(" ")
+    .replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2")
+    .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2")
+    .replace(/\.(?=[\p{L}\p{N}])/gu, " dot ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ");
 }
 
-/** A word as UTF-16 offsets in the text a playback speaks. */
-export type SpokenWord = { readonly start: number; readonly end: number };
-
-export type SpeechPlayback = {
-  play: () => Promise<void>;
-  pause: () => void;
-  stop: () => void;
-  finished: Promise<void>;
-  /** Reports each word as it is spoken, and null when none is; returns the unsubscribe. */
-  words?: (listener: (word: SpokenWord | null) => void) => () => void;
-  /** Moves to the word at offset `at` of the text it speaks; false while its time is unknown. */
-  seek?: (at: number) => boolean;
-  /** Plays at `speed` from now on, for players that can change rate mid-speech. */
-  setSpeed?: (speed: number) => void;
-  /** Reports how loud what plays is, from 0 to 1, while it plays; returns the unsubscribe. */
-  levels?: (listener: (level: number) => void) => () => void;
-};
-
-/** What a read-aloud message is reading now, for clients to highlight. */
-export type ReadAloudHighlight = ReadAloudPosition & { readonly id: string };
-
-/** Fork: how far into message `id`'s speech the reading is, in UTF-16 units of what is spoken. */
-export type ReadAloudProgress = {
-  readonly id: string;
-  readonly at: number;
-  readonly length: number;
-};
-
-/** Fork: spoken characters per second at 1×, for the bar's estimated times. */
-export const READ_ALOUD_CHARACTERS_PER_SECOND = 15;
-
-/** Index of the word being spoken at `seconds`: the last one started, or -1 before the first. */
-// A seek to a word's start can land up to an MP3 frame before it; that still counts as the word.
-const WORD_START_TOLERANCE_SECONDS = 0.06;
-
-function wordIndexAt(words: ReadonlyArray<SpeechSynthesisWord>, seconds: number) {
-  let low = 0;
-  let high = words.length - 1;
-  let found = -1;
-  while (low <= high) {
-    const middle = (low + high) >> 1;
-    if ((words[middle]?.startSeconds ?? Infinity) <= seconds + WORD_START_TOLERANCE_SECONDS) {
-      found = middle;
-      low = middle + 1;
-    } else high = middle - 1;
+function inlineText(node: SpeechNode): string {
+  if (node.data?.codexFileCitationMarkdown) return " ";
+  const children = node.children ?? [];
+  if (node.type === "link" && children.every((child) => child.value === node.url)) {
+    return " ";
   }
-  return found;
+  switch (node.type) {
+    case "text":
+      return node.value ?? "";
+    case "inlineCode":
+      return ` ${speakableCode(node.value ?? "")} `;
+    case "break":
+      return " ";
+    case "link":
+    case "linkReference": {
+      const label = children.map(inlineText).join("");
+      // A one-word label such as `readAloud.ts:12` is usually a file name.
+      return /^\S+$/.test(label.trim()) ? ` ${speakableCode(label.trim())} ` : label;
+    }
+    case "emphasis":
+    case "strong":
+      return children.map(inlineText).join("");
+    default:
+      return " ";
+  }
 }
 
-/** Spreads the words of `text` over its audio by length, with longer pauses after punctuation. */
-function estimateWordTimings(text: string, durationSeconds: number): SpeechSynthesisWord[] {
-  const matches = [...text.matchAll(/\S+/g)];
-  const weights = matches.map(
-    ([word]) =>
-      word.length + 1 + (/[.!?。！？]$/u.test(word) ? 4 : /[,;:，、；：]$/u.test(word) ? 2 : 0),
+function inlineContent(nodes: readonly SpeechNode[]): string {
+  return nodes
+    .map(inlineText)
+    .join("")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([,.!?;:])/g, "$1")
+    .replace(/([,;:])\1+/g, "$1")
+    .trim();
+}
+
+const hasWords = (text: string) => /[\p{L}\p{N}]/u.test(text);
+
+/**
+ * Reads each body row as one sentence of "Header: value" pairs, so a row of
+ * | File | Status | reads "File: main dot ts; Status: done."
+ */
+function tableRowSentences(table: SpeechNode): string[] {
+  const [headerRow, ...bodyRows] = (table.children ?? []).map((row) =>
+    (row.children ?? []).map((cell) => inlineContent(cell.children ?? []).replace(/[.,;:]+$/, "")),
   );
-  const total = weights.reduce((sum, weight) => sum + weight, 0);
-  let elapsed = 0;
-  return matches.map((match, index) => {
-    const startSeconds = (elapsed / total) * durationSeconds;
-    elapsed += weights[index] ?? 0;
-    return {
-      start: match.index,
-      end: match.index + match[0].length,
-      startSeconds,
-      endSeconds: (elapsed / total) * durationSeconds,
-    };
-  });
+  return bodyRows.map((cells) =>
+    cells
+      .flatMap((cell, index) => {
+        if (!hasWords(cell)) return [];
+        const header = headerRow?.[index] ?? "";
+        return [hasWords(header) ? `${header}: ${cell}` : cell];
+      })
+      .join("; "),
+  );
 }
 
-export type PlaybackClock = {
-  readonly seconds: number;
-  readonly rate: number;
-  readonly playing: boolean;
-};
-
-/** The loudness at `seconds`: the nearest level, or 0 past the levels that have arrived. */
-function levelAt(levels: ReadonlyArray<SpeechSynthesisLevel>, seconds: number) {
-  let low = 0;
-  let high = levels.length - 1;
-  while (low <= high) {
-    const middle = (low + high) >> 1;
-    if (levels[middle]!.seconds <= seconds) low = middle + 1;
-    else high = middle - 1;
-  }
-  const before = levels[high];
-  const after = levels[low];
-  if (!after) {
-    // Past the last level by more than the spacing between levels, the audio is not measured yet.
-    const spacing = before && levels[high - 1] ? before.seconds - levels[high - 1]!.seconds : 0;
-    return before && seconds - before.seconds <= spacing ? before.level : 0;
-  }
-  return !before || after.seconds - seconds < seconds - before.seconds ? after.level : before.level;
+/** The reply without what is never read aloud: artifact templates, collapsed details, citations. */
+function speechMarkdown(markdown: string): string {
+  return markdown
+    .replace(/^::artifact-template\b.*$/gm, "")
+    .replace(/<(details|script|style|oai-mem-citation)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
+    .trim();
 }
 
-/**
- * Follows a synthesis' word timings on its audio clock; players call `refresh` when the clock
- * moves. Words missing from the environment are estimated once it reports the audio length.
- * `levels` also follows the loudness it measured, for players that cannot measure their audio.
- */
-export function createTimedWords(input: {
+/** What to send to read `markdown` aloud: rule-based text, and the reply for a rewriting host. */
+export function speechInputFromMarkdown(markdown: string): {
   readonly text: string;
-  readonly load: (
-    after: number,
-    levelsAfter: number | undefined,
-    signal: AbortSignal,
-  ) => Promise<SpeechSynthesisTimings>;
-  readonly clock: () => PlaybackClock;
-  readonly levels?: boolean;
-}) {
-  const loading = new AbortController();
-  const listeners = new Set<(word: SpokenWord | null) => void>();
-  let words: ReadonlyArray<SpeechSynthesisWord> = [];
-  const levels: SpeechSynthesisLevel[] = [];
-  let estimated = false;
-  let current = -1;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const refresh = () => {
-    clearTimeout(timer);
-    timer = undefined;
-    if (loading.signal.aborted) return;
-    const clock = input.clock();
-    const index = wordIndexAt(words, clock.seconds);
-    if (index !== current) {
-      current = index;
-      const word = words[index];
-      for (const listener of listeners)
-        listener(word ? { start: word.start, end: word.end } : null);
+  readonly markdown: string;
+} {
+  return { text: speechTextFromMarkdown(markdown), markdown: speechMarkdown(markdown) };
+}
+
+/** Extracts assistant prose only; callers must never pass work-log or tool output. */
+export function speechTextFromMarkdown(markdown: string): string {
+  const blocks: string[] = [];
+  function pushSentence(text: string): void {
+    if (hasWords(text)) blocks.push(/[.!?:;]$/.test(text) ? text : `${text}.`);
+  }
+  function visit(node: SpeechNode): void {
+    switch (node.type) {
+      case "paragraph":
+      case "heading":
+        pushSentence(inlineContent(node.children ?? []));
+        break;
+      case "table":
+        for (const sentence of tableRowSentences(node)) pushSentence(sentence);
+        break;
+      case "root":
+      case "blockquote":
+      case "list":
+      case "listItem":
+        for (const child of node.children ?? []) visit(child);
+        break;
     }
-    const next = words[index + 1];
-    if (clock.playing && next)
-      // @effect-diagnostics-next-line globalTimers:off - Players call this outside an Effect runtime.
-      timer = setTimeout(
-        refresh,
-        Math.max(
-          0,
-          ((next.startSeconds - WORD_START_TOLERANCE_SECONDS - clock.seconds) /
-            Math.max(clock.rate, 0.1)) *
-            1000,
-        ),
-      );
-  };
-  const load = async () => {
-    const received: SpeechSynthesisWord[] = [];
-    for (;;) {
-      const timings = await input.load(
-        received.length,
-        input.levels ? levels.length : undefined,
-        loading.signal,
-      );
-      received.push(...timings.words);
-      levels.push(...(timings.levels ?? []));
-      words = received;
-      if (timings.done && words.length === 0 && timings.durationSeconds) {
-        words = estimateWordTimings(input.text, timings.durationSeconds);
-        estimated = true;
-      }
-      refresh();
-      if (timings.done) return;
-    }
-  };
-  // Highlighting is best effort; the audio plays on without it.
-  void load().catch(() => {});
-  return {
-    subscribe: (listener: (word: SpokenWord | null) => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    refresh,
-    /**
-     * Reports the measured loudness at the playing position each meter interval, smoothed as a
-     * player measuring its own audio would; returns the way to stop.
-     */
-    followLevels: (listener: (level: number) => void) => {
-      let level = 0;
-      // @effect-diagnostics-next-line globalTimers:off - Players call this outside an Effect runtime.
-      const timer = setInterval(() => {
-        const clock = input.clock();
-        const next = smoothReadAloudLevel(
-          level,
-          clock.playing ? levelAt(levels, clock.seconds) : 0,
-        );
-        if (next !== level) listener((level = next));
-      }, READ_ALOUD_LEVEL_INTERVAL_MS);
-      return () => {
-        clearInterval(timer);
-        listener(0);
-      };
-    },
-    /** When the word holding offset `at` starts, once its timing has arrived. */
-    secondsAt: (at: number) => {
-      // An estimate can land words early or late, so seeking to one skips or repeats speech.
-      if (estimated) return undefined;
-      const index = words.findIndex((word) => word.end > at);
-      return index === -1 ? undefined : words[index]!.startSeconds;
-    },
-    stop: () => {
-      loading.abort();
-      clearTimeout(timer);
-      listeners.clear();
-    },
-  };
+  }
+  const source = speechMarkdown(markdown).replace(/\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g, " ");
+  visit(parser.runSync(parser.parse(source)));
+  return blocks.join("\n\n");
 }
 
-/** Runs an environment speech request in the client's connection runtime. */
-export type RunEnvironmentSpeech = <A, E>(
-  effect: Effect.Effect<A, E, HttpClient.HttpClient>,
-  signal?: AbortSignal,
-) => Promise<A>;
+type Gender = "Female" | "Male";
 
-/** `promise`, or the abort of `signal` if that comes first. */
-function abortable<A>(promise: Promise<A>, signal: AbortSignal) {
-  return new Promise<A>((resolve, reject) => {
-    signal.throwIfAborted();
-    const abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-  });
-}
-
-// Fork: replies rewritten lately, so reading one again or from a word does not ask again.
-const REMEMBERED_SCRIPTS = 8;
-
-/**
- * Speech made on the read-aloud environment, for clients to play with their own player.
- * `connection` finds a connected environment, or null.
- */
-export function createEnvironmentReadAloud(options: {
-  readonly connection: (environmentId: EnvironmentId) => PreparedConnection | null;
-  readonly run: RunEnvironmentSpeech;
-}) {
-  // A reply read in chunks asks for the catalog once, keyed by the reading's signal.
-  const catalogs = new WeakMap<AbortSignal, Promise<SpeechSynthesisCatalog>>();
-  const catalogFor = (
-    prepared: PreparedConnection,
-    provider: Exclude<ReadAloudSettings["provider"], "off" | "system">,
-    signal: AbortSignal,
-  ) => {
-    let pending = catalogs.get(signal);
-    if (!pending) {
-      pending = options.run(getSpeechSynthesisModels(prepared, provider), signal);
-      catalogs.set(signal, pending);
-    }
-    return pending;
-  };
-  const connected = (environmentId: EnvironmentId | null) => {
-    const prepared = environmentId ? options.connection(environmentId) : null;
-    if (!prepared)
-      throw new Error("Connect to the read-aloud environment selected in Settings → Voice.");
-    return prepared;
-  };
-  const scripts = new Map<string, Promise<ReadonlyArray<string | null> | null>>();
-  return {
-    /**
-     * Fork: `speech` rewritten for listening when the environment has a rewrite model, else as
-     * it is. A rewrite left behind by a cancelled reading still finishes, for the next one.
-     */
-    rewrite: async (
-      markdown: string,
-      speech: ReadAloudSpeech,
-      settings: ReadAloudSettings,
-      signal: AbortSignal,
-    ) => {
-      const { provider } = settings;
-      if (provider === "off" || provider === "system" || speech.blocks.length === 0) return speech;
-      const prepared = connected(settings.environmentId);
-      const catalog = await catalogFor(prepared, provider, signal);
-      if (!catalog.rewritesReplies) return speech;
-      const blocks = readAloudBlockSources(markdown, speech);
-      const key = JSON.stringify([settings.environmentId, blocks]);
-      let pending = scripts.get(key);
-      if (!pending) {
-        pending = options.run(writeSpeechScript(prepared, blocks)).then((script) => script.blocks);
-        scripts.set(key, pending);
-        if (scripts.size > REMEMBERED_SCRIPTS) scripts.delete(scripts.keys().next().value!);
-        pending.catch(() => scripts.delete(key));
-      }
-      const written = await abortable(pending, signal);
-      return written ? rewrittenReadAloudSpeech(speech, written) : speech;
-    },
-    warm: createReadAloudWarmup(async (environmentId, model) => {
-      const prepared = options.connection(environmentId);
-      if (!prepared) throw new Error("The read-aloud environment is not connected.");
-      await options.run(prepareSpeechSynthesis(prepared, model));
-    }),
-    /** Starts speech for `text` from offset `from`; the player plays `url` at `rate(speed)`. */
-    start: async (
-      text: string,
-      settings: ReadAloudSettings,
-      signal: AbortSignal,
-      from: number | undefined,
-    ) => {
-      const { provider } = settings;
-      if (provider === "off") throw new Error("Enable read aloud in Settings → Voice.");
-      if (provider === "system") throw new Error("System voices are read on this device.");
-      const prepared = connected(settings.environmentId);
-      const catalog = await catalogFor(prepared, provider, signal);
-      signal.throwIfAborted();
-      if (catalog.error) throw new Error(catalog.error);
-      const model = settings.model || catalog.defaultModel;
-      const { url, token } = await options.run(
-        startSpeechSynthesis(prepared, provider, {
-          text,
-          model,
-          voice: settings.voice,
-          speed: settings.speed,
-          language: settings.language,
-          ...(from === undefined ? {} : { from }),
-        }),
-        signal,
-      );
-      signal.throwIfAborted();
-      // Audio a provider already sped up plays at 1×; later speed changes are relative to it.
-      const synthesizedSpeed = speechSpeedAppliedByProvider(catalog, model) ? settings.speed : 1;
-      return {
-        url,
-        rate: (speed: number) => speed / synthesizedSpeed,
-        /** The audio from `seconds` on, for players that cannot seek a stream of unknown length. */
-        urlAt: (seconds: number) => {
-          const at = new URL(url);
-          at.searchParams.set("at", String(seconds));
-          return at.toString();
-        },
-        /** Follows the speech's word timings, and with `levels` its loudness, on `clock`. */
-        timedWords: (clock: () => PlaybackClock, levels: boolean) =>
-          createTimedWords({
-            text,
-            load: (after, levelsAfter, loading) =>
-              options.run(getSpeechSynthesisTimings(prepared, token, after, levelsAfter), loading),
-            clock,
-            levels,
-          }),
-      };
-    },
-  };
-}
-
-/** Where in the speech the word at or after markdown offset `from` starts. */
-function spokenWordStart(speech: ReadAloudSpeech, from: number) {
-  const at = speech.sources.findIndex((source) => source >= from);
-  return at === -1 ? undefined : spokenWordAt(speech.text, at).start;
-}
-
-/** Whether a reading is idle, making speech, playing, paused, or failed, and for which message. */
-export type ReadAloudState = {
-  readonly id: string | null;
-  readonly status: "idle" | "loading" | "playing" | "paused" | "error";
-  readonly error?: string;
+/** Local voices from the gradium/phonon-voices catalog; the checkpoint's own voice is undescribed. */
+const PHONON_VOICE_INFO: Record<
+  Exclude<PhononVoice, "default">,
+  { readonly name: string; readonly accent: "American" | "British"; readonly gender: Gender }
+> = {
+  zoey: { name: "Zoey", accent: "American", gender: "Female" },
+  juniper: { name: "Juniper", accent: "American", gender: "Female" },
+  everly: { name: "Everly", accent: "American", gender: "Female" },
+  harper: { name: "Harper", accent: "American", gender: "Female" },
+  hadley: { name: "Hadley", accent: "American", gender: "Female" },
+  delia: { name: "Delia", accent: "American", gender: "Female" },
+  easton: { name: "Easton", accent: "American", gender: "Male" },
+  micah: { name: "Micah", accent: "American", gender: "Male" },
+  trevor: { name: "Trevor", accent: "American", gender: "Male" },
+  russell: { name: "Russell", accent: "American", gender: "Male" },
+  preston: { name: "Preston", accent: "American", gender: "Male" },
+  miles: { name: "Miles", accent: "American", gender: "Male" },
+  maeve: { name: "Maeve", accent: "British", gender: "Female" },
+  freya: { name: "Freya", accent: "British", gender: "Female" },
+  pippa: { name: "Pippa", accent: "British", gender: "Female" },
+  "elodie-rose": { name: "Elodie-Rose", accent: "British", gender: "Female" },
+  imogen: { name: "Imogen", accent: "British", gender: "Female" },
+  lottie: { name: "Lottie", accent: "British", gender: "Female" },
+  bryony: { name: "Bryony", accent: "British", gender: "Female" },
+  alfie: { name: "Alfie", accent: "British", gender: "Male" },
+  hugh: { name: "Hugh", accent: "British", gender: "Male" },
+  edwin: { name: "Edwin", accent: "British", gender: "Male" },
+  spencer: { name: "Spencer", accent: "British", gender: "Male" },
+  toby: { name: "Toby", accent: "British", gender: "Male" },
+  teddy: { name: "Teddy", accent: "British", gender: "Male" },
 };
 
-/**
- * What message `id`'s read-aloud button does now: read it, resume it, stop it, or cancel the
- * speech still being made for it.
- */
-export function readAloudButtonAction(state: ReadAloudState, id: string) {
-  if (state.id !== id) return "read" as const;
-  if (state.status === "loading") return "cancel" as const;
-  if (state.status === "playing") return "stop" as const;
-  return state.status === "paused" ? ("resume" as const) : ("read" as const);
+/** Gemini's studio voices and how Gemini describes them; they speak American English. */
+const GEMINI_STUDIO_VOICE_INFO: Record<GeminiStudioVoice, readonly [Gender, string]> = {
+  "gemini-zephyr": ["Female", "Bright"],
+  "gemini-puck": ["Male", "Upbeat"],
+  "gemini-charon": ["Male", "Informative"],
+  "gemini-kore": ["Female", "Firm"],
+  "gemini-fenrir": ["Male", "Excitable"],
+  "gemini-leda": ["Female", "Youthful"],
+  "gemini-orus": ["Male", "Firm"],
+  "gemini-aoede": ["Female", "Breezy"],
+  "gemini-callirrhoe": ["Female", "Easy-going"],
+  "gemini-autonoe": ["Female", "Bright"],
+  "gemini-enceladus": ["Male", "Breathy"],
+  "gemini-iapetus": ["Male", "Clear"],
+  "gemini-umbriel": ["Male", "Easy-going"],
+  "gemini-algieba": ["Male", "Smooth"],
+  "gemini-despina": ["Female", "Smooth"],
+  "gemini-erinome": ["Female", "Clear"],
+  "gemini-algenib": ["Male", "Gravelly"],
+  "gemini-rasalgethi": ["Male", "Informative"],
+  "gemini-laomedeia": ["Female", "Upbeat"],
+  "gemini-achernar": ["Female", "Soft"],
+  "gemini-alnilam": ["Male", "Firm"],
+  "gemini-schedar": ["Male", "Even"],
+  "gemini-gacrux": ["Female", "Mature"],
+  "gemini-pulcherrima": ["Female", "Forward"],
+  "gemini-achird": ["Male", "Friendly"],
+  "gemini-zubenelgenubi": ["Male", "Casual"],
+  "gemini-vindemiatrix": ["Female", "Gentle"],
+  "gemini-sadachbia": ["Male", "Lively"],
+  "gemini-sadaltager": ["Male", "Knowledgeable"],
+  "gemini-sulafat": ["Female", "Warm"],
+};
+
+export interface ReadAloudVoiceOption {
+  readonly voice: ReadAloudVoice;
+  readonly name: string;
+  readonly engine: "local" | "gemini";
+  /** "American", "British", …; null for the local model's own voice, which is undescribed. */
+  readonly country: string | null;
+  /** Gemini's regional accent within the country, such as "Glasgow". */
+  readonly accent: string | null;
+  readonly gender: Gender | null;
+  /** How Gemini describes the voice, such as "Bright". */
+  readonly style: string | null;
+  /** A Gemini voice the host key's project designed or replicated. */
+  readonly own: boolean;
 }
 
-export function createReadAloudController(
-  /** `from` is the offset in `text` where the audio should start, after a spoken lead-in. */
-  prepare: (
-    text: string,
-    settings: ReadAloudSettings,
-    signal: AbortSignal,
-    from?: number,
-  ) => Promise<SpeechPlayback>,
-  resolve: M = mFallback,
-  /** Words for the reply's formulas when replies render them, so they are not read as TeX. */
-  prepareMath: (markdown: string) => SpeakMath | undefined | Promise<SpeakMath | undefined> = () =>
-    undefined,
-  /** Fork: the speech as it is read, such as rewritten for listening. */
-  rewrite?: (
-    markdown: string,
-    speech: ReadAloudSpeech,
-    settings: ReadAloudSettings,
-    signal: AbortSignal,
-  ) => Promise<ReadAloudSpeech>,
-) {
-  let state: ReadAloudState = { id: null, status: "idle" };
-  let active: AbortController | null = null;
-  let playback: SpeechPlayback | null = null;
-  let disposing = false;
-  const dispose = (current: SpeechPlayback) => {
-    disposing = true;
-    try {
-      current.stop();
-    } finally {
-      disposing = false;
+export interface ReadAloudVoiceSection {
+  /** Null when the group is not split by accent. */
+  readonly label: string | null;
+  readonly voices: ReadonlyArray<ReadAloudVoiceOption>;
+}
+
+export interface ReadAloudVoiceGroup {
+  readonly id: string;
+  readonly label: string;
+  readonly sections: ReadonlyArray<ReadAloudVoiceSection>;
+}
+
+const COUNTRIES: Record<string, string> = {
+  US: "American",
+  GB: "British",
+  AU: "Australian",
+  CA: "Canadian",
+  IE: "Irish",
+  IN: "Indian",
+  NZ: "New Zealand",
+  ZA: "South African",
+  PH: "Filipino",
+  KE: "Kenyan",
+  NG: "Nigerian",
+  SG: "Singaporean",
+};
+const countryOf = (languageCode: string | null) => {
+  const region = languageCode?.split("-")[1]?.toUpperCase();
+  return region === undefined ? null : (COUNTRIES[region] ?? region);
+};
+// Gemini names accents like "Glasgow English"; within an English voice list the word adds nothing.
+const accentOf = (accent: string | null) => accent?.replace(/\s+English$/i, "").trim() || null;
+
+const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+const genderOf = (value: string | null): Gender | null =>
+  value === "female" ? "Female" : value === "male" ? "Male" : null;
+// Library descriptions open with who speaks ("48-year-old Lawyer from Glasgow"); a menu row
+// keeps that phrase without the place, which the voice's accent section already names.
+const shortStyle = (value: string | null) => {
+  const phrase = value
+    ?.split(/[.;,\n]/)[0]
+    ?.replace(/\s+from\s.*$/i, "")
+    .trim();
+  return phrase && phrase.length <= 40 ? capitalize(phrase) : null;
+};
+
+const studioOption = (voice: GeminiStudioVoice): ReadAloudVoiceOption => {
+  const [gender, style] = GEMINI_STUDIO_VOICE_INFO[voice];
+  return {
+    voice,
+    name: capitalize(voice.slice("gemini-".length)),
+    engine: "gemini",
+    country: "American",
+    accent: "General American",
+    gender,
+    style,
+    own: false,
+  };
+};
+
+const LOCAL_VOICES: ReadonlyArray<ReadAloudVoiceOption> = PHONON_VOICES.map((voice) => {
+  const base = { voice, engine: "local", accent: null, style: null, own: false } as const;
+  if (voice === "default") return { ...base, name: "Default", country: null, gender: null };
+  const { name, accent, gender } = PHONON_VOICE_INFO[voice];
+  return { ...base, name, country: accent, gender };
+});
+
+/**
+ * Every voice to offer: the local ones, Gemini's studio voices, and the host's Gemini voice
+ * library, whose details win over the studio ones it also lists.
+ */
+export function readAloudVoiceOptions(
+  library: ReadonlyArray<GeminiLibraryVoice> = [],
+): ReadonlyArray<ReadAloudVoiceOption> {
+  const gemini = new Map<string, ReadAloudVoiceOption>(
+    GEMINI_STUDIO_VOICES.map((voice) => [voice, studioOption(voice)]),
+  );
+  for (const listed of library) {
+    const studio = gemini.get(listed.voice);
+    gemini.set(listed.voice, {
+      voice: listed.voice,
+      name: listed.name,
+      engine: "gemini",
+      country: countryOf(listed.languageCode) ?? studio?.country ?? null,
+      accent: accentOf(listed.accent) ?? studio?.accent ?? null,
+      gender: genderOf(listed.gender) ?? studio?.gender ?? null,
+      style: studio?.style ?? shortStyle(listed.description),
+      own: listed.custom,
+    });
+  }
+  return [...LOCAL_VOICES, ...gemini.values()];
+}
+
+/** The voice's details, or its id's own name for a library voice the host has not listed. */
+export function readAloudVoiceOption(
+  voice: ReadAloudVoice,
+  options: ReadonlyArray<ReadAloudVoiceOption> = readAloudVoiceOptions(),
+): ReadAloudVoiceOption {
+  return (
+    options.find((option) => option.voice === voice) ?? {
+      voice,
+      name: isGeminiVoice(voice) ? voice.slice("gemini-".length) : voice,
+      engine: isGeminiVoice(voice) ? "gemini" : "local",
+      country: null,
+      accent: null,
+      gender: null,
+      style: null,
+      own: false,
     }
-  };
-  let paused = false;
-  let starting = false;
-  // The spoken range of the chunk `playback` speaks, and the word it is on, for seeking. Its
-  // audio begins at `chunkFrom`, after any lead-in that was spoken only for context.
-  let chunkStart = 0;
-  let chunkFrom = 0;
-  let chunkEnd = 0;
-  let spokenAt = 0;
-  const levelListeners = new Set<(level: number) => void>();
-  let unlevel: (() => void) | null = null;
-  let resumePending: (() => void) | null = null;
-  const waitForResume = async () => {
-    if (paused)
-      await new Promise<void>((resolve) => {
-        resumePending = resolve;
-      });
-  };
-  const listeners = new Set<() => void>();
-  const publish = (next: ReadAloudState) => {
-    state = next;
-    for (const listener of listeners) listener();
-  };
-  // Separate from `state` so a new word re-renders only the message being read.
-  let highlight: ReadAloudHighlight | null = null;
-  let unfollow: (() => void) | null = null;
-  const highlightListeners = new Set<() => void>();
-  const publishHighlight = (next: ReadAloudHighlight | null) => {
-    if (next === highlight) return;
-    highlight = next;
-    for (const listener of highlightListeners) listener();
-  };
-  // Players measure loudness only while something shows it.
-  const followLevels = () => {
-    unlevel?.();
-    unlevel =
-      playback?.levels?.((level) => {
-        for (const listener of levelListeners) listener(level);
-      }) ?? null;
-  };
-  const stopLevels = () => {
-    unlevel?.();
-    unlevel = null;
-    for (const listener of levelListeners) listener(0);
-  };
-  // Fork: the bar's timeline, published apart from `highlight` because formulas highlight nothing.
-  let progress: ReadAloudProgress | null = null;
-  const progressListeners = new Set<() => void>();
-  const publishProgress = (next: ReadAloudProgress | null) => {
-    if (next?.at === progress?.at && next?.id === progress?.id) return;
-    progress = next;
-    for (const listener of progressListeners) listener();
-  };
-  const stopFollowing = () => {
-    stopLevels();
-    unfollow?.();
-    unfollow = null;
-    publishHighlight(null);
-  };
-  // What `start` reads, so a jump within the same reply reads it again with the same settings.
-  let reading: {
-    readonly id: string;
-    readonly markdown: string;
-    readonly settings: ReadAloudSettings;
-    /** What is read, which a rewrite for listening can make differ from the reply's words. */
-    readonly speech: ReadAloudSpeech;
-  } | null = null;
-  // Counts starts and user stops, so a start still waiting for its words knows it was superseded.
-  let requests = 0;
-  const release = () => {
-    reading = null;
-    stopFollowing();
-    active?.abort();
-    active = null;
-    paused = false;
-    starting = false;
-    resumePending?.();
-    resumePending = null;
-    if (playback) dispose(playback);
-    playback = null;
-    publish({ id: null, status: "idle" });
-  };
-  const stop = () => {
-    requests++;
-    release();
-    publishProgress(null);
-  };
-  /**
-   * Reads `markdown` aloud from the top, or from the first block that ends after markdown offset
-   * `from`, such as the paragraph a user picks.
-   * Speech is made only from that block on, so a jump does not wait for what comes before it.
-   * With `keepPaused`, a reading paused when the new speech is ready stays paused.
-   */
-  const start = async (
-    id: string,
-    markdown: string,
-    settings: ReadAloudSettings,
-    from?: number,
-    fromWord = false,
-    keepPaused = false,
-  ) => {
-    const request = ++requests;
-    // Only replies with formulas or emoji wait for their words, so others start in the same turn.
-    const pendingMath = prepareMath(markdown);
-    const pendingEmoji = prepareReadAloudEmoji(markdown);
-    const words: ReadAloudWords = {
-      math: pendingMath instanceof Promise ? await pendingMath.catch(() => undefined) : pendingMath,
-      emoji: pendingEmoji && (await pendingEmoji.catch(() => undefined)),
-    };
-    if (request !== requests) return;
-    const written = readAloudSpeech(markdown, settings.skipCodeBlocks, words);
-    const offsetIn = (speech: ReadAloudSpeech) =>
-      from === undefined
-        ? 0
-        : fromWord
-          ? spokenWordStart(speech, from)
-          : readAloudBlockFrom(speech, from)?.spokenStart;
-    // Nothing is read after `from`, such as in a skipped closing code block: keep reading.
-    if (offsetIn(written) === undefined) return;
-    // The same reply read again keeps its rewrite, so a jump within it starts at once.
-    const previous =
-      reading?.id === id && reading.markdown === markdown && reading.settings === settings
-        ? reading.speech
-        : null;
-    // Read after the wait, so a pause or resume made meanwhile is kept.
-    const startPaused = keepPaused && paused;
-    release();
-    if (settings.provider === "off") return;
-    reading = { id, markdown, settings, speech: previous ?? written };
-    paused = startPaused;
-    const owner = new AbortController();
-    active = owner;
-    try {
-      let speech = previous ?? written;
-      if (!previous && rewrite) {
-        publish({ id, status: paused ? "paused" : "loading" });
-        speech = await rewrite(markdown, written, settings, owner.signal);
-        if (active !== owner) return;
-        reading = { id, markdown, settings, speech };
+  );
+}
+
+/** What sets a voice apart within its section: "Female · Bright". */
+export function readAloudVoiceDetail(option: ReadAloudVoiceOption): string | null {
+  return [option.gender, option.style].filter(Boolean).join(" · ") || null;
+}
+
+/** A selected voice in one line: "Hugh · British", "Kore · Gemini", "Tutor 3 · Gemini Glasgow". */
+export function readAloudVoiceLabel(option: ReadAloudVoiceOption): string {
+  if (option.engine === "local") {
+    return option.country === null ? option.name : `${option.name} · ${option.country}`;
+  }
+  const where =
+    option.accent === "General American" ? null : (option.accent ?? option.country ?? null);
+  return `${option.name} · Gemini${where ? ` ${where}` : ""}`;
+}
+
+export function readAloudVoicePreviewText(option: ReadAloudVoiceOption): string {
+  const greeting = option.voice === "default" ? "" : `Hi, I'm ${option.name}. `;
+  return `${greeting}This is how responses will sound when read aloud.`;
+}
+
+const COUNTRY_ORDER = ["American", "British"];
+const countryRank = (country: string) => {
+  const index = COUNTRY_ORDER.indexOf(country);
+  return index === -1 ? COUNTRY_ORDER.length : index;
+};
+const genderRank = (gender: Gender | null) => (gender === "Female" ? 0 : gender === "Male" ? 1 : 2);
+const byName = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
+
+/**
+ * The model's own voice, local voices by country, then Gemini's by country with the project's
+ * own voices last. Gemini countries split by regional accent, studio voices first; female
+ * voices come before male ones, each by name.
+ */
+export function readAloudVoiceGroups(
+  options: ReadonlyArray<ReadAloudVoiceOption>,
+): ReadonlyArray<ReadAloudVoiceGroup> {
+  const groups = new Map<string, { label: string; rank: number; voices: ReadAloudVoiceOption[] }>();
+  for (const option of options) {
+    const country = option.country;
+    const [id, label, rank] =
+      option.engine === "local"
+        ? country === null
+          ? ["local", "Default", 0]
+          : [`local-${country}`, country, 1 + countryRank(country)]
+        : option.own
+          ? ["gemini-own", "Gemini · Your voices", 1000]
+          : country === null
+            ? ["gemini-other", "Gemini · Other", 999]
+            : [`gemini-${country}`, `Gemini · ${country}`, 100 + countryRank(country)];
+    const group = groups.get(id) ?? { label, rank, voices: [] };
+    group.voices.push(option);
+    groups.set(id, group);
+  }
+  return [...groups.entries()]
+    .sort(([, a], [, b]) => a.rank - b.rank || byName(a.label, b.label))
+    .map(([id, group]) => {
+      const sections = new Map<string | null, ReadAloudVoiceOption[]>();
+      for (const option of group.voices) {
+        const key = option.engine === "gemini" ? option.accent : null;
+        sections.set(key, [...(sections.get(key) ?? []), option]);
       }
-      const offset = offsetIn(speech) ?? 0;
-      // Environments make speech picked up mid-sentence from the sentence's start, for context.
-      // Platform engines cannot start partway into their audio, so they start at the word.
-      const leadIn =
-        fromWord && settings.provider !== "system"
-          ? readAloudSentenceStart(speech.text, offset)
-          : offset;
-      // Platform speech engines cap utterance length; environments stream a whole reply.
-      const chunks = splitReadAloudSpans(
-        speech.text.slice(leadIn),
-        settings.provider === "system" ? undefined : SPEECH_SYNTHESIS_MAX_TEXT,
-      ).map((chunk) => ({ ...chunk, start: leadIn + chunk.start }));
-      for (const chunk of chunks) {
-        publish({ id, status: paused ? "paused" : "loading" });
-        const from = Math.max(0, Math.min(offset, chunk.start + chunk.text.length) - chunk.start);
-        // A speed picked during the reading applies to the chunks after it too.
-        const next = await prepare(
-          chunk.text,
-          reading?.settings ?? settings,
-          owner.signal,
-          from > 0 ? from : undefined,
-        );
-        if (active !== owner) {
-          dispose(next);
-          return;
-        }
-        playback = next;
-        chunkStart = chunk.start;
-        chunkFrom = chunk.start + from;
-        chunkEnd = chunk.start + chunk.text.length;
-        spokenAt = chunkFrom;
-        publishProgress({ id, at: spokenAt, length: speech.text.length });
-        if (next.words)
-          unfollow = next.words((word) => {
-            if (word) {
-              spokenAt = chunk.start + word.start;
-              publishProgress({ id, at: spokenAt, length: speech.text.length });
-            }
-            const position =
-              word && readAloudPosition(speech, chunk.start + word.start, chunk.start + word.end);
-            publishHighlight(position ? { id, ...position } : null);
-          });
-        if (levelListeners.size) followLevels();
-        // Playback can fail while the platform is still activating its audio session.
-        void next.finished.catch(() => {});
-        await waitForResume();
-        if (active !== owner) return;
-        do {
-          starting = true;
-          await next.play();
-          if (active !== owner) return;
-          starting = false;
-          if (paused) {
-            next.pause();
-            await waitForResume();
-            if (active !== owner) return;
-          } else break;
-        } while (active === owner);
-        publish({ id, status: "playing" });
-        await next.finished;
-        if (active !== owner) return;
-        stopFollowing();
-        dispose(next);
-        playback = null;
-      }
-      if (active === owner) release();
-    } catch (error) {
-      if (active !== owner) return;
-      release();
-      publish({
+      return {
         id,
-        status: "error",
-        error:
-          error instanceof Error ? error.message : resolve(msg("Could not read this response.")),
-      });
-    }
-  };
-  const isReading = (id: string) =>
-    reading?.id === id && state.status !== "idle" && state.status !== "error";
-  const controller = {
-    getSnapshot: () => state,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
+        label: group.label,
+        sections: [...sections.entries()]
+          .sort(
+            ([a], [b]) =>
+              Number(b === "General American") - Number(a === "General American") ||
+              byName(a ?? "~", b ?? "~"),
+          )
+          .map(([accent, voices]) => ({
+            label: sections.size > 1 ? (accent ?? "Other") : null,
+            voices: voices.sort(
+              (a, b) =>
+                genderRank(a.gender) - genderRank(b.gender) ||
+                (a.engine === "local" ? 0 : byName(a.name, b.name)),
+            ),
+          })),
       };
-    },
-    getHighlight: () => highlight,
-    getReadingMarkdown: (id: string) => (reading?.id === id ? reading.markdown : undefined),
-    subscribeHighlight: (listener: () => void) => {
-      highlightListeners.add(listener);
-      return () => {
-        highlightListeners.delete(listener);
-      };
-    },
-    getProgress: () => progress,
-    subscribeProgress: (listener: () => void) => {
-      progressListeners.add(listener);
-      return () => {
-        progressListeners.delete(listener);
-      };
-    },
-    /** Fork: moves the reading to the word at `at` units into what is spoken, as `seek` does. */
-    seekSpoken(at: number) {
-      if (!reading) return null;
-      const { id, speech } = reading;
-      for (let index = Math.max(0, Math.floor(at)); index < speech.sources.length; index++) {
-        const source = speech.sources[index]!;
-        if (source < 0) continue;
-        // Shown at once: reading again from a word past the audio leaves the old word until then.
-        publishProgress({ id, at: index, length: speech.text.length });
-        return controller.seek(id, source);
-      }
-      return null;
-    },
-    stop,
-    pause() {
-      if (disposing || !active || (state.status !== "playing" && state.status !== "loading"))
-        return;
-      paused = true;
-      publish({ ...state, status: "paused" });
-      if (!starting) playback?.pause();
-    },
-    async resume() {
-      if (state.status !== "paused" || !active) return;
-      paused = false;
-      if (resumePending) {
-        const resume = resumePending;
-        resumePending = null;
-        publish({ ...state, status: "loading" });
-        resume();
-        return;
-      }
-      if (starting || !playback) {
-        publish({ ...state, status: "loading" });
-        return;
-      }
-      const owner = active;
-      const id = state.id;
-      try {
-        starting = true;
-        publish({ ...state, status: "loading" });
-        await playback.play();
-        if (active === owner) {
-          starting = false;
-          if (paused) playback.pause();
-          else publish({ ...state, status: "playing" });
-        }
-      } catch {
-        if (active === owner) {
-          release();
-          publish({ id, status: "error", error: resolve(msg("Could not resume speech.")) });
-        }
-      }
-    },
-    start,
-    /** What message `id`'s read-aloud button does; see `readAloudButtonAction`. */
-    async toggle(id: string, markdown: string, settings: ReadAloudSettings) {
-      const action = readAloudButtonAction(state, id);
-      if (action === "stop" || action === "cancel") stop();
-      else if (action === "resume") await controller.resume();
-      else await start(id, markdown, settings);
-    },
-    /** Whether message `id` is being read, paused, or made into speech. */
-    isReading,
-    /**
-     * While message `id` is being read, reads it again from markdown offset `from` with the same
-     * settings; null when it is not being read.
-     */
-    jump(id: string, from: number) {
-      return reading && isReading(id) ? start(id, reading.markdown, reading.settings, from) : null;
-    },
-    /**
-     * While message `id` is being read, moves to the word at markdown offset `from`: within the
-     * audio when its time is known, otherwise by reading again from that word. Null when `id` is
-     * not being read.
-     */
-    seek(id: string, from: number) {
-      if (!reading || !isReading(id)) return null;
-      const at = spokenWordStart(reading.speech, from);
-      if (at === undefined) return null;
-      if (at >= chunkFrom && at < chunkEnd && playback?.seek?.(at - chunkStart))
-        return Promise.resolve();
-      return start(id, reading.markdown, reading.settings, from, true);
-    },
-    /** Reads on at `speed`; players that cannot change rate read again from the current word. */
-    setSpeed(speed: number) {
-      if (!reading) return null;
-      const current = reading;
-      reading = { ...current, settings: { ...current.settings, speed } };
-      if (playback?.setSpeed) {
-        playback.setSpeed(speed);
-        return Promise.resolve();
-      }
-      const from = current.speech.sources.slice(spokenAt).find((source) => source >= 0);
-      return from === undefined
-        ? null
-        : start(current.id, current.markdown, reading.settings, from, true, true);
-    },
-    /** How loud the reply being read is, from 0 to 1, while it plays. */
-    subscribeLevel(listener: (level: number) => void) {
-      levelListeners.add(listener);
-      if (levelListeners.size === 1) followLevels();
-      return () => {
-        levelListeners.delete(listener);
-        if (levelListeners.size) return;
-        unlevel?.();
-        unlevel = null;
-      };
-    },
-  };
-  return controller;
+    });
 }

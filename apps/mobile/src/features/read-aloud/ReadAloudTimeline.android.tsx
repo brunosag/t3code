@@ -5,13 +5,13 @@ import { View } from "react-native";
 
 import { NativeThemeHost } from "../../components/ui/NativeThemeHost.android";
 import { useControlTheme } from "../../components/ui/useControlTheme";
-import type { ReadAloudTimelineProps } from "./ReadAloudTimeline.types";
+import { READ_ALOUD_SKIP_SECONDS, type ReadAloudTimelineProps } from "./ReadAloudTimeline.types";
 
 export function ReadAloudTimeline(props: ReadAloudTimelineProps) {
   const { colors } = useControlTheme();
   const draft = useRef<number | null>(null);
-  const seekBy = (characters: number) =>
-    props.onSeek(Math.max(0, Math.min(props.length - 1, props.position + characters)));
+  const seekBy = (seconds: number) =>
+    props.onSeek(Math.max(0, Math.min(props.seekable, props.position + seconds)));
   return (
     <View
       accessible
@@ -20,8 +20,8 @@ export function ReadAloudTimeline(props: ReadAloudTimelineProps) {
       accessibilityValue={{ text: props.valueLabel }}
       accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
       onAccessibilityAction={({ nativeEvent }) => {
-        if (nativeEvent.actionName === "increment") seekBy(props.skip);
-        else if (nativeEvent.actionName === "decrement") seekBy(-props.skip);
+        if (nativeEvent.actionName === "increment") seekBy(READ_ALOUD_SKIP_SECONDS);
+        else if (nativeEvent.actionName === "decrement") seekBy(-READ_ALOUD_SKIP_SECONDS);
       }}
     >
       <View importantForAccessibility="no-hide-descendants">
@@ -29,6 +29,7 @@ export function ReadAloudTimeline(props: ReadAloudTimelineProps) {
           <Slider
             min={0}
             max={props.length}
+            upperLimit={props.seekable}
             value={Math.min(props.position, props.length)}
             modifiers={[fillMaxWidth()]}
             colors={{

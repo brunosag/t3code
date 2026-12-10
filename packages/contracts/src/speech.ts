@@ -1,5 +1,4 @@
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { NonBlankString, TrimmedNonEmptyString } from "./baseSchemas.ts";
@@ -9,27 +8,19 @@ export const CloudSpeechApiKey = TrimmedNonEmptyString.check(
   Schema.isPattern(/^(?![a-z][a-z\d+.-]*:\/\/)[!-~]+$/i),
 );
 
-export const CloudSpeechProvider = Schema.Literals([
-  "openai",
-  "xai",
-  "openrouter",
-  "neon",
-  "elevenlabs",
-]);
+export const CloudSpeechProvider = Schema.Literals(["openai", "xai", "openrouter", "neon"]);
 export type CloudSpeechProvider = typeof CloudSpeechProvider.Type;
 export const CLOUD_SPEECH_LABELS = {
   openai: "OpenAI",
   xai: "Grok Voice Transcribe",
   openrouter: "OpenRouter",
   neon: "Gemini 4 Neon",
-  elevenlabs: "ElevenLabs",
 } as const;
 export const CLOUD_SPEECH_PROVIDER_NAMES = {
   openai: "OpenAI",
   xai: "xAI",
   openrouter: "OpenRouter",
   neon: "Gemini",
-  elevenlabs: "ElevenLabs",
 } as const;
 /** Where each provider's key lives in `cloudSpeechCredentials`; Neon shares read aloud's Gemini API key. */
 export const CLOUD_SPEECH_CREDENTIALS = {
@@ -37,7 +28,6 @@ export const CLOUD_SPEECH_CREDENTIALS = {
   xai: "xai",
   openrouter: "openrouter",
   neon: "gemini",
-  elevenlabs: "elevenlabs",
 } as const;
 /** Servers that predate OpenRouter report only the first two providers. */
 export const CloudSpeechKeys = Schema.Struct({
@@ -45,62 +35,8 @@ export const CloudSpeechKeys = Schema.Struct({
   xai: Schema.Boolean,
   openrouter: Schema.optionalKey(Schema.Boolean),
   neon: Schema.optionalKey(Schema.Boolean),
-  elevenlabs: Schema.optionalKey(Schema.Boolean),
 });
 export type CloudSpeechKeys = typeof CloudSpeechKeys.Type;
-
-/**
- * Starts signing in with OpenRouter, which creates a key for this environment. With a callback
- * URL, OpenRouter returns there; without one, it shows a code to paste instead.
- */
-export const OpenRouterSignInRequest = Schema.Struct({
-  callbackUrl: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2048))),
-});
-export const OpenRouterSignIn = Schema.Struct({
-  authorizationUrl: Schema.String,
-  state: Schema.String,
-});
-export type OpenRouterSignIn = typeof OpenRouterSignIn.Type;
-export const OpenRouterSignInCode = Schema.Struct({
-  state: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
-  code: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
-});
-export const OpenRouterSignInStatusRequest = Schema.Struct({
-  state: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
-});
-/** Where a started sign-in stands: still open, done, refused by OpenRouter, or gone. */
-export const OpenRouterSignInStatus = Schema.Struct({
-  status: Schema.Literals(["pending", "signed-in", "rejected", "unavailable", "expired"]),
-});
-export type OpenRouterSignInStatus = typeof OpenRouterSignInStatus.Type;
-
-// Provider failures can carry credential details. Keep the cause out of HTTP responses.
-const SpeechErrorCause = Schema.optionalKey(Schema.Never).pipe(
-  Schema.decodeTo(
-    Schema.optionalKey(Schema.Unknown),
-    SchemaTransformation.transformOptional<unknown, never>({
-      decode: Option.none,
-      encode: Option.none,
-    }),
-  ),
-);
-
-export class OpenRouterSignInError extends Schema.TaggedError<OpenRouterSignInError>()(
-  "OpenRouterSignInError",
-  { reason: Schema.Literals(["expired", "rejected", "unavailable"]), cause: SpeechErrorCause },
-  { httpApiStatus: 422 },
-) {
-  override get message() {
-    switch (this.reason) {
-      case "expired":
-        return "This OpenRouter sign-in expired. Sign in again.";
-      case "rejected":
-        return "OpenRouter didn’t accept this sign-in. Sign in again.";
-      case "unavailable":
-        return "Couldn’t reach OpenRouter. Try again.";
-    }
-  }
-}
 
 /** An exact `author/model` slug. Router shortcuts such as `:nitro` or `openrouter/auto` are not models. */
 export const CloudSpeechModelId = Schema.String.check(
@@ -109,8 +45,6 @@ export const CloudSpeechModelId = Schema.String.check(
   Schema.isPattern(/^(?!openrouter\/)[a-z\d][a-z\d.-]*\/[a-z\d][a-z\d._-]*$/i),
 );
 export type CloudSpeechModelId = typeof CloudSpeechModelId.Type;
-/** The OpenRouter model dictation starts with; it is changed in voice settings afterwards. */
-export const DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL = "openai/whisper-large-v3-turbo";
 export const CloudSpeechModel = Schema.Struct({ id: CloudSpeechModelId, name: Schema.String });
 export type CloudSpeechModel = typeof CloudSpeechModel.Type;
 export const CloudSpeechModels = Schema.Struct({ models: Schema.Array(CloudSpeechModel) });
@@ -120,7 +54,6 @@ export class CloudSpeechError extends Schema.TaggedError<CloudSpeechError>()(
   "CloudSpeechError",
   {
     provider: CloudSpeechProvider,
-    cause: SpeechErrorCause,
     reason: Schema.Literals([
       "missing-key",
       "key-changed",

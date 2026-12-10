@@ -54,14 +54,12 @@ describe("selectCliRuntimeExternalDependencies", () => {
     assert.deepStrictEqual(
       Object.keys(selectCliRuntimeExternalDependencies(serverPackageJson.dependencies)).sort(),
       [
-        "@breezystack/lamejs",
         "@cursor/sdk",
         "@ff-labs/fff-node",
         "ffi-rs",
-        "koffi",
         "node-pty",
+        "phonon-tts",
         "playwright-core",
-        "speech-rule-engine",
         "transcribe-cpp",
         "undici",
         "zod",

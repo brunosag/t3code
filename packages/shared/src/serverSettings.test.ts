@@ -732,5 +732,11 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
       applyServerSettingsPatch(pinned, { speechPostProcessingModelSelection: null })
         .speechPostProcessingModelSelection,
     ).toBeNull();
+    const reading = applyServerSettingsPatch(base, { readAloudRewriteModelSelection: cleanup });
+    expect(reading.readAloudRewriteModelSelection).toEqual(cleanup);
+    expect(
+      applyServerSettingsPatch(reading, { readAloudRewriteModelSelection: null })
+        .readAloudRewriteModelSelection,
+    ).toBeNull();
   });
 });

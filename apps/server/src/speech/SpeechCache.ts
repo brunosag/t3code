@@ -1,4 +1,3 @@
-// Fork: hosted read aloud audio and rewrites, kept on the host so replaying them costs nothing.
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest names each entry.
 import * as NodeCrypto from "node:crypto";
 

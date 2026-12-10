@@ -8,7 +8,8 @@ import {
 } from "./chat/runtimeModeConfig";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { readAloudLoaded, startReadAloud } from "../shortcuts/readAloudCommands";
+import { ReadAloudPlayer, startReadAloud } from "./chat/ReadAloud";
+import { readAloud } from "../lib/readAloud";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
@@ -406,7 +407,7 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
-import { ComposerSurface } from "./chat/ComposerSurface";
+import { ComposerSurface, composerMainSurfaceClassName } from "./chat/ComposerSurface";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
@@ -3285,14 +3286,15 @@ export default function ChatView(props: ChatViewProps) {
         if (!canInterruptRunningThread) return false;
         if (!event.repeat) void onInterruptStable();
       },
-      // Fork: with nothing being read, the read aloud key reads the thread's latest reply.
+      // Loaded playback belongs to the app-wide read aloud keys.
       "readAloud.toggle": ({ event }) => {
-        if (readAloudLoaded()) return false;
+        const playback = readAloud.getSnapshot();
+        if (playback && playback.status !== "error") return false;
         const reply = timelineMessages.findLast(
           (message) => message.role === "assistant" && !message.streaming && message.text.trim(),
         );
         if (!reply) return false;
-        if (!event.repeat) return startReadAloud(`${displayedTimelineKey}:${reply.id}`, reply.text);
+        if (!event.repeat) return startReadAloud(displayedTimelineKey, reply.id, reply.text);
       },
     },
     fallback: (command) => {
@@ -4252,34 +4254,41 @@ export default function ChatView(props: ChatViewProps) {
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
+                        <ReadAloudPlayer threadKey={routeThreadKey} />
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
                           aria-busy={queuedRunEdit.isSaving}
                         >
                           <div className="relative z-10">
                             {showProviderSubagentBar ? (
-                              <ProviderSubagentBar
-                                provider={selectedProviderEntry ?? null}
-                                showInstanceBadge={
-                                  selectedProviderEntry !== undefined &&
-                                  shouldShowInstanceBadge(
-                                    selectedProviderEntry,
-                                    providerInstanceEntries,
-                                  )
-                                }
-                                modelLabel={providerSubagentModelLabel}
-                                effortLabel={providerSubagentEffortLabel}
-                                status={providerSubagentStatus}
-                                onOpenParent={parentThreadLink?.open ?? null}
-                                actions={
-                                  selectedProviderEntry?.driverKind === "antigravity" ? (
-                                    <NativeChildWorkDialog
-                                      environmentId={environmentId}
-                                      threadId={threadId}
-                                    />
-                                  ) : null
-                                }
-                              />
+                              // The bar has no surface of its own; Main paints it when read aloud attaches.
+                              <div
+                                data-chat-composer-main-surface="true"
+                                className={composerMainSurfaceClassName()}
+                              >
+                                <ProviderSubagentBar
+                                  provider={selectedProviderEntry ?? null}
+                                  showInstanceBadge={
+                                    selectedProviderEntry !== undefined &&
+                                    shouldShowInstanceBadge(
+                                      selectedProviderEntry,
+                                      providerInstanceEntries,
+                                    )
+                                  }
+                                  modelLabel={providerSubagentModelLabel}
+                                  effortLabel={providerSubagentEffortLabel}
+                                  status={providerSubagentStatus}
+                                  onOpenParent={parentThreadLink?.open ?? null}
+                                  actions={
+                                    selectedProviderEntry?.driverKind === "antigravity" ? (
+                                      <NativeChildWorkDialog
+                                        environmentId={environmentId}
+                                        threadId={threadId}
+                                      />
+                                    ) : null
+                                  }
+                                />
+                              </div>
                             ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer

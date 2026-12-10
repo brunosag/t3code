@@ -19,10 +19,7 @@ import * as ServerConfig from "../config.ts";
 import { expandHomePath } from "../os-jank.ts";
 import type { SpeechModel } from "./model.ts";
 
-/** `filename` is the path inside the Hugging Face repository; `url` replaces that source. */
-export type ModelFile = Pick<SpeechModel, "id" | "filename" | "revision" | "size" | "sha256"> & {
-  readonly url?: string;
-};
+type ModelFile = Pick<SpeechModel, "id" | "filename" | "revision" | "size" | "sha256">;
 
 class SpeechModelDownloadError extends Schema.TaggedError<SpeechModelDownloadError>()(
   "SpeechModelDownloadError",
@@ -59,12 +56,12 @@ export class SpeechModelStore extends Context.Service<
     >;
     /**
      * Installs catalog files already on this machine as symlinks, never copies.
-     * `source` is a file or a folder to search; returns the files it installed.
+     * `source` is a file or a folder to search; returns the ids it installed.
      */
     readonly link: (
       models: ReadonlyArray<ModelFile>,
       source: string,
-    ) => Effect.Effect<ReadonlyArray<ModelFile>, PlatformError>;
+    ) => Effect.Effect<ReadonlyArray<string>, PlatformError>;
     /** The outside file a linked model points at. */
     readonly linkedFrom: (model: ModelFile) => Effect.Effect<string | undefined>;
     /** Removes T3 Code's file or link; a linked file itself is left in place. */
@@ -74,7 +71,7 @@ export class SpeechModelStore extends Context.Service<
 
 const DOWNLOAD_ATTEMPTS = 3;
 const PARTIAL_FILENAME =
-  /\.(?:gguf|tar\.gz|zip)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.part$/i;
+  /\.gguf\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.part$/i;
 
 const LINK_SEARCH_DEPTH = 5;
 const LINK_SEARCH_ENTRIES = 5_000;
@@ -94,7 +91,7 @@ const make = Effect.gen(function* () {
       yield* fs.remove(path.join(directory, name), { force: true }).pipe(Effect.ignore);
     }
   }
-  const modelPath = (model: ModelFile) => path.join(directory, path.basename(model.filename));
+  const modelPath = (model: ModelFile) => path.join(directory, model.filename);
   const appDataDirectories =
     platform === "darwin"
       ? [path.join(home, "Library", "Application Support")]
@@ -114,7 +111,7 @@ const make = Effect.gen(function* () {
       model.filename,
     ),
     ...appDataDirectories.map((appData) =>
-      path.join(appData, "com.pais.handy", "models", path.basename(model.filename)),
+      path.join(appData, "com.pais.handy", "models", model.filename),
     ),
   ];
   // Files whose digest failed, by identity, so status polls stop calling them ready.
@@ -254,11 +251,10 @@ const make = Effect.gen(function* () {
           ? literal
           : yield* resolve(source.trim());
       yield* fs.makeDirectory(directory, { recursive: true });
-      // By file, since several files can come from one repository.
-      const linked = new Set<ModelFile>();
+      const linked: string[] = [];
       for (const { file, size } of yield* filesUnder(root)) {
         for (const model of models) {
-          if (model.size !== size || linked.has(model)) continue;
+          if (model.size !== size || linked.includes(model.id)) continue;
           const finalPath = modelPath(model);
           // Pointing at T3 Code's own model folder must not replace a file with a link to itself.
           if ((yield* realPath(file)) === (yield* realPath(finalPath))) continue;
@@ -288,10 +284,10 @@ const make = Effect.gen(function* () {
           yield* fs
             .writeFileString(`${finalPath}.verified`, marker, { mode: 0o600 })
             .pipe(Effect.ignore);
-          linked.add(model);
+          linked.push(model.id);
         }
       }
-      return [...linked];
+      return linked;
     },
   );
 
@@ -307,9 +303,7 @@ const make = Effect.gen(function* () {
       }
       // A fixed name lets a later download, or one after a restart, resume the bytes received.
       const partialPath = `${finalPath}.part`;
-      const url =
-        model.url ??
-        `https://huggingface.co/${model.id}/resolve/${model.revision}/${model.filename}`;
+      const url = `https://huggingface.co/${model.id}/resolve/${model.revision}/${model.filename}`;
       return yield* Effect.gen(function* () {
         // Transport and disk failures resume from the partial file; a bad response does not.
         // Only attempts that receive nothing count against the budget.

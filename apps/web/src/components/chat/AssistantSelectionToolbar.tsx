@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { canQuoteAssistantMessage } from "@t3tools/shared/assistantCitations";
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
+import { MessagesSquareIcon, QuoteIcon } from "lucide-react";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -29,18 +29,12 @@ export function AssistantSelectionToolbar({
   threadRef,
   onCite,
   onAskInSideChat,
-  readFromHere,
 }: {
   viewport: HTMLElement | null;
   threadRef: ScopedThreadRef;
   onCite?: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
   /** Starts a side chat whose unsent draft cites the selection; false keeps the selection. */
   onAskInSideChat?: (citation: AssistantCitation) => boolean;
-  /** Reads a reply aloud from the start of the selection. */
-  readFromHere?: {
-    readonly canRead: (messageId: MessageId) => boolean;
-    readonly read: (messageId: MessageId, node: Node, offset: number) => void;
-  };
 }) {
   const [selection, setSelection] = useState<{
     citation: AssistantCitation;
@@ -213,15 +207,7 @@ export function AssistantSelectionToolbar({
     view.getSelection()?.removeAllRanges();
     dismiss();
   };
-  const { messageId } = selection.citation;
-  const readable = readFromHere?.canRead(messageId) === true;
-  const read = () => {
-    const { range } = selection.sourceAnchor;
-    readFromHere?.read(messageId, range.startContainer, range.startOffset);
-    view.getSelection()?.removeAllRanges();
-    dismiss();
-  };
-  if (!onCite && !onAskInSideChat && !readable) return null;
+  if (!onCite && !onAskInSideChat) return null;
   return createPortal(
     <div
       ref={toolbarRef}
@@ -256,12 +242,6 @@ export function AssistantSelectionToolbar({
         <Button type="button" size="sm" variant="ghost" disabled={tooLong} onClick={askInSideChat}>
           <MessagesSquareIcon aria-hidden="true" />
           {gt`Ask in side chat`}
-        </Button>
-      ) : null}
-      {readable ? (
-        <Button type="button" size="sm" variant="ghost" onClick={read}>
-          <Volume2Icon aria-hidden="true" />
-          {gt`Read from here`}
         </Button>
       ) : null}
     </div>,

@@ -2112,6 +2112,12 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 60_000,
       refreshIntervalMs: 5 * 60_000,
     }),
+    // The host caches Gemini's list for hours; this only spares reopening Settings a round trip.
+    geminiVoices: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:gemini-voices",
+      tag: WS_METHODS.speechGeminiVoices,
+      staleTimeMs: 10 * 60_000,
+    }),
     processDiagnostics: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:process-diagnostics",
       tag: WS_METHODS.serverGetProcessDiagnostics,

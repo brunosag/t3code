@@ -1,21 +1,26 @@
-// Fork: rewrites replies for listening with the environment's read aloud rewrite model.
-import { SpeechScriptError } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as SpeechCache from "./SpeechCache.ts";
 
+export class ReadAloudScriptError extends Schema.TaggedError<ReadAloudScriptError>()(
+  "ReadAloudScriptError",
+  { detail: Schema.String, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
 /** Markdown, code or TeX the voice would read out or stumble on. */
 const UNSPOKEN = /[`*|\\{}_$^<>#[\]]/;
-const MARKER = /<<(\d+)>>/g;
 
-const SCRIPT_INSTRUCTIONS = `You turn a coding agent's reply into the script a text-to-speech voice reads aloud to the developer who asked for it. They are listening, not looking at the screen, and should come away knowing everything the reply says. While they listen, the reply's words are highlighted as they are spoken, so keep the reply's own words wherever a voice reads them well.
-
-The reply comes as numbered blocks: its paragraphs, headings, list items, table rows and code blocks, in order. Rewrite each block on its own: say in it what that block says, nothing from other blocks, so the highlight stays in the right place.
+const SCRIPT_INSTRUCTIONS = `You turn a coding agent's reply into the script a text-to-speech voice reads aloud to the developer who asked for it. They are listening, not looking at the screen, and should come away knowing everything the reply says.
 
 Keep the reply's content, order and tone. Don't summarise, shorten, comment on or answer it; keep every point, caveat and number. Change only what a voice would read badly or what only works on the page:
 - Say code the way a developer says it to a colleague: an identifier as its words ("use thread shell", "max chunk chars"), a command as you would read it out ("N P M run dev"), a flag by its name ("the hidden flag"), an expression or operator by what it does.
@@ -26,40 +31,38 @@ Keep the reply's content, order and tone. Don't summarise, shorten, comment on o
 - Spell out with spaces the letters said one by one ("P R", "C I", "U I", "S S H"); keep a name said as a word as one word ("JSON", "Tailscale").
 - Write a number the way it is said when its reading isn't obvious: versions ("version 2 point 0 point 63"), units and sizes ("4 gigabytes", "180 milliseconds"), ranges, times and percentages.
 - Don't read a code block line by line: say in a sentence what it is or does, unless it is a short command or line the listener needs, which you read out. Mention a long log, diff or output only as far as the reply relies on it.
-- Read a table row as a sentence that names its columns where that helps.
-- Drop emphasis, emoji and decoration, or say them as a word when they carry meaning ("done" for a check mark).
+- Read a table row by row, each row a sentence that names its columns where that helps.
+- Make each heading, list item and table row its own sentence. Drop emphasis, emoji and decoration, or say them as a word when they carry meaning ("done" for a check mark).
 - Write in the reply's own language.
 
-Write each block's script as plain sentences using only words, digits and ordinary punctuation: no markdown, code, backticks, asterisks, pound signs, pipes, slashes, underscores, brackets, braces, backslashes or other symbols. Start each block's script with its number marker on its own line, exactly as the block is numbered, such as <<1>>, and give every block. Return the scripts as the "transcription" value.`;
+Write plain sentences in paragraphs separated by a blank line, using only words, digits and ordinary punctuation: no markdown, code, backticks, asterisks, pound signs, pipes, slashes, underscores, brackets, braces, backslashes or other symbols. Return the script as the "transcription" value.`;
 
-export function buildReadAloudScriptPrompt(blocks: ReadonlyArray<string>) {
-  const numbered = blocks.map((block, index) => `<<${index + 1}>>\n${block}`).join("\n\n");
-  return `${SCRIPT_INSTRUCTIONS}\n\nThe reply:\n<reply>\n${numbered}\n</reply>`;
+function buildReadAloudScriptPrompt(markdown: string): string {
+  return `${SCRIPT_INSTRUCTIONS}\n\nThe reply:\n<reply>\n${markdown}\n</reply>`;
 }
 
-/** Each block's script from the model's answer; null for a block it left out or garbled. */
-export function parseReadAloudScript(answer: string, count: number) {
-  const scripts: Array<string | null> = Array.from({ length: count }, () => null);
-  const markers = [...answer.matchAll(MARKER)];
-  markers.forEach((marker, index) => {
-    const block = Number(marker[1]) - 1;
-    const script = answer
-      .slice(marker.index + marker[0].length, markers[index + 1]?.index ?? answer.length)
-      .replace(/\s+/g, " ")
-      .trim();
-    if (block >= 0 && block < count && script && !UNSPOKEN.test(script)) scripts[block] = script;
-  });
-  return scripts;
+/** Why `script` can't be read aloud as written, or "" when it can. */
+function scriptProblem(script: string): string {
+  if (!script.trim()) return "an empty script";
+  const match = UNSPOKEN.exec(script);
+  if (!match) return "";
+  const excerpt = script
+    .slice(Math.max(0, match.index - 20), match.index + 20)
+    .replace(/\s+/g, " ");
+  return `a script with ${JSON.stringify(match[0])} in "${excerpt.trim()}"`;
 }
 
 export class ReadAloudScript extends Context.Service<
   ReadAloudScript,
   {
-    /** Each block rewritten for listening, or null when no rewrite model is set. */
+    /**
+     * The reply as the read aloud model rewrites it for speech, or null when no model is set.
+     * `onWriting` runs just before the model is asked, which a reply rewritten before skips.
+     */
     readonly write: (
-      blocks: ReadonlyArray<string>,
-    ) => Effect.Effect<ReadonlyArray<string | null> | null, SpeechScriptError>;
-    readonly enabled: Effect.Effect<boolean>;
+      markdown: string,
+      onWriting: Effect.Effect<void>,
+    ) => Effect.Effect<string | null, ReadAloudScriptError>;
   }
 >()("t3/speech/readAloudScript") {}
 
@@ -68,46 +71,48 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const cache = yield* SpeechCache.SpeechCache;
-  const failed = (detail: string) => new SpeechScriptError({ detail });
-  const modelSelection = settingsService.getSettings.pipe(
-    Effect.map((settings) => settings.readAloudRewriteModelSelection),
-  );
   return ReadAloudScript.of({
-    enabled: modelSelection.pipe(
-      Effect.map((selection) => selection !== null),
-      Effect.orElseSucceed(() => false),
-    ),
-    write: Effect.fn("ReadAloudScript.write")(function* (blocks) {
-      const selection = yield* modelSelection.pipe(
-        Effect.mapError(() => failed("Couldn't read the read aloud settings.")),
+    write: Effect.fn("ReadAloudScript.write")(function* (markdown, onWriting) {
+      const settings = yield* settingsService.getSettings.pipe(
+        Effect.mapError(
+          (cause) =>
+            new ReadAloudScriptError({ detail: "Couldn't read the read aloud settings.", cause }),
+        ),
       );
-      if (selection === null) return null;
-      if (!blocks.some((block) => block.trim())) return blocks.map(() => null);
-      const prompt = buildReadAloudScriptPrompt(blocks);
-      const key = ["read-aloud-script", selection, prompt];
+      const modelSelection = settings.readAloudRewriteModelSelection;
+      if (modelSelection === null || !markdown.trim()) return null;
+      const prompt = buildReadAloudScriptPrompt(markdown);
+      const key = ["read-aloud-script", modelSelection, prompt];
       const cached = yield* cache.get(key);
-      if (cached !== null)
-        return parseReadAloudScript(new TextDecoder().decode(cached), blocks.length);
+      if (cached !== null) return new TextDecoder().decode(cached);
+      yield* onWriting;
       // Providers run in a working directory; rewriting must not read a checkout.
       const cwd = yield* fileSystem
         .makeTempDirectoryScoped({ prefix: "t3-read-aloud-" })
-        .pipe(Effect.mapError(() => failed("Couldn't create a working directory.")));
-      let best: { answer: string; scripts: Array<string | null> } | null = null;
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new ReadAloudScriptError({ detail: "Couldn't create a working directory.", cause }),
+          ),
+        );
+      let problem = "";
       // The voice-cleanup operation is a plain prompt-to-text call on every provider.
       for (let attempt = 0; attempt < 2; attempt++) {
         const { transcription } = yield* textGeneration
-          .generateTranscriptionPostProcessing({ cwd, prompt, modelSelection: selection })
-          .pipe(Effect.mapError((cause) => failed(`The rewrite model failed: ${cause.detail}`)));
-        const scripts = parseReadAloudScript(transcription, blocks.length);
-        const written = scripts.filter((script) => script !== null).length;
-        if (!best || written > best.scripts.filter((script) => script !== null).length)
-          best = { answer: transcription, scripts };
-        if (written === blocks.filter((block) => block.trim()).length) break;
+          .generateTranscriptionPostProcessing({ cwd, prompt, modelSelection })
+          .pipe(
+            Effect.mapError((cause) => new ReadAloudScriptError({ detail: cause.detail, cause })),
+          );
+        problem = scriptProblem(transcription);
+        if (!problem) {
+          const script = transcription.trim();
+          yield* cache.set(key, new TextEncoder().encode(script));
+          return script;
+        }
       }
-      if (!best || best.scripts.every((script) => script === null))
-        return yield* failed("The rewrite model's answer had no usable script.");
-      yield* cache.set(key, new TextEncoder().encode(best.answer));
-      return best.scripts;
+      return yield* new ReadAloudScriptError({
+        detail: `The read aloud model answered twice with ${problem}.`,
+      });
     }, Effect.scoped),
   });
 });
