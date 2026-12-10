@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { ReadAloudGeminiSettings, ReadAloudVoiceSettings } from "./ReadAloudVoiceSettings";
 import { TaskModelRow } from "./TaskModelRow";
+import { TextGenerationFallbackRow } from "./TextGenerationFallbackRow";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
@@ -2429,6 +2430,7 @@ export function ThreadsSettingsPanel() {
             )
           }
         />
+        {isProjectScope ? null : <TextGenerationFallbackRow />}
         <AdvancedSettings
           targetIds={[setting("thread-title-instructions").id, setting("response-streaming").id]}
         >

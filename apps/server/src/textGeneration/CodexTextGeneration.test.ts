@@ -474,7 +474,10 @@ const TEXT_GENERATION_PRIMARY_STATES = [
   "request rate limited",
   "request rate limited, fallback disabled for project",
   "request rate limited, fallback also rate limited",
+  "request rate limited, fallback chosen",
+  "request rate limited, same-instance fallback chosen",
   "request rejected",
+  "exhausted, chosen fallback missing",
 ] as const;
 
 it.effect.each(TEXT_GENERATION_PRIMARY_STATES)("text generation routing: %s", (primaryState) =>
@@ -492,6 +495,13 @@ it.effect.each(TEXT_GENERATION_PRIMARY_STATES)("text generation routing: %s", (p
       model: "z-ai/glm-5.3-flash",
       options: [{ id: "thinking", value: false }],
     };
+    const chosenFallback = primaryState.endsWith("chosen fallback missing")
+      ? { instanceId: ProviderInstanceId.make("gone"), model: "gone-model" }
+      : primaryState.endsWith("same-instance fallback chosen")
+        ? { instanceId: primary, model: "chosen-model" }
+        : primaryState.endsWith("fallback chosen")
+          ? { instanceId: fallback, model: "chosen-model" }
+          : null;
     const calls: ModelSelection[] = [];
     const rateLimitDetail =
       "Claude CLI command failed: API Error: Request rejected (429) · All credentials for model claude-haiku-5-5 are cooling down (last error: rate_limit_error: This request would exceed your account's rate limit. Please try again later.)";
@@ -500,6 +510,7 @@ it.effect.each(TEXT_GENERATION_PRIMARY_STATES)("text generation routing: %s", (p
         calls.push(modelSelection);
         if (
           (modelSelection.instanceId === primary &&
+            modelSelection.model === selection.model &&
             primaryState.startsWith("request rate limited")) ||
           primaryState === "request rate limited, fallback also rate limited"
         ) {
@@ -569,7 +580,7 @@ it.effect.each(TEXT_GENERATION_PRIMARY_STATES)("text generation routing: %s", (p
         ...(primaryState.startsWith("disabled") && instanceId === primary
           ? { enabled: false, status: "disabled" }
           : {}),
-        ...(primaryState === "exhausted" && instanceId === primary
+        ...(primaryState.startsWith("exhausted") && instanceId === primary
           ? {
               usageLimits: {
                 checkedAt: "1970-01-01T00:00:00Z",
@@ -616,6 +627,7 @@ it.effect.each(TEXT_GENERATION_PRIMARY_STATES)("text generation routing: %s", (p
               },
             },
             defaultModelSelection: threadDefault,
+            textGenerationFallbackModelSelection: chosenFallback,
             ...(primaryState.endsWith("fallback disabled for project")
               ? {
                   projectSettingsOverrides: {
@@ -664,9 +676,11 @@ it.effect.each(TEXT_GENERATION_PRIMARY_STATES)("text generation routing: %s", (p
         primaryState === "request rate limited" ||
           primaryState === "request rate limited, fallback also rate limited"
           ? [selection, threadDefault]
-          : [selection],
+          : primaryState.endsWith("fallback chosen")
+            ? [selection, chosenFallback]
+            : [selection],
       );
-      if (primaryState === "request rate limited") {
+      if (primaryState === "request rate limited" || primaryState.endsWith("fallback chosen")) {
         expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
       } else {
         expect(Exit.isFailure(generated) && Cause.squash(generated.cause)).toMatchObject({

@@ -40,7 +40,7 @@ A push to `bsag` runs `.github/workflows/deploy-fork-vps.yml`: one job runs the 
 
 Keep each entry brief (behavioral invariant + tests); details live in the code and tests.
 
-- **Background text generation:** if a coding provider rejects a naming or writing request on quota, retry once with an eligible provider instance (`CodexTextGeneration.test.ts`).
+- **Background text generation:** Settings → Threads → Text generation fallback (also in T3 One) picks the model used when the text generation model is out of usage, Automatic (an eligible provider instance) by default or when the chosen one is unusable; it replaces an exhausted model before sending, and a quota refusal from a provider or text generator retries once on it (`CodexTextGeneration.test.ts`).
 - **Claude thinking quotes:** no quoting on Claude thinking items; strips saved thinking citations while keeping user comments.
 - **Question drafts:** written answers to agent questions survive reloads; choosing an option moves the answer into the thread draft.
 - **Compaction:** snoozed threads, and settled threads that their own agent settled or an enabled `continue` schedule will resume, still get idle compaction (from 100K tokens) and keep their settled/snoozed state.

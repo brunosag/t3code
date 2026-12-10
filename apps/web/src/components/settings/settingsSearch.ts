@@ -1104,6 +1104,14 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("generated thread titles source control content default provider")],
   },
   {
+    id: "text-generation-fallback-model",
+    title: "Text generation fallback",
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: ["text generation fallback out of usage quota rate limit titles branch names"],
+    environmentOnly: true,
+  },
+  {
     id: "thread-title-instructions",
     title: msg("Thread title instructions"),
     to: "/settings/threads",
