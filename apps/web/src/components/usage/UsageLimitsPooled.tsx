@@ -855,7 +855,7 @@ export function UsageLimitsPooled({
       ))}
       {externalLinks.map((link) => (
         <section
-          key={link.url}
+          key={`${link.driver}:${link.url}`}
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
         >
           <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -869,7 +869,8 @@ export function UsageLimitsPooled({
               </p>
               {link.url === CHATGPT_USAGE_URL ? (
                 <p className="text-xs text-muted-foreground">
-                  View usage in ChatGPT with your connected account.
+                  T3 Code cannot show limits for ChatGPT connections. View your usage in ChatGPT, or
+                  use a Codex CLI subscription login to see limits here.
                 </p>
               ) : link.message ? (
                 <p className="max-w-xl text-xs text-muted-foreground">{link.message}</p>

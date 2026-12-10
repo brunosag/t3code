@@ -54,3 +54,4 @@ t3 thread list
 - Pass `--worktree <base-branch>` (or `--existing-worktree <path>` to reuse one another thread left), `--title` / `--generate-title`, `--provider <id> --model <slug>`, `--option id=value` (e.g. `reasoningEffort=high` for Codex, `effort=high` for Claude), or `-` to read the prompt from stdin.
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
 - `t3 thread models` lists the providers, models and options this environment has; `t3 thread model <id>` prints a thread's model, and with the same flags moves it for its next turns. `t3 thread stop <id>` stops a running turn, and `t3 thread usage` prints the Limits view's pooled figures.
+- `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.

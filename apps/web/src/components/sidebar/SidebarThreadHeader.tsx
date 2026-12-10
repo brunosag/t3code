@@ -45,7 +45,7 @@ export function SidebarThreadHeaderActions({
     ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
     : gt`New thread`;
   return (
-    <div className="flex shrink-0 items-center [-webkit-app-region:no-drag]">
+    <div className="isolate flex shrink-0 items-center [-webkit-app-region:no-drag]">
       <SidebarHeaderIconButton
         label={gt`Search threads`}
         aria-pressed={searchOpen}
@@ -217,7 +217,7 @@ export function SidebarHeaderIconButton({
           type="button"
           aria-label={label}
           {...rest}
-          className={cn("relative size-9 shrink-0", className)}
+          className={cn("relative size-9 shrink-0 not-pointer-fine:overflow-visible", className)}
         />
       }
       label={tooltip}
@@ -225,7 +225,7 @@ export function SidebarHeaderIconButton({
       {children}
       <span
         aria-hidden
-        className="pointer-events-none absolute left-1/2 top-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
+        className="absolute left-1/2 top-1/2 -z-10 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
       />
     </SharedTooltipTrigger>
   );
