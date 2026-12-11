@@ -45,7 +45,7 @@ const toolBullets = (disabled: DisabledAgentFeatures): ReadonlyArray<string> => 
     ...(links
       ? [
           `- Another machine: \`t3_environment_links\` lists linked ones. Pass its \`environmentId\` and that machine's \`threadId\` to T3 tools. Continuing this thread there: \`t3_thread_handoff\`, not a delegate.`,
-          `- Unlinked ("delegate this to my vps"): \`t3_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat. No link tools: say to enable Settings → Labs → Linked environments.`,
+          `- Unlinked ("delegate this to my vps"): \`t3_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat.`,
         ]
       : []),
     ...(threads || on(disabled, "delegation")

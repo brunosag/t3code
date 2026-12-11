@@ -220,66 +220,71 @@ export function projectFromCwd(cwd: string): string {
   return NodePath.basename(cwd) || cwd;
 }
 
+async function usageItem(
+  session: SessionUsage,
+  threads: ReadonlyMap<string, ThreadEntry>,
+): Promise<UsageItem> {
+  const common = {
+    provider: session.provider,
+    subscription: session.subscription,
+    key: `${session.provider}:${session.sessionId}:${session.subscription}`,
+    totals: { ...session.totals },
+    costUsd: roundUsd(session.costUsd),
+    records: session.records,
+    unpricedRecords: session.unpricedRecords,
+    firstAt: new Date(session.firstMs).toISOString(),
+    lastAt: new Date(session.lastMs).toISOString(),
+    models: [...session.models]
+      .map(([model, totals]) => ({
+        model,
+        costUsd: roundUsd(totals.costUsd),
+        totalTokens: totals.totalTokens,
+      }))
+      .toSorted((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens),
+  };
+  if (session.provider === "hub") {
+    const app = hubClientLabel(parseHubSessionId(session.sessionId).client);
+    return {
+      ...common,
+      app,
+      label: hubSessionLabel(session.sessionId),
+      project: null,
+      projectPath: null,
+    };
+  }
+  const thread = threads.get(session.sessionId);
+  if (thread !== undefined) {
+    return {
+      ...common,
+      app: "T3",
+      label: thread.title || "Untitled thread",
+      project: thread.project || null,
+      projectPath: thread.projectPath || null,
+      threadId: thread.threadId,
+      ...(thread.rootThreadId === null ? {} : { rootThreadId: thread.rootThreadId }),
+      ...(thread.rootThreadTitle ? { rootThreadTitle: thread.rootThreadTitle } : {}),
+    };
+  }
+  const origin = await readOrigin(session.provider, session.filePath);
+  const app = origin.app ?? PROVIDER_APPS[session.provider] ?? session.provider;
+  const project = origin.cwd === null ? null : projectFromCwd(origin.cwd);
+  return {
+    ...common,
+    app,
+    label: project === null ? app : `${app} in ${project}`,
+    project,
+    projectPath: origin.cwd,
+  };
+}
+
 /** Rows for the breakdown: T3 threads by title and project, everything else by app and folder. */
 export const buildUsageItems = Effect.fn("UsageItems.build")(function* (
   sessions: readonly SessionUsage[],
   threads: ReadonlyMap<string, ThreadEntry>,
 ) {
-  return yield* Effect.promise(() =>
-    Promise.all(
-      sessions.map(async (session): Promise<UsageItem> => {
-        const common = {
-          provider: session.provider,
-          subscription: session.subscription,
-          key: `${session.provider}:${session.sessionId}:${session.subscription}`,
-          totals: { ...session.totals },
-          costUsd: roundUsd(session.costUsd),
-          records: session.records,
-          unpricedRecords: session.unpricedRecords,
-          firstAt: new Date(session.firstMs).toISOString(),
-          lastAt: new Date(session.lastMs).toISOString(),
-          models: [...session.models]
-            .map(([model, totals]) => ({
-              model,
-              costUsd: roundUsd(totals.costUsd),
-              totalTokens: totals.totalTokens,
-            }))
-            .toSorted((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens),
-        };
-        if (session.provider === "hub") {
-          const app = hubClientLabel(parseHubSessionId(session.sessionId).client);
-          return {
-            ...common,
-            app,
-            label: hubSessionLabel(session.sessionId),
-            project: null,
-            projectPath: null,
-          };
-        }
-        const thread = threads.get(session.sessionId);
-        if (thread !== undefined) {
-          return {
-            ...common,
-            app: "T3",
-            label: thread.title || "Untitled thread",
-            project: thread.project || null,
-            projectPath: thread.projectPath || null,
-            threadId: thread.threadId,
-            ...(thread.rootThreadId === null ? {} : { rootThreadId: thread.rootThreadId }),
-            ...(thread.rootThreadTitle ? { rootThreadTitle: thread.rootThreadTitle } : {}),
-          };
-        }
-        const origin = await readOrigin(session.provider, session.filePath);
-        const app = origin.app ?? PROVIDER_APPS[session.provider] ?? session.provider;
-        const project = origin.cwd === null ? null : projectFromCwd(origin.cwd);
-        return {
-          ...common,
-          app,
-          label: project === null ? app : `${app} in ${project}`,
-          project,
-          projectPath: origin.cwd,
-        };
-      }),
-    ),
+  return yield* Effect.forEach(
+    sessions,
+    (session) => Effect.promise(() => usageItem(session, threads)),
+    { concurrency: 16 },
   );
 });
