@@ -59,6 +59,7 @@ vp test run "${test_scope[@]}" \
   apps/server/src/usage/UsageLimitHistory.test.ts \
   apps/server/src/usage/ColabUsageService.test.ts \
   apps/server/src/mobilePush/MobilePush.test.ts \
+  apps/server/src/assets/AssetAccess.test.ts \
   apps/server/src/relay/AgentAwarenessRelay.test.ts \
   apps/server/src/usage/UsageLimitSources.test.ts \
   apps/server/src/usage/usageItems.test.ts \

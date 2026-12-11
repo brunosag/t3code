@@ -11,6 +11,7 @@ import {
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
   TurnItemId,
+  type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import { PROJECT_FAVICON_FALLBACK_MARKER } from "@t3tools/shared/projectFavicon";
 import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
@@ -38,6 +39,7 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse, layerAssetRoute } from "../http.ts";
 import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
+import { keepReplyMediaCopy, shownMediaPaths } from "./ReplyMediaCopies.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -285,6 +287,48 @@ describe("AssetAccess", () => {
         expect(yield* resolveAsset(token, `../${name}`)).toBeNull();
         expect(yield* resolveAsset(`${token}tampered`, name)).toBeNull();
       }
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("serves a reply's picture from the copy kept once its file is deleted", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "t3-reply-media-" });
+      const filePath = path.join(scratch, "sheet.png");
+      yield* fs.writeFile(filePath, screenshotPng);
+      const reply = {
+        type: "assistant_message",
+        status: "completed",
+        text: `Frames:\n\n![sticker frames](${filePath})`,
+      } as unknown as OrchestrationV2TurnItem;
+      expect(shownMediaPaths(reply)).toEqual([filePath]);
+      expect(shownMediaPaths({ ...reply, status: "running" } as OrchestrationV2TurnItem)).toEqual(
+        [],
+      );
+      const threadId = ThreadId.make("thread-1");
+      yield* keepReplyMediaCopy(threadId, filePath);
+      // The agent tidies its scratch folder.
+      yield* fs.remove(scratch, { recursive: true });
+
+      const result = yield* issueAssetUrl({
+        resource: { _tag: "media-file", threadId, path: filePath },
+      });
+      expect(result.relativeUrl.endsWith("/sheet.png")).toBe(true);
+      const suffix = result.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+      const separator = suffix.indexOf("/");
+      const resolved = yield* resolveAsset(suffix.slice(0, separator), suffix.slice(separator + 1));
+      expect(resolved).toMatchObject({ kind: "file", mimeType: "image/png" });
+      expect(Array.from(yield* fs.readFile((resolved as { readonly path: string }).path))).toEqual(
+        Array.from(screenshotPng),
+      );
+      // Another thread never sees this thread's copies.
+      const other = yield* Effect.flip(
+        issueAssetUrl({
+          resource: { _tag: "media-file", threadId: ThreadId.make("thread-2"), path: filePath },
+        }),
+      );
+      expect(other._tag).toBe("AssetWorkspaceAssetNotFoundError");
     }).pipe(Effect.provide(layerTest)),
   );
 

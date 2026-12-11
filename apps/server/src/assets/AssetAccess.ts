@@ -62,6 +62,7 @@ import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
+import { findReplyMediaCopy } from "./ReplyMediaCopies.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { extractIcnsPng } from "./icns.ts";
 import {
@@ -680,12 +681,30 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
           );
         requestedPath = path.resolve(workspaceRoot, requestedPath);
       }
+      const resource = input.resource;
       const finalized = yield* finalizeAbsoluteMediaFileAsset({
         requestedPath,
         workspaceRoot: input.workspaceRoot,
-        resource: input.resource,
+        resource,
         expiresAt,
-      });
+      }).pipe(
+        // Gone from where the reply points: serve the copy kept when the reply was written.
+        Effect.catchTags({
+          AssetWorkspaceAssetNotFoundError: (notFound) =>
+            findReplyMediaCopy(resource.threadId, path.resolve(requestedPath)).pipe(
+              Effect.flatMap((copyPath) =>
+                copyPath === null
+                  ? Effect.fail(notFound)
+                  : finalizeAbsoluteMediaFileAsset({
+                      requestedPath: copyPath,
+                      workspaceRoot: undefined,
+                      resource,
+                      expiresAt,
+                    }),
+              ),
+            ),
+        }),
+      );
       claims = finalized.claims;
       fileName = finalized.fileName;
       imageDimensions = finalized.imageDimensions;
