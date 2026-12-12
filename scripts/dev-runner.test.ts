@@ -1,6 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- builds real worktree layouts on disk.
 import { ChildProcess } from "effect/process";
 import { resolveOffset } from "./dev-runner.ts";
-// @effect-diagnostics nodeBuiltinImport:off - builds real worktree layouts on disk.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

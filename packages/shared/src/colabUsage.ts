@@ -619,7 +619,7 @@ function formatShortDays(ms: number): string {
 }
 
 export function formatComputeUnits(units: number): string {
-  if (units >= 100) return `${Math.round(units).toLocaleString("en-US")}`;
+  if (units >= 100) return Math.round(units).toLocaleString("en-US");
   if (units >= 10) return units.toFixed(1).replace(/\.0$/, "");
   return units.toFixed(2).replace(/0$/, "").replace(/\.0$/, "");
 }

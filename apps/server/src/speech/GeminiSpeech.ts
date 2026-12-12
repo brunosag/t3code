@@ -52,6 +52,7 @@ export class GeminiSpeechError extends Schema.TaggedError<GeminiSpeechError>()(
     detail: Schema.optional(Schema.String),
     /** Server-requested wait from `Retry-After`, in milliseconds. */
     retryAfterMs: Schema.optional(Schema.Number),
+    cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
@@ -227,12 +228,12 @@ export const layer = Layer.effect(
     const apiKey = Effect.fn("GeminiSpeech.apiKey")(function* () {
       const source = yield* settings.getSettings.pipe(
         Effect.map((value) => value.cloudSpeechCredentials.gemini),
-        Effect.mapError(() => new GeminiSpeechError({ reason: "unreadable-key" })),
+        Effect.mapError((cause) => new GeminiSpeechError({ reason: "unreadable-key", cause })),
       );
       if (!source) return yield* new GeminiSpeechError({ reason: "missing-key" });
       if (isSecretReference(source)) yield* resolver.invalidate([source]);
       const key = yield* requireSettingsSecret(resolver, source).pipe(
-        Effect.mapError(() => new GeminiSpeechError({ reason: "unreadable-key" })),
+        Effect.mapError((cause) => new GeminiSpeechError({ reason: "unreadable-key", cause })),
       );
       if (!isApiKey(key)) return yield* new GeminiSpeechError({ reason: "unreadable-key" });
       return key;
@@ -270,12 +271,12 @@ export const layer = Layer.effect(
       http.execute(request).pipe(
         Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
         Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-        Effect.mapError(() => new GeminiSpeechError({ reason: "unavailable" })),
+        Effect.mapError((cause) => new GeminiSpeechError({ reason: "unavailable", cause })),
       );
 
     const decodeUnaryAudio = (response: HttpClientResponse.HttpClientResponse) =>
       HttpClientResponse.schemaBodyJson(AudioResponse)(response).pipe(
-        Effect.mapError(() => new GeminiSpeechError({ reason: "no-audio" })),
+        Effect.mapError((cause) => new GeminiSpeechError({ reason: "no-audio", cause })),
         Effect.flatMap(({ steps }) => {
           // Like the SDKs' `output_audio`, the last audio block is the answer.
           const audio = steps
@@ -457,7 +458,7 @@ export const layer = Layer.effect(
         const rejected = yield* rejection(response);
         if (rejected) return yield* rejected;
         const body = yield* HttpClientResponse.schemaBodyJson(VoicesResponse)(response).pipe(
-          Effect.mapError(() => new GeminiSpeechError({ reason: "unavailable" })),
+          Effect.mapError((cause) => new GeminiSpeechError({ reason: "unavailable", cause })),
         );
         for (const voice of body.voices ?? []) {
           const entry = libraryVoice(voice);

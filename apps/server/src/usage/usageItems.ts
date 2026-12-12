@@ -1,5 +1,5 @@
-// @effect-diagnostics globalDate:off
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/global-date -- usage items are bucketed by wall-clock dates.
+// oxlint-disable effecttsgo/node-builtin-import -- reads session files from disk by path.
 // A transcript's first lines name its folder and origin; reading 64 KB is far cheaper than parsing it.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

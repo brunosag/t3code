@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off
+// oxlint-disable effecttsgo/global-date -- hub request logs are dated by the wall clock.
 import type { UsageSubscription } from "@t3tools/contracts";
 import {
   parseTimestampMs,

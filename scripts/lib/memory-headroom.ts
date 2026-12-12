@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- reads /proc and /sys/fs/cgroup.
+// oxlint-disable effecttsgo/node-builtin-import -- reads /proc and /sys/fs/cgroup.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

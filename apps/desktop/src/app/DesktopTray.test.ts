@@ -126,6 +126,7 @@ function layerTray(platform: NodeJS.Platform, activate = Effect.void, quit = Eff
         createMain: Effect.die("unexpected window creation"),
         ensureMain: Effect.die("unexpected window creation"),
         revealOrCreateMain: Effect.die("unexpected window creation"),
+        threadPopout: () => Effect.succeedNone,
         activate,
         createMainIfBackendReady: Effect.void,
         showConnectingSplash: Effect.void,

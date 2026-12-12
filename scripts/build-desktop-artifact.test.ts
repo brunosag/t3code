@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Tests use Node's glob matcher to verify electron-builder exclusions.
 const stagePackageExtensions = {
   "electron-webauthn": { peerDependenciesMeta: { typescript: { optional: true } } },
   "@electron-webauthn/macos": { peerDependenciesMeta: { typescript: { optional: true } } },
@@ -14,7 +15,6 @@ import { WINDOWS_NATIVE_ASAR_UNPACK_GLOB } from "./build-desktop-artifact.ts";
 import { WINDOWS_SERVER_EXTRA_RESOURCES } from "./build-desktop-artifact.ts";
 import { WINDOWS_SERVER_RESOURCE_SOURCE_DIR } from "./build-desktop-artifact.ts";
 import { WSL_RUNTIME_EXTRA_RESOURCES } from "./build-desktop-artifact.ts";
-// @effect-diagnostics nodeBuiltinImport:off - Tests use Node's glob matcher to verify electron-builder exclusions.
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 

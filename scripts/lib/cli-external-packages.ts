@@ -13,6 +13,9 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "@transcribe-cpp/",
   "koffi",
   "@koromix/",
+  // The dictation cleanup worker requires it from disk and it loads per-platform binaries.
+  "onnxruntime-node",
+  "onnxruntime-common",
   "@napi-rs/keyring",
   "@clerk/electron-passkeys",
   "node-gyp-build",

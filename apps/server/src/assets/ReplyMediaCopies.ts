@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- a synchronous digest names each copy.
 import * as NodeCrypto from "node:crypto";
 
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Private D-Bus integration fixture, never the user's session bus.
+// oxlint-disable effecttsgo/node-builtin-import -- Private D-Bus integration fixture, never the user's session bus.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";

@@ -11,6 +11,10 @@ const NO_DISABLED_FEATURES: DisabledAgentFeatures = new Set();
 
 const on = (disabled: DisabledAgentFeatures, feature: AgentFeature) => !disabled.has(feature);
 
+// In the evals only an OpenAI model (GPT-6 Luna) edited files when asked to restyle T3 Code, so
+// only Codex carries this line.
+const THEME_ROUTING = `- A user who asks by name to restyle T3 Code itself means the app they run: \`t3_theme_read\`, then \`t3_theme_set\`. One who says they are working on T3 Code's source, or on a project's own styles, wants a file edit.`;
+
 const ORCHESTRATION_HEADING = `## T3 Code orchestration
 
 Ordinary coding tasks need no T3 tools.`;
@@ -83,10 +87,12 @@ const visualBullets = (disabled: DisabledAgentFeatures): ReadonlyArray<string> =
 export const t3CodeOrchestrationSections = (
   nativeSubagents = true,
   disabled: DisabledAgentFeatures = NO_DISABLED_FEATURES,
+  { themeRouting = false }: { readonly themeRouting?: boolean } = {},
 ): ReadonlyArray<string> => {
   if (allAgentToolFeaturesDisabled(disabled)) return [];
   const tools = [
     ...toolBullets(disabled),
+    ...(themeRouting && on(disabled, "appSettings") ? [THEME_ROUTING] : []),
     "- T3 tools may load late. Try the name once before you call it absent.",
   ].join("\n");
   const visuals = visualBullets(disabled);

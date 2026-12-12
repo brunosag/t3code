@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off -- Bound session-bus registration at a native callback boundary.
+// oxlint-disable effecttsgo/global-timers -- Bound session-bus registration at a native callback boundary.
 import { Message, MessageType, Variant, sessionBus, type MessageBus } from "dbus-next";
 
 const DBUS = "org.freedesktop.DBus";

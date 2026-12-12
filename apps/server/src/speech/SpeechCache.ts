@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest names each entry.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest names each entry.
 import * as NodeCrypto from "node:crypto";
 
 import * as Context from "effect/Context";

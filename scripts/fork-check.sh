@@ -113,7 +113,5 @@ vp test run "${test_scope[@]}" \
 # Only its schedule tests guard a retained change; the whole file takes minutes.
 vp test run "${test_scope[@]}" apps/server/src/workflows/Workflows.test.ts -t schedule
 
-vp run --filter t3 --filter @t3tools/web --filter @t3tools/desktop \
-  --filter @t3tools/shared --filter @t3tools/contracts --filter @t3tools/client-runtime \
-  --filter @t3tools/provider-pi --filter @t3tools/provider-core --filter @t3tools/mobile \
-  --concurrency-limit 2 typecheck
+# Upstream type-checks in its lint pass (no per-package typecheck tasks): format, lint and types.
+vp run check

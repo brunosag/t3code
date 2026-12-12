@@ -97,6 +97,9 @@ function createDesktopClerkBridge(tokenDirectory: string, isDevelopment: boolean
   });
 }
 
+// Matches devSupervisedLaunchFlag in apps/desktop/scripts/dev-electron.mjs.
+const DEV_SUPERVISED_LAUNCH_FLAG = "--t3code-dev-supervised";
+
 /** @public */
 export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -120,7 +123,7 @@ export const make = Effect.gen(function* () {
   });
 
   const pendingSecondInstances: Array<readonly string[]> = [];
-  let handleSecondInstance = (argv: readonly string[], _queued = false) => {
+  let handleSecondInstance = (argv: readonly string[], _queued?: boolean) => {
     pendingSecondInstances.push(argv);
   };
   yield* electronApp.on("second-instance", (_event: unknown, argv: readonly string[]) => {
@@ -239,7 +242,10 @@ export const make = Effect.gen(function* () {
         event.preventDefault();
         void runPromise(webLinks.receive(NodeURL.pathToFileURL(path).href));
       });
-      handleSecondInstance = (argv, queued = false) => {
+      handleSecondInstance = (argv, queued) => {
+        // dev-electron.mjs tags its launches. One that lost the single-instance lock to a
+        // window still running must not pull that window forward.
+        if (argv?.includes(DEV_SUPERVISED_LAUNCH_FLAG)) return;
         if (
           argv?.some(
             (value) =>
