@@ -100,12 +100,9 @@ const make = Effect.gen(function* () {
               stage: "generating",
               completed: index,
               total: items.length,
-              ...(index > 0
-                ? {
-                    estimatedDurationSeconds:
-                      generated.seconds + estimateRemainingSeconds(items.slice(index), generated),
-                  }
-                : {}),
+              // From the start, so a player's bar spans the whole reading before any of it is heard.
+              estimatedDurationSeconds:
+                generated.seconds + estimateRemainingSeconds(items.slice(index), generated),
             });
 
           const deliverAudio = Effect.fn("SpeechSynthesis.deliverAudio")(function* (

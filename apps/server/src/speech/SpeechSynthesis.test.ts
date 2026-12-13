@@ -157,8 +157,9 @@ describe("SpeechSynthesis", () => {
           ? [event.estimatedDurationSeconds]
           : [],
       );
-      // "Hi you." is 7 characters in 600 samples; "Bye now. Ok." follows at that rate.
-      expect(estimates[0]).toBeUndefined();
+      // Before any audio, at the default rate; then "Hi you." is 7 characters in 600 samples, and
+      // "Bye now. Ok." follows at that rate.
+      expect(estimates[0]).toBeCloseTo((7 + 12) / 15);
       expect(estimates[1]).toBeCloseTo((600 / SPEECH_SAMPLE_RATE) * (1 + 12 / 7));
     }).pipe(Effect.provide(SpeechSynthesis.layer.pipe(Layer.provide(layerFakes())))),
   );
