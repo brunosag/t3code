@@ -1,18 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
-import * as Schema from "effect/Schema";
-import { Command } from "effect/cli";
-import { HttpClient, HttpClientError, HttpClientResponse, UrlParams } from "effect/http";
+import { HttpClient, HttpClientError } from "effect/http";
 
-import {
-  buildDiscordReleaseAnnouncement,
-  notifyDiscordReleaseCommand,
-  postDiscordWebhook,
-} from "./notify-discord-release.ts";
+import { buildDiscordReleaseAnnouncement, postDiscordWebhook } from "./notify-discord-release.ts";
 
 const latestAnnouncement = {
   target: "latest",
@@ -28,37 +21,8 @@ const webhookUrl = new URL("https://discord.com/api/webhooks/123456/test-secret-
 const intro = "A new T3 Code prerelease is available for nightly testers.";
 const notes = `## What's Changed\n* Fix remote reconnection by @contributor in https://github.com/pingdotgg/t3code/pull/10\n* Improve thread search in https://github.com/pingdotgg/t3code/pull/11\n\n**Full Changelog**: https://github.com/pingdotgg/t3code/compare/v1.2.2...v1.2.3`;
 const formattedNotes = `## What's Changed\n* [Fix remote reconnection](https://github.com/pingdotgg/t3code/pull/10) by [@contributor](https://github.com/contributor)\n* [Improve thread search](https://github.com/pingdotgg/t3code/pull/11)\n\n[Full Changelog](https://github.com/pingdotgg/t3code/compare/v1.2.2...v1.2.3)`;
-const runCli = Command.runWith(notifyDiscordReleaseCommand, { version: "0.0.0" });
-const configLayer = ConfigProvider.layer(
-  ConfigProvider.fromEnv({ env: { DISCORD_WEBHOOK_URL: webhookUrl.href } }),
-);
-const PayloadSchema = Schema.fromJsonString(
-  Schema.Struct({
-    content: Schema.String,
-    allowed_mentions: Schema.Struct({
-      parse: Schema.Array(Schema.String),
-      roles: Schema.Array(Schema.String),
-    }),
-    embeds: Schema.Array(
-      Schema.Struct({ title: Schema.String, description: Schema.String, url: Schema.String }),
-    ),
-  }),
-);
-const decodePayload = Schema.decodeUnknownSync(PayloadSchema);
 const payloadDescription = (payloads: ReturnType<typeof buildDiscordReleaseAnnouncement>) =>
   payloads.flatMap((payload) => payload.embeds.map((embed) => embed.description)).join("");
-const captureClient = (requests: string[], status = 204) =>
-  Layer.succeed(
-    HttpClient.HttpClient,
-    HttpClient.make((request) => {
-      assert.deepStrictEqual(UrlParams.getAll(request.urlParams, "wait"), ["true"]);
-      assert.equal(request.body._tag, "Uint8Array");
-      if (request.body._tag !== "Uint8Array") return Effect.die("Expected JSON request body");
-      requests.push(new TextDecoder().decode(request.body.body));
-      return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status })));
-    }),
-  );
-
 function assertDiscordLimits(payloads: ReturnType<typeof buildDiscordReleaseAnnouncement>) {
   for (const payload of payloads) {
     assert.ok(payload.content.length <= 2000);

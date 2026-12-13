@@ -48,11 +48,10 @@ jobs:
           cache: true
           run-install: true
 
-      - name: Mobile typecheck and tests
+      # Types are checked repo-wide by the deploy's fork check (upstream has no per-package typecheck).
+      - name: Mobile tests
         working-directory: apps/mobile
-        run: |
-          vp run typecheck
-          vp test run app.config.test.ts src/features/agent-awareness
+        run: vp test run app.config.test.ts src/features/agent-awareness
 
       - name: Setup Java
         uses: actions/setup-java@v5
