@@ -2795,10 +2795,13 @@ export function resolveDesktopWebAssetBrand(): WebAssetBrand {
   return "production";
 }
 
+// Fork: the Linux app wears T3 One's icon (rendered from ~/src/oneui/t3-one/icon.svg).
+const FORK_LINUX_ICON_PNG = "assets/prod/t3-one-universal-1024.png";
+
 export function resolveDesktopBuildIconAssets(): DesktopBuildIconAssets {
   return {
     macIconPng: BRAND_ASSET_PATHS.productionMacIconPng,
-    linuxIconPng: BRAND_ASSET_PATHS.productionLinuxIconPng,
+    linuxIconPng: FORK_LINUX_ICON_PNG,
     windowsIconIco: BRAND_ASSET_PATHS.productionWindowsIconIco,
   };
 }

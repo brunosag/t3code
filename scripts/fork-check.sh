@@ -13,6 +13,13 @@ for package in @ff-labs/fff-node @cursor/sdk; do
   }
 done
 
+# The Linux desktop app, packaged or from source, wears T3 One's icon.
+grep -qF '"assets/prod/t3-one-universal-1024.png"' scripts/build-desktop-artifact.ts &&
+  grep -qF '"t3-one-universal-1024.png"' apps/desktop/src/app/DesktopAssets.ts || {
+  echo "fork-check: the Linux desktop icon must stay T3 One's (assets/prod/t3-one-universal-1024.png)" >&2
+  exit 1
+}
+
 # The deploy sets FORK_CHECK_SINCE to the last commit these checks passed on, and the tests
 # cover only what changed since. Vitest reruns everything for package.json and Vite configs;
 # the lockfile, patches and this script, which its module graph misses, rerun everything here.

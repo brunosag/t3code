@@ -70,7 +70,7 @@ const sourceTreeIconFileNames = {
   prod: {
     ico: "t3-black-windows.ico",
     macPng: "black-macos-1024.png",
-    universalPng: "black-universal-1024.png",
+    universalPng: "t3-one-universal-1024.png",
   },
 } as const;
 
