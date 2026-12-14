@@ -301,6 +301,22 @@ function singleGroupRenameTitle(
   return renamedTitles.length === 1 ? renamedTitles[0]! : null;
 }
 
+function mostCommonValue(values: ReadonlyArray<string | null | undefined>): string | null {
+  const counts = new Map<string, number>();
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed) counts.set(trimmed, (counts.get(trimmed) ?? 0) + 1);
+  }
+  let best: string | null = null;
+  let bestCount = 0;
+  let tied = false;
+  for (const [value, count] of counts) {
+    if (count > bestCount) [best, bestCount, tied] = [value, count, false];
+    else if (count === bestCount) tied = true;
+  }
+  return tied ? null : best;
+}
+
 export function deriveProjectGroupLabel(input: {
   readonly groupKey: string;
   readonly representative: Pick<EnvironmentProject, "title" | "repositoryIdentity">;
@@ -312,13 +328,12 @@ export function deriveProjectGroupLabel(input: {
   if (renamedTitle !== null) {
     return renamedTitle;
   }
-  // A title every member shares names the group, even when it happens to
-  // equal the repository name; owner-qualified fallbacks only disambiguate
-  // members whose titles disagree.
-  const sharedTitles = uniqueNonEmptyValues(input.members.map((member) => member.title));
-  const sharedTitle = sharedTitles[0];
-  if (sharedTitles.length === 1 && sharedTitle !== undefined) {
-    return sharedTitle;
+  // The title most members share names the group, even when it equals the
+  // repository name, so one oddly named extra checkout doesn't rename it;
+  // owner-qualified fallbacks only break ties.
+  const majorityTitle = mostCommonValue(input.members.map((member) => member.title));
+  if (majorityTitle !== null) {
+    return majorityTitle;
   }
 
   const sharedDisplayNames = uniqueNonEmptyValues(

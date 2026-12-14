@@ -231,6 +231,18 @@ describe("buildProjectGroups", () => {
     );
   });
 
+  it("uses the title most members share over an oddly named extra checkout", () => {
+    const projects = [
+      makeProject("laptop", "/work/shin", { title: "shin" }),
+      makeProject("vps", "/srv/shin", { title: "shin" }),
+      makeProject("dev", "/dev/shin-antigravity", { title: "Shin Antigravity development" }),
+    ];
+
+    expect(buildProjectGroups({ projects, settings: settings("repository") })[0]?.label).toBe(
+      "shin",
+    );
+  });
+
   it("falls back to the repository label when member titles disagree", () => {
     const projects = [
       makeProject("first", "/work/t3code", { title: "Custom project" }),
