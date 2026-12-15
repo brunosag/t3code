@@ -35,6 +35,7 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 
 export const isBrowserPreviewFile = (path: string): boolean => /\.(?:html?|pdf)$/i.test(path);
+export const isHtmlFile = (path: string): boolean => /\.html?$/i.test(path);
 
 export class BrowserPreviewUnavailableError extends Schema.TaggedError<BrowserPreviewUnavailableError>()(
   "BrowserPreviewUnavailableError",
@@ -115,10 +116,7 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
   readonly filePath: string;
   readonly workspaceRoot: string | undefined;
   readonly httpBaseUrl: string;
-  readonly createAssetUrl: (input: {
-    readonly environmentId: EnvironmentId;
-    readonly input: { readonly resource: AssetResource };
-  }) => Promise<AtomCommandResult<AssetCreateUrlResult, AssetError>>;
+  readonly createAssetUrl: CreateAssetUrl<AssetError>;
   readonly openPreview: OpenPreviewMutation<PreviewError>;
 }): Promise<
   AtomCommandResult<
@@ -136,6 +134,27 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
     );
   }
   const hostRef = rightPanelHostRef(input.threadRef);
+  const assetUrl = await fileAssetUrl(input);
+  if (assetUrl._tag === "Failure") return AsyncResult.failure(assetUrl.cause);
+  return openUrlInPreview({
+    threadRef: hostRef,
+    url: assetUrl.value,
+    openPreview: input.openPreview,
+  });
+}
+
+type CreateAssetUrl<AssetError> = (input: {
+  readonly environmentId: EnvironmentId;
+  readonly input: { readonly resource: AssetResource };
+}) => Promise<AtomCommandResult<AssetCreateUrlResult, AssetError>>;
+
+async function fileAssetUrl<AssetError>(input: {
+  readonly threadRef: ScopedThreadRef;
+  readonly filePath: string;
+  readonly workspaceRoot: string | undefined;
+  readonly httpBaseUrl: string;
+  readonly createAssetUrl: CreateAssetUrl<AssetError>;
+}): Promise<AtomCommandResult<string, AssetError>> {
   const insideWorkspace =
     mediaFileReference(input.filePath, input.workspaceRoot).relativePath !== undefined;
   const assetResult = await input.createAssetUrl({
@@ -157,9 +176,40 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
       Cause.die(new Error("The environment returned an invalid asset URL.")),
     );
   }
-  return openUrlInPreview({
-    threadRef: hostRef,
-    url: assetUrl,
-    openPreview: input.openPreview,
+  return AsyncResult.success(assetUrl);
+}
+
+/**
+ * Opens a host file in the system browser through its asset URL, which also serves the page's
+ * sibling files. Call it from the click itself: on the web it claims the tab before awaiting.
+ */
+export async function openFileInSystemBrowser<AssetError>(input: {
+  readonly threadRef: ScopedThreadRef;
+  readonly filePath: string;
+  readonly workspaceRoot: string | undefined;
+  readonly httpBaseUrl: string;
+  readonly createAssetUrl: CreateAssetUrl<AssetError>;
+}): Promise<AtomCommandResult<void, AssetError>> {
+  const desktopBridge = window.desktopBridge;
+  // A tab opened after an await loses the click's gesture and is blocked as a pop-up.
+  const tab = desktopBridge ? null : window.open("", "_blank");
+  const unableToOpen = () =>
+    AsyncResult.failure<void, AssetError>(Cause.die(new Error(m(msg("Unable to open link.")))));
+  if (!desktopBridge && tab === null) return unableToOpen();
+  if (tab) tab.opener = null;
+  const assetUrl = await fileAssetUrl(input).catch((cause: unknown) => {
+    tab?.close();
+    throw cause;
   });
+  if (assetUrl._tag === "Failure") {
+    tab?.close();
+    return AsyncResult.failure(assetUrl.cause);
+  }
+  if (tab) {
+    tab.location.replace(assetUrl.value);
+    return AsyncResult.success(undefined);
+  }
+  return (await desktopBridge?.openExternal(assetUrl.value))
+    ? AsyncResult.success(undefined)
+    : unableToOpen();
 }

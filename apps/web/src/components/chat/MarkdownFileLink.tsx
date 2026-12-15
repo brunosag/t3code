@@ -54,6 +54,8 @@ interface MarkdownFileLinkProps {
   resolveCopyPaths: () => Promise<ReturnType<typeof markdownFileCopyPaths>>;
   openInEditorMenuLabel: string;
   onOpenInBrowser?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
+  /** Opens the file in the system browser; a plain click does this when set. */
+  onOpenInSystemBrowser?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   onOpenMedia?: (() => void) | undefined;
   onReveal?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   revealLabel?: string | undefined;
@@ -82,6 +84,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   resolveOpenInDiff,
   openInEditorMenuLabel,
   onOpenInBrowser,
+  onOpenInSystemBrowser,
   onOpenMedia,
   onReveal,
   revealLabel,
@@ -143,43 +146,36 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     handleOpenInEditor();
   };
 
-  const handleOpenInBrowser = () => {
-    if (!onOpenInBrowser) {
+  const runBrowserOpen = (
+    open: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined,
+  ) => {
+    if (!open) {
       return;
     }
+    const fail = (cause: unknown, error: unknown) => {
+      reportMarkdownActionFailure({ operation: "open-file-in-browser", target: targetPath }, cause);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Unable to open file in browser`,
+          description: error instanceof Error ? error.message : gt`An error occurred.`,
+        }),
+      );
+    };
     void (async () => {
       try {
-        const result = await onOpenInBrowser();
+        const result = await open();
         if (result._tag === "Success" || isAtomCommandInterrupted(result)) {
           return;
         }
-        reportMarkdownActionFailure(
-          { operation: "open-file-in-browser", target: targetPath },
-          result.cause,
-        );
-        const error = squashAtomCommandFailure(result);
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`Unable to open file in browser`,
-            description: error instanceof Error ? error.message : gt`An error occurred.`,
-          }),
-        );
+        fail(result.cause, squashAtomCommandFailure(result));
       } catch (cause) {
-        reportMarkdownActionFailure(
-          { operation: "open-file-in-browser", target: targetPath },
-          cause,
-        );
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`Unable to open file in browser`,
-            description: cause instanceof Error ? cause.message : gt`An error occurred.`,
-          }),
-        );
+        fail(cause, cause);
       }
     })();
   };
+  const handleOpenInBrowser = () => runBrowserOpen(onOpenInBrowser);
+  const handleOpenInSystemBrowser = () => runBrowserOpen(onOpenInSystemBrowser);
 
   const handleRevealInFileManager = () => {
     if (!onReveal) {
@@ -264,6 +260,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
           ...(onOpenMedia ? ([{ id: "preview-media", label: gt`Preview media` }] as const) : []),
           ...(openInDiff ? ([{ id: "open-in-diff", label: gt`Open diff` }] as const) : []),
           ...(onOpen ? ([{ id: "open", label: openInEditorMenuLabel }] as const) : []),
+          ...(onOpenInSystemBrowser
+            ? ([{ id: "open-in-system-browser", label: gt`Open in browser` }] as const)
+            : []),
           ...(onOpenInBrowser
             ? ([{ id: "open-in-browser", label: gt`Open in integrated browser` }] as const)
             : []),
@@ -293,6 +292,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       }
       if (clicked === "open-in-browser") {
         handleOpenInBrowser();
+        return;
+      }
+      if (clicked === "open-in-system-browser") {
+        handleOpenInSystemBrowser();
         return;
       }
       if (clicked === "reveal") {
@@ -334,7 +337,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   };
 
   const canOpenInEditor = onOpen !== undefined;
-  const canOpenInBrowser = onOpenInBrowser !== undefined;
+  const canOpenInBrowser = onOpenInBrowser !== undefined || onOpenInSystemBrowser !== undefined;
   const canOpenInPanel = threadRef !== undefined && Boolean(panelPath);
   const hasPrimaryAction = hasMarkdownFilePrimaryAction({
     canOpenInEditor,
@@ -353,6 +356,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     event.stopPropagation();
     if (onOpen && shouldOpenMarkdownFileLinkInEditor(event)) {
       handleOpenInEditor();
+      return;
+    }
+    if (onOpenInSystemBrowser) {
+      handleOpenInSystemBrowser();
       return;
     }
     if (useBrowserPrimaryAction) {
@@ -474,6 +481,7 @@ function areMarkdownFileLinkPropsEqual(
     previous.resolveOpenInDiff === next.resolveOpenInDiff &&
     previous.openInEditorMenuLabel === next.openInEditorMenuLabel &&
     previous.onOpenInBrowser === next.onOpenInBrowser &&
+    previous.onOpenInSystemBrowser === next.onOpenInSystemBrowser &&
     previous.onOpenMedia === next.onOpenMedia &&
     previous.onReveal === next.onReveal &&
     previous.resolveCopyPaths === next.resolveCopyPaths &&
