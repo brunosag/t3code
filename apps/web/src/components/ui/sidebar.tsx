@@ -55,14 +55,6 @@ type SidebarResizableOptions = {
   maxWidth?: number;
   minWidth?: number;
   onResize?: (width: number) => void;
-  shouldAcceptWidth?: (context: {
-    currentWidth: number;
-    nextWidth: number;
-    rail: HTMLButtonElement;
-    side: "left" | "right";
-    sidebarRoot: HTMLElement;
-    wrapper: HTMLElement;
-  }) => boolean;
   storageKey?: string;
 };
 
@@ -71,14 +63,6 @@ type SidebarResolvedResizableOptions = {
   maxWidth: number;
   minWidth: number;
   onResize?: (width: number) => void;
-  shouldAcceptWidth?: (context: {
-    currentWidth: number;
-    nextWidth: number;
-    rail: HTMLButtonElement;
-    side: "left" | "right";
-    sidebarRoot: HTMLElement;
-    wrapper: HTMLElement;
-  }) => boolean;
   storageKey: string | null;
 };
 
@@ -296,7 +280,6 @@ function resolveSidebarResizable({
     minWidth: options.minWidth ?? SIDEBAR_RESIZE_DEFAULT_MIN_WIDTH,
     storageKey: options.storageKey ?? null,
     ...(options.onResize ? { onResize: options.onResize } : {}),
-    ...(options.shouldAcceptWidth ? { shouldAcceptWidth: options.shouldAcceptWidth } : {}),
   };
 }
 
@@ -621,6 +604,7 @@ function SidebarRail({
     let collapsePending = false;
     if (canCollapse) wrapper.dataset.sidebarDragState = "expanded";
     let width = clampSidebarWidth(sidebarContainer.getBoundingClientRect().width, options);
+    const startWidth = width;
     // Write width only to gap/container during drag; inherited --sidebar-width restyles the whole app, so
     // update it at commit.
     const widthTargets = [
@@ -654,25 +638,19 @@ function SidebarRail({
           collapsePending = shouldCollapse;
           wrapper.dataset.sidebarDragState = collapsePending ? "collapsed" : "expanded";
         }
-        const accepted =
-          options.shouldAcceptWidth?.({
-            currentWidth: width,
-            nextWidth,
-            rail,
-            side,
-            sidebarRoot,
-            wrapper,
-          }) ?? true;
-        if (accepted) {
-          width = nextWidth;
-        }
+        width = nextWidth;
         setTargetWidth(width);
         return width;
       },
       finish(finalWidth, moved) {
         suppressClickRef.current = moved;
-        commitSidebarWidth(wrapper, options, finalWidth);
-        if (moved && collapsePending) setOpen(false);
+        if (moved && collapsePending) {
+          setOpen(false);
+          return;
+        }
+        // The starting width is clamped to this window; saving it unchanged would forget a
+        // wider width chosen in a larger window.
+        if (moved && finalWidth !== startWidth) commitSidebarWidth(wrapper, options, finalWidth);
       },
       cleanup() {
         if (canCollapse) {

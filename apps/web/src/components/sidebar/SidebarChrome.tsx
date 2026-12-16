@@ -54,7 +54,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   return (
     <div
       className={cn(
-        "relative flex h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 pr-3",
+        "@container/sidebar-header relative flex h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 pr-3",
         isElectron && "drag-region",
       )}
     >
@@ -68,8 +68,9 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
       </div>
       {/* Offset like the toggle above, so the zoom pill and icons share its center line. */}
       <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 flex h-8 min-w-0 flex-1 items-center gap-x-2">
+        {/* A narrow sidebar has no room for it beside the icons; Ctrl+0 still resets zoom. */}
         {isElectron ? (
-          <div className="ml-[var(--workspace-titlebar-content-left)] hidden shrink-0 items-center md:flex">
+          <div className="ml-[var(--workspace-titlebar-content-left)] hidden shrink-0 items-center md:@min-[15rem]/sidebar-header:flex">
             <WindowZoomIndicator onBackdrop={backdropVariant !== null} />
           </div>
         ) : null}
@@ -133,7 +134,12 @@ function SidebarUtilityItem({
     <SidebarMenuItem className="shrink-0">
       <SharedTooltipTrigger
         render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon" className="size-9">
+          <SidebarMenuButton
+            aria-label={label}
+            onClick={onClick}
+            size="icon"
+            className="size-[var(--workspace-titlebar-control-size)]"
+          >
             {icon}
           </SidebarMenuButton>
         }
@@ -159,7 +165,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
 
   return (
-    <SidebarMenu className="flex-row items-center">
+    // With the footer's inset, as far from the corner as the window's top-left toggle, so
+    // the corner icons share its column.
+    <SidebarMenu className="mx-1 mb-1 flex-row items-center">
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton

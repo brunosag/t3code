@@ -54,9 +54,13 @@ describe("sidebar toggle shortcut", () => {
         <AppSidebarLayout>
           <div className="fixed bottom-0 left-0 w-64">
             <SidebarFooter>
-              <SidebarMenu className="flex-row items-center">
+              <SidebarMenu className="mx-1 flex-row items-center">
                 <SidebarMenuItem>
-                  <SidebarMenuButton aria-label="Settings" size="icon">
+                  <SidebarMenuButton
+                    aria-label="Settings"
+                    size="icon"
+                    className="size-[var(--workspace-titlebar-control-size)]"
+                  >
                     <svg className="size-4" data-testid="footer-icon" />
                   </SidebarMenuButton>
                 </SidebarMenuItem>
