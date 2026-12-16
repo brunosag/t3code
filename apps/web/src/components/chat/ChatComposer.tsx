@@ -182,6 +182,7 @@ import {
 import {
   ComposerDictationLevel,
   ComposerDictationLevelPill,
+  ComposerDiscardDictationButton,
   ComposerSpeechControls,
   ComposerSpeechNotice,
 } from "./ComposerSpeechButton";
@@ -4636,7 +4637,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               className={cn(
                 "relative",
                 composerPill
-                  ? "order-2 min-w-0 flex-1 ps-4 pe-1 py-2.5"
+                  ? cn(
+                      "order-2 min-w-0 flex-1 pe-1 py-2.5",
+                      speechInput.state.phase === "recording" ? "ps-1" : "ps-4",
+                    )
                   : "px-4 pb-2 pt-3.5 sm:pt-4",
                 isComposerCollapsedMobile && "hidden",
               )}
@@ -4875,6 +4879,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
+                {speechInput.state.phase === "recording" ? (
+                  <div className={composerPill ? "order-1 ms-2 flex" : "flex"}>
+                    <ComposerDiscardDictationButton onDiscard={() => speechInput.cancel()} />
+                  </div>
+                ) : null}
                 <div
                   data-chat-composer-actions="right"
                   data-chat-composer-transition-actions="true"

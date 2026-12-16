@@ -167,6 +167,30 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
   );
 }
 
+/** Throws the recording away, as Esc does; it sits at the composer's left edge while recording. */
+export function ComposerDiscardDictationButton(props: { onDiscard(): void }) {
+  const gt = useGT();
+  const label = gt`Discard recording`;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="icon-lg"
+          variant="ghost"
+          aria-label={label}
+          onPointerDown={keepFocus}
+          onClick={props.onDiscard}
+          className="shrink-0"
+        />
+      }
+      label={`${label} (Esc)`}
+    >
+      <XIcon className="size-5" />
+    </SharedTooltipTrigger>
+  );
+}
+
 /** Every dictation state for one editor: the mic, its error, and Skip while a transcript is cleaned up. */
 export function ComposerSpeechControls(
   props: SpeechControlsProps & { onCancel(): void; onSkipPostProcessing(): void },
