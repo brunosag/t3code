@@ -140,6 +140,9 @@ export const AGENT_FEATURE_TOOLS = {
     "t3_mcp_server_update",
     "t3_theme_read",
     "t3_theme_set",
+    "t3_widget_set",
+    "t3_widget_list",
+    "t3_widget_delete",
   ],
   runtimeInfo: [],
 } as const satisfies Record<AgentFeature, ReadonlyArray<string>>;

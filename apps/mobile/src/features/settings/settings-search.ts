@@ -1,9 +1,9 @@
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
 import { AGENT_FEATURE_COPY } from "@t3tools/client-runtime/agent-feature-settings";
 import { AGENT_FEATURE_TOOLS, AGENT_FEATURES } from "@t3tools/contracts";
-import { msg, type Msg } from "gt-react-native";
+import { mSource, msg, type Msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 
@@ -60,6 +60,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`final answers only`,
   ],
   SettingsThreadRows: [
+    msg("Swipe actions"),
+    msg("Full swipe"),
     msg({ context: "settings search keyword" })`thread list`,
     msg({ context: "settings search keyword" })`customize`,
     msg({ context: "settings search keyword" })`layout`,
@@ -92,6 +94,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`hardware keyboard`,
   ],
   SettingsVoice: [
+    msg("Raw audio"),
     msg({ context: "settings search keyword" })`microphone`,
     msg({ context: "settings search keyword" })`dictation`,
     msg({ context: "settings search keyword" })`transcription`,
@@ -259,7 +262,7 @@ export interface SettingsSearchSection<Row extends SettingsSearchRow> {
 export function filterSettingsSections<
   Row extends SettingsSearchRow,
   Section extends SettingsSearchSection<Row>,
->(sections: readonly Section[], query: string, resolve: MessageResolver = m): Section[] {
+>(sections: readonly Section[], query: string, resolve: MessageResolver = mSource): Section[] {
   const normalizedQuery = foldSearchQuery(query);
   const rows = sections.flatMap((section) =>
     section.rows.map((row) => ({ row, section: section.title })),

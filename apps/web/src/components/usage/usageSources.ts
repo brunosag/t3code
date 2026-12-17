@@ -6,7 +6,7 @@ import type {
   UsageTokenTotals,
 } from "@t3tools/contracts";
 
-import type { EnvironmentUsageStatus } from "../../state/usage";
+import type { EnvironmentUsageStatus } from "@t3tools/client-runtime/state/usage-selection";
 
 export type SourceView = "app" | "project" | "thread";
 export type SubscriptionFilter = "all" | Exclude<UsageSubscription, "other">;

@@ -11,14 +11,20 @@ import {
   type CloudSpeechKeys,
   type CloudSpeechProvider,
   EnvironmentSpeechTranscriptionResult,
+  type SpeechAudioEncoding,
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import { cloudSpeechLanguages, effectiveSpeechLanguage } from "@t3tools/shared/speech";
+import {
+  cloudSpeechLanguages,
+  effectiveSpeechLanguage,
+  encodeSpeechWav,
+} from "@t3tools/shared/speech";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -43,6 +49,32 @@ const GeminiError = Schema.Struct({
     ),
   }),
 });
+const decodeGeminiError = Schema.decodeUnknownOption(Schema.fromJsonString(GeminiError));
+
+function rejectionReason(
+  provider: CloudSpeechProvider,
+  status: number,
+  body: string,
+): CloudSpeechError["reason"] {
+  // Gemini reports an invalid key as a 400 and names the cause in its error body.
+  const gemini =
+    provider === "neon"
+      ? Option.match(decodeGeminiError(body), {
+          onNone: (): ReadonlyArray<string | undefined> => [],
+          onSome: ({ error }) => [
+            error.status,
+            ...(error.details ?? []).map((detail) => detail.reason),
+          ],
+        })
+      : [];
+  return status === 429 || gemini.includes("RESOURCE_EXHAUSTED")
+    ? "rate-limit"
+    : [401, 402, 403].includes(status) || gemini.includes("API_KEY_INVALID")
+      ? "rejected-key"
+      : status === 404 && (provider === "openrouter" || provider === "neon")
+        ? "model-unavailable"
+        : "unavailable";
+}
 const NeonResponse = Schema.Struct({
   candidates: Schema.optional(
     Schema.Array(
@@ -71,31 +103,6 @@ const sameCredential = Schema.toEquivalence(SettingsSecretValue);
 const OpenRouterCatalog = Schema.Struct({
   data: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.optionalKey(Schema.String) })),
 });
-
-function wave(samples: Float32Array) {
-  const buffer = new ArrayBuffer(44 + samples.length * 2);
-  const view = new DataView(buffer);
-  const tag = (at: number, value: string) =>
-    new Uint8Array(buffer, at, 4).set(new TextEncoder().encode(value));
-  tag(0, "RIFF");
-  view.setUint32(4, buffer.byteLength - 8, true);
-  tag(8, "WAVE");
-  tag(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, 16_000, true);
-  view.setUint32(28, 32_000, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  tag(36, "data");
-  view.setUint32(40, buffer.byteLength - 44, true);
-  for (let index = 0; index < samples.length; index++) {
-    const sample = samples[index]!;
-    view.setInt16(44 + index * 2, Math.round(sample * (sample < 0 ? 32768 : 32767)), true);
-  }
-  return buffer;
-}
 
 function audioBody(
   provider: "openai" | "xai",
@@ -168,7 +175,9 @@ function neonTranscriptionPrompt(language: string, options: SpeechTranscriptionO
 export class CloudSpeech extends Context.Service<
   CloudSpeech,
   {
-    readonly configured: Effect.Effect<CloudSpeechKeys, ServerSettingsError>;
+    readonly configured: (
+      warm?: CloudSpeechProvider,
+    ) => Effect.Effect<CloudSpeechKeys, ServerSettingsError>;
     /** OpenRouter's public transcription catalog, cached briefly on this server. */
     readonly models: Effect.Effect<ReadonlyArray<CloudSpeechModel>, CloudSpeechError>;
     readonly setKey: (
@@ -180,6 +189,7 @@ export class CloudSpeech extends Context.Service<
       pcm: Uint8Array,
       options: SpeechTranscriptionOptions,
       model?: string | undefined,
+      encoding?: SpeechAudioEncoding,
     ) => Effect.Effect<string, CloudSpeechError | SpeechInvalidAudioError | ServerSettingsError>;
   }
 >()("t3/speech/CloudSpeech") {}
@@ -190,18 +200,11 @@ export const layer = Layer.effect(
     const settings = yield* ServerSettings.ServerSettingsService;
     const resolver = yield* SecretResolver.SecretResolver;
     const http = yield* HttpClient.HttpClient;
+    const scope = yield* Effect.scope;
     const credential = (provider: CloudSpeechProvider) =>
       settings.getSettings.pipe(
         Effect.map((value) => value.cloudSpeechCredentials[CLOUD_SPEECH_CREDENTIALS[provider]]),
       );
-    const configured = settings.getSettings.pipe(
-      Effect.map(({ cloudSpeechCredentials: { openai, xai, openrouter, gemini } }) => ({
-        openai: Boolean(openai),
-        xai: Boolean(xai),
-        openrouter: Boolean(openrouter),
-        neon: Boolean(gemini),
-      })),
-    );
     const execute = (request: HttpClientRequest.HttpClientRequest) =>
       http
         .execute(request)
@@ -234,6 +237,21 @@ export const layer = Layer.effect(
       ),
       (exit) => (Exit.isSuccess(exit) ? "10 minutes" : 0),
     );
+    const configured = Effect.fn("CloudSpeech.configured")(function* (warm?: CloudSpeechProvider) {
+      const { openai, xai, openrouter, gemini } = (yield* settings.getSettings)
+        .cloudSpeechCredentials;
+      const keys: CloudSpeechKeys = {
+        openai: Boolean(openai),
+        xai: Boolean(xai),
+        openrouter: Boolean(openrouter),
+        neon: Boolean(gemini),
+      };
+      // Warm the public ZDR catalog while the user records so stopping does not wait on a cold fetch.
+      if (warm === "openrouter" && keys.openrouter) {
+        yield* models.pipe(Effect.ignore, Effect.forkIn(scope));
+      }
+      return keys;
+    });
     const setKey = Effect.fn("CloudSpeech.setKey")(function* (
       provider: CloudSpeechProvider,
       key: Redacted.Redacted<string> | SecretReference | null,
@@ -252,13 +270,22 @@ export const layer = Layer.effect(
         pcm: Uint8Array,
         options: SpeechTranscriptionOptions,
         model?: string,
+        encoding: SpeechAudioEncoding = "float32",
       ) {
         const source = yield* credential(provider);
         if (!source) return yield* new CloudSpeechError({ provider, reason: "missing-key" });
         if (provider === "openrouter" && (!model || !isModelId(model)))
           return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
-        const samples = yield* Effect.try({
-          try: () => decodeSpeechPcm(pcm),
+        // PCM16 goes straight into the WAV container without a Float32 widening round-trip.
+        const wavInput = yield* Effect.try({
+          try: (): Float32Array | { readonly s16le: Uint8Array } => {
+            if (encoding === "pcm16") {
+              if (pcm.byteLength === 0 || pcm.byteLength % Int16Array.BYTES_PER_ELEMENT !== 0)
+                throw new Error("Invalid PCM16 audio.");
+              return { s16le: pcm };
+            }
+            return decodeSpeechPcm(pcm);
+          },
           catch: () =>
             new SpeechInvalidAudioError({
               byteLength: pcm.byteLength,
@@ -275,7 +302,7 @@ export const layer = Layer.effect(
           Effect.mapError(unreadable),
         );
         if (!isApiKey(key)) return yield* unreadable();
-        const audio = wave(samples);
+        const audio = encodeSpeechWav(wavInput).buffer;
         const request =
           provider === "neon"
             ? HttpClientRequest.post(NEON_TRANSCRIPTION_URL).pipe(
@@ -314,30 +341,8 @@ export const layer = Layer.effect(
             reason: current ? "key-changed" : "missing-key",
           });
         const response = yield* execute(request).pipe(Effect.mapError(unavailable));
-        if (response.status < 200 || response.status >= 300) {
-          // Gemini reports an invalid key as a 400 and names the cause in its error body.
-          const gemini =
-            provider === "neon"
-              ? yield* HttpClientResponse.schemaBodyJson(GeminiError)(response).pipe(
-                  Effect.map(({ error }) => [
-                    error.status,
-                    ...(error.details ?? []).map((detail) => detail.reason),
-                  ]),
-                  Effect.orElseSucceed(() => []),
-                )
-              : [];
-          return yield* new CloudSpeechError({
-            provider,
-            reason:
-              response.status === 429 || gemini.includes("RESOURCE_EXHAUSTED")
-                ? "rate-limit"
-                : [401, 402, 403].includes(response.status) || gemini.includes("API_KEY_INVALID")
-                  ? "rejected-key"
-                  : response.status === 404 && (provider === "openrouter" || provider === "neon")
-                    ? "model-unavailable"
-                    : "unavailable",
-          });
-        }
+        // Gemini names its refusal in the body, read after the deadline below so it cannot cost the reason.
+        if (response.status < 200 || response.status >= 300) return { rejected: response } as const;
         if (provider === "neon") {
           const { candidates } = yield* HttpClientResponse.schemaBodyJson(NeonResponse)(
             response,
@@ -365,6 +370,22 @@ export const layer = Layer.effect(
             duration: "2 minutes",
             orElse: () => Effect.fail(new CloudSpeechError({ provider, reason: "unavailable" })),
           }),
+          Effect.filterOrElse(
+            (result) => typeof result === "string",
+            ({ rejected }) =>
+              rejected.text.pipe(
+                Effect.timeout("2 seconds"),
+                Effect.orElseSucceed(() => ""),
+                Effect.flatMap((body) =>
+                  Effect.fail(
+                    new CloudSpeechError({
+                      provider,
+                      reason: rejectionReason(provider, rejected.status, body),
+                    }),
+                  ),
+                ),
+              ),
+          ),
         ),
     );
     return CloudSpeech.of({ configured, models, setKey, transcribe });

@@ -149,7 +149,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           isActive: Effect.succeed(false),
         }),
         Effect.provideService(DesktopClerk.DesktopClerk, {
-          configure: Effect.void,
+          configure: () => Effect.void,
         } as DesktopClerk.DesktopClerk["Service"]),
         Effect.provideService(ElectronSafeStorage.ElectronSafeStorage, {
           selectedStorageBackend: Effect.succeedNone,

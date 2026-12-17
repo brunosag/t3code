@@ -14,6 +14,7 @@ import { useRef, useState } from "react";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { serverEnvironment } from "../../state/server";
+import { textDirection } from "../../textDirection";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -75,7 +76,7 @@ export function UsageProviderSettings({
         {...searchableSetting("usage-providers")}
         headerAction={
           !readOnly ? (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <Button size="xs" variant="outline" onClick={() => setAdding("cliproxy")}>
                 <PlusIcon className="size-3" aria-hidden />
                 <T>Add hub</T>
@@ -102,7 +103,9 @@ export function UsageProviderSettings({
                 key={id}
                 title={
                   readOnly ? (
-                    label
+                    <span dir={label === source.url ? undefined : textDirection(label)}>
+                      {label}
+                    </span>
                   ) : (
                     <span className="block w-56 max-w-full">
                       <UsageHubNameInput
@@ -180,6 +183,7 @@ function UsageHubNameInput({
     <Input
       size="sm"
       value={draft}
+      dir={textDirection(draft) ?? "auto"}
       placeholder={url}
       aria-label="Hub name"
       onChange={(event) => setDraft(event.target.value)}

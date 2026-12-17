@@ -24,7 +24,7 @@ import { Tool, Toolkit } from "effect/ai";
 import { HttpBody, HttpClient, HttpRouter } from "effect/http";
 
 import { buildCodexAdditionalContext } from "../provider/CodexDeveloperInstructions.ts";
-import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { makeClaudeQueryOptions } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -35,6 +35,7 @@ import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "./toolkits/device/tools.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
+import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
 import { HtmlToolkit } from "./toolkits/html/tools.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
@@ -54,6 +55,7 @@ const TOOLKITS: Record<string, Toolkit.Any> = {
   device: DeviceToolkit,
   environment: EnvironmentToolkit,
   feedback: FeedbackToolkit,
+  homeWidgets: HomeWidgetToolkit,
   html: HtmlToolkit,
   issues: IssuesToolkit,
   message: MessageToolkit,

@@ -58,6 +58,7 @@ describe("selectCliRuntimeExternalDependencies", () => {
         "@cursor/sdk",
         "@ff-labs/fff-node",
         "ffi-rs",
+        "koffi",
         "node-pty",
         "onnxruntime-node",
         "phonon-tts",

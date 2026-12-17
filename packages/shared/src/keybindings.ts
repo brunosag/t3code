@@ -13,6 +13,7 @@ import {
 
 export {
   createKeybindingShortcutMatcher,
+  ctrlShiftPunctuationKey,
   duplicateSymbolLetterKey,
   EVENT_CODE_SHORTCUT_KEYS,
   isMacPlatform,
@@ -140,6 +141,18 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+m", command: "modelPicker.toggle", when: "!terminalFocus" },
   { key: "mod+shift+h", command: "composer.host", when: "!terminalFocus" },
   { key: "mod+shift+e", command: "composer.effort", when: "!terminalFocus" },
+  {
+    key: "ctrl+shift+,",
+    command: "composer.decreaseEffort",
+    // On Linux and Windows these are read aloud's seek keys while it plays.
+    when: "!terminalFocus && !previewFocus && (!editableFocus || composerFocus) && !readAloudActive",
+  },
+  {
+    key: "ctrl+shift+.",
+    command: "composer.increaseEffort",
+    // On Linux and Windows these are read aloud's seek keys while it plays.
+    when: "!terminalFocus && !previewFocus && (!editableFocus || composerFocus) && !readAloudActive",
+  },
   { key: "mod+shift+a", command: "composer.mode", when: "!terminalFocus" },
   { key: "mod+shift+x", command: "composer.workspace", when: "!terminalFocus" },
   { key: "mod+shift+g", command: "composer.branch", when: "!terminalFocus" },
@@ -152,6 +165,8 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+]", command: "thread.next" },
   { key: "cmd+shift+[", command: "terminal.previous", when: "terminalFocus && isMac" },
   { key: "cmd+shift+]", command: "terminal.next", when: "terminalFocus && isMac" },
+  { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" },
+  { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
   { key: "mod+shift+c", command: "thread.copyReference", when: "!terminalFocus" },
   { key: "mod+shift+s", command: "thread.settle", when: "!terminalFocus" },
   { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
@@ -185,8 +200,11 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "l", command: "usage.limits", when: "usagePageOpen" },
   { key: "mod+shift+1", command: "usage.period.day", when: "usagePageOpen" },
   { key: "mod+shift+2", command: "usage.period.week", when: "usagePageOpen" },
-  { key: "mod+shift+3", command: "usage.period.month", when: "usagePageOpen" },
-  { key: "mod+shift+4", command: "usage.period.quarter", when: "usagePageOpen" },
+  // macOS reserves Cmd+Shift+3 and Cmd+Shift+4 for screenshots, so the app never sees them there.
+  { key: "mod+shift+3", command: "usage.period.month", when: "usagePageOpen && !isMac" },
+  { key: "mod+shift+4", command: "usage.period.quarter", when: "usagePageOpen && !isMac" },
+  { key: "mod+alt+3", command: "usage.period.month", when: "usagePageOpen && isMac" },
+  { key: "mod+alt+4", command: "usage.period.quarter", when: "usagePageOpen && isMac" },
 ];
 
 function normalizeKeyToken(token: string): string {

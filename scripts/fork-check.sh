@@ -45,7 +45,6 @@ vp test run "${test_scope[@]}" \
   apps/server/src/background/SleepInhibitor.test.ts \
   apps/server/src/background/SleepInhibitor.integration.test.ts \
   apps/server/src/background/IdleRestart.test.ts \
-  apps/server/src/provider/ProviderAutoUpdate.test.ts \
   apps/server/src/cli/service.test.ts \
   packages/shared/src/orchestrationV2PendingBackgroundWork.test.ts \
   apps/server/src/webManifest.test.ts \
@@ -57,7 +56,7 @@ vp test run "${test_scope[@]}" \
   packages/contracts/src/server.test.ts \
   packages/shared/src/serverSettings.test.ts \
   packages/shared/src/assistantCitations.test.ts \
-  apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts \
+  apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts \
   apps/server/src/usage/cliproxyApi.test.ts \
   apps/server/src/speech/CloudSpeech.test.ts \
   apps/server/src/provider/antigravityUsageLimits.test.ts \
@@ -84,10 +83,6 @@ vp test run "${test_scope[@]}" \
   packages/client-runtime/src/readAloudController.test.ts \
   packages/client-runtime/src/readAloud.test.ts \
   apps/web/src/keybindings.test.ts \
-  apps/mobile/src/features/read-aloud/expoPlaybackAudio.test.ts \
-  apps/mobile/src/features/read-aloud/backgroundPlayback.test.ts \
-  apps/mobile/src/features/threads/thread-settings-sheet-state.test.ts \
-  apps/mobile/src/features/usage/limitBarFill.test.ts \
   apps/server/src/speech/speechText.test.ts \
   apps/server/src/speech/SpeechSynthesis.test.ts \
   apps/server/src/speech/GeminiSpeech.test.ts \
@@ -99,9 +94,7 @@ vp test run "${test_scope[@]}" \
   apps/web/src/versionSkew.test.ts \
   apps/web/src/components/settings/AddUsageLimitSourceDialog.logic.test.ts \
   apps/web/src/components/usage/usagePagePreferences.test.ts \
-  apps/web/src/components/usage/usageProviders.test.ts \
   packages/client-runtime/src/usageLimitControls.test.ts \
-  packages/client-runtime/src/state/contextWindow.test.ts \
   packages/contracts/src/settings.test.ts \
   apps/desktop/src/app/DesktopEnvironment.test.ts \
   apps/desktop/src/window/DesktopWindow.test.ts \

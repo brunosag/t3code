@@ -123,6 +123,7 @@ describe("DesktopPreReadyPlatform", () => {
               DesktopConfig.layerTest({
                 XDG_DATA_HOME: "/xdg",
                 APPIMAGE: "/Applications/current.AppImage",
+                T3CODE_HOME: " /home/alice/.t3-desktop ",
               }),
             ),
           ),
@@ -131,6 +132,7 @@ describe("DesktopPreReadyPlatform", () => {
         assert.equal(identity.desktopName, "t3code.desktop");
         assert.include(identity.desktopEntry ?? "", "Exec=/xdg/t3code/open-url %U");
         assert.include(identity.handler ?? "", "app='/Applications/current.AppImage'");
+        assert.include(identity.handler ?? "", "T3CODE_HOME='/home/alice/.t3-desktop'");
         assert.include(identity.desktopEntry ?? "", "Name=T3 Code\n");
         // The visible class-named launcher must own the window ahead of integration copies.
         assert.include(identity.desktopEntry ?? "", "StartupWMClass=t3code");

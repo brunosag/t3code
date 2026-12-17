@@ -30,12 +30,12 @@ describe("scheduled task schedule calculation", () => {
     const day = 24 * 60 * 60_000;
     const schedule = { type: "interval", everyMs: day } as const;
     const dueAt = DateTime.makeUnsafe("2026-10-20T07:00:00.000Z");
-    const at = (iso: string, previous: DateTime.DateTime | null) => {
+    const at = (iso: string, previous?: DateTime.DateTime) => {
       const next = nextScheduledRunAt(schedule, DateTime.makeUnsafe(iso), previous);
       return next === null ? null : DateTime.formatIso(next);
     };
 
-    expect(at("2026-10-20T09:34:40.797Z", null)).toBe("2026-10-21T09:34:40.797Z");
+    expect(at("2026-10-20T09:34:40.797Z")).toBe("2026-10-21T09:34:40.797Z");
     // Late by hours, or by more than a whole interval: back on 07:00.
     expect(at("2026-10-20T09:34:40.797Z", dueAt)).toBe("2026-10-21T07:00:00.000Z");
     expect(at("2026-10-22T18:00:00.000Z", dueAt)).toBe("2026-10-23T07:00:00.000Z");
@@ -61,6 +61,15 @@ describe("scheduled task schedule calculation", () => {
     );
   });
 
+  it("does not lose a Saturday run when a clock change skips the starting wall hour", () => {
+    const next = nextScheduledRunAt(
+      { type: "fixed_time", timeOfDay: "09:00", weekdays: [6] },
+      // Friday at 23:30. The following Saturday has no 23:30 because the clock jumps to Sunday.
+      DateTime.makeZonedUnsafe("2026-03-28T01:30:00.000Z", { timeZone: "America/Nuuk" }),
+    );
+    expect(next ? DateTime.formatIso(next) : null).toBe("2026-03-28T11:00:00.000Z");
+  });
+
   it.each([
     { from: "2026-11-01T05:00:00.000Z", expected: "2026-11-01T05:30:00.000Z" },
     { from: "2026-11-01T05:31:00.000Z", expected: "2026-11-08T06:30:00.000Z" },
@@ -71,6 +80,21 @@ describe("scheduled task schedule calculation", () => {
       DateTime.makeZonedUnsafe(from, { timeZone: "America/New_York" }),
     );
     expect(next ? DateTime.formatIso(next) : null).toBe(expected);
+  });
+
+  it("keeps an interval on the cadence of the slot that was due", () => {
+    const hourly = { type: "interval", everyMs: 3_600_000 } as const;
+    const dueAt = DateTime.makeUnsafe("2026-07-01T09:00:00.000Z");
+    const at = (iso: string) =>
+      DateTime.formatIso(
+        nextScheduledRunAt(hourly, DateTime.makeUnsafe(iso), dueAt) ?? DateTime.makeUnsafe(0),
+      );
+    // A run that started late still leads to the next whole slot.
+    expect(at("2026-07-01T09:00:02.000Z")).toBe("2026-07-01T10:00:00.000Z");
+    // After a long delay, slots that already passed are skipped, not run back to back.
+    expect(at("2026-07-01T11:30:00.000Z")).toBe("2026-07-01T12:00:00.000Z");
+    // A slot still ahead, such as one saved by an edit during the run, is kept.
+    expect(at("2026-07-01T08:59:00.000Z")).toBe("2026-07-01T09:00:00.000Z");
   });
 
   it("compares schedules structurally", () => {

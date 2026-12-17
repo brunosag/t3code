@@ -16,7 +16,7 @@ import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AccountChip } from "./AccountChip";
-import { m } from "../../i18n/messages";
+import { useMessages } from "gt-react-native";
 import { RESET_OUTCOME_TEXT } from "./UsageLimitsSection";
 
 export const expiresSoon = (expiresAt: number | undefined, now: number) =>
@@ -24,6 +24,7 @@ export const expiresSoon = (expiresAt: number | undefined, now: number) =>
 
 /** Spends one banked reset and reports the outcome in a dialog. */
 export function useRedeemBankedReset(environmentId: EnvironmentId) {
+  const m = useMessages();
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const consume = useAtomCommand(serverEnvironment.consumeResetCredit, { reportFailure: false });
   const [busy, setBusy] = useState(false);

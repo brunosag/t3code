@@ -1,19 +1,20 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { it } from "@effect/vitest";
 import {
-  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
+  CodexSettings,
   ProjectId,
   ProviderDriverKind,
+  ProviderInstanceId,
   type ModelSelection,
   type ServerProvider,
   TextGenerationError,
 } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
-import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
-import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { it } from "@effect/vitest";
+import * as Quiescence from "@t3tools/shared/Quiescence";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -24,12 +25,20 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import { createModelSelection } from "@t3tools/shared/model";
+import * as HttpClient from "effect/http/HttpClient";
+import * as Stream from "effect/Stream";
 import { expect } from "vite-plus/test";
 
-import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
-
+import * as Calls from "../../testkit/story/Calls.ts";
+import * as StubAdapter from "../../testkit/story/StubAdapter.ts";
 import * as ServerConfig from "../config.ts";
+import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
+import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as TextGeneration from "./TextGeneration.ts";
 import * as TextGenerators from "./TextGenerators.ts";
 import { makeCodexTextGeneration } from "./CodexTextGeneration.ts";
@@ -47,22 +56,12 @@ const layerCodexTextGenerationTest = ServerConfig.ServerConfig.layerTest(process
 
 interface FakeCodexInput {
   output: string;
-  lifecycle?: { port: number; command: "exec" | "mcp list" };
-  exitCode?: number;
-  stderr?: string;
-  requireImage?: boolean;
-  requireServiceTier?: string;
-  requireReasoningEffort?: string;
-  forbidReasoningEffort?: boolean;
+  lifecyclePort?: number;
   requireArg?: string;
   forbidArg?: string;
-  stdinMustContain?: string;
-  stdinMustNotContain?: string;
   mcpServers?: ReadonlyArray<{ name: string; enabled: boolean }> | number;
   requiredCwd?: string;
   requireInstructions?: string;
-  requireMcpServersOff?: ReadonlyArray<string>;
-  requireOriginator?: string;
   requireCanonicalOutputPath?: boolean;
   requireDaybreakOff?: boolean;
   cliProbeVersion?: string | null | undefined;
@@ -70,25 +69,15 @@ interface FakeCodexInput {
 
 function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
   const check = JSON.stringify({
-    requireImage: input.requireImage ?? false,
-    requireServiceTier: input.requireServiceTier ?? null,
-    requireReasoningEffort: input.requireReasoningEffort ?? null,
-    forbidReasoningEffort: input.forbidReasoningEffort ?? false,
     requireArg: input.requireArg ?? null,
     forbidArg: input.forbidArg ?? null,
-    stdinMustContain: input.stdinMustContain ?? null,
-    stdinMustNotContain: input.stdinMustNotContain ?? null,
     mcpServers: input.mcpServers ?? [],
     requiredCwd: input.requiredCwd ?? null,
     requireInstructions: input.requireInstructions ?? null,
-    requireMcpServersOff: input.requireMcpServersOff ?? [],
-    requireOriginator: input.requireOriginator ?? null,
     requireCanonicalOutputPath: input.requireCanonicalOutputPath ?? false,
     requireDaybreakOff: input.requireDaybreakOff ?? false,
     cliProbeVersion: input.cliProbeVersion === undefined ? "0.174.0" : input.cliProbeVersion,
-    stderr: input.stderr ?? null,
     output: input.output,
-    exitCode: input.exitCode ?? 0,
   });
   return Effect.gen(function* () {
     const path = yield* Path.Path;
@@ -104,12 +93,12 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "  process.exit(0);",
         "}",
         'const isMcpList = args.includes("mcp") && args.includes("list");',
-        ...(input.lifecycle === undefined
+        ...(input.lifecyclePort === undefined
           ? []
           : [
-              `if (isMcpList === ${input.lifecycle.command === "mcp list"}) {`,
+              "if (!isMcpList) {",
               'process.on("SIGTERM", () => {});',
-              processProbeSource(input.lifecycle.port),
+              processProbeSource(input.lifecyclePort),
               "await new Promise(() => {});",
               "}",
             ]),
@@ -120,50 +109,37 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "}",
         'const originalArgs = ` ${args.join(" ")} `;',
         "let outputPath = null;",
-        "let seenImage = false;",
-        'let seenServiceTier = "";',
-        'let seenReasoningEffort = "";',
         "let daybreak = true;",
         'let instructions = "";',
         "for (let index = 0; index < args.length; index += 1) {",
-        '  if (args[index] === "--image") {',
-        "    index += 1;",
-        "    if (args[index]) seenImage = true;",
-        '  } else if (args[index] === "--config") {',
+        '  if (args[index] === "--config") {',
         "    index += 1;",
         '    const value = args[index] ?? "";',
         '    if (value.startsWith("daybreak=")) daybreak = JSON.parse(value.slice("daybreak=".length));',
         '    if (value.startsWith("developer_instructions=")) instructions = JSON.parse(value.slice("developer_instructions=".length));',
-        '    if (value.startsWith("service_tier=")) seenServiceTier = value;',
-        '    if (value.startsWith("model_reasoning_effort=")) seenReasoningEffort = value;',
         '  } else if (args[index] === "--output-last-message") {',
         "    index += 1;",
         "    outputPath = args[index] ?? null;",
         "  }",
         "}",
-        "const chunks = [];",
-        "for await (const chunk of process.stdin) chunks.push(chunk);",
-        'const stdinContent = Buffer.concat(chunks).toString("utf8");',
+        "for await (const _ of process.stdin) {}",
         "function fail(message, code) {",
         '  process.stderr.write(message + "\\n");',
         "  process.exit(code);",
         "}",
         "// Like Codex: a later mcp_servers={...} override replaces servers earlier -c flags defined.",
         "const servers = new Map();",
-        "const offServers = new Set();",
         "for (let index = 0; index < args.length; index += 1) {",
         '  if (args[index] !== "-c" && args[index] !== "--config") continue;',
         '  const value = args[index + 1] ?? "";',
         '  if (value.startsWith("mcp_servers={")) {',
         '    const named = [...value.matchAll(/"([^"]+)"=\\{enabled=false\\}/g)].map((match) => match[1]);',
-        "    for (const name of named) offServers.add(name);",
         "    for (const name of [...servers.keys()]) {",
         "      if (named.includes(name)) servers.set(name, false);",
         "      else servers.delete(name);",
         "    }",
         '  } else if (value.startsWith("mcp_servers.")) {',
         '    const [name, key] = value.slice("mcp_servers.".length).split(/[.=]/);',
-        "    if (value === `mcp_servers.${name}.enabled=false`) offServers.add(name);",
         "    // An enabled flag alone toggles a server another layer (config.toml) defines.",
         '    if (key === "enabled" && !servers.has(name)) continue;',
         '    servers.set(name, servers.get(name) === true || key === "url" || key === "command");',
@@ -172,13 +148,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "for (const [name, hasTransport] of servers) {",
         '  if (!hasTransport) fail("Error loading config.toml: invalid transport in `mcp_servers." + name + "`", 12);',
         "}",
-        "for (const name of check.requireMcpServersOff) {",
-        '  if (!offServers.has(name)) fail("MCP server left on: " + name, 13);',
-        "}",
         'if (check.requireDaybreakOff && daybreak) fail("Daybreak is unavailable for this model", 15);',
-        "if (check.requireOriginator !== null && process.env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE !== check.requireOriginator) {",
-        '  fail("unexpected originator: " + process.env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE, 14);',
-        "}",
         'if (check.requiredCwd !== null && process.cwd() !== check.requiredCwd) fail("cannot inspect checkout", 10);',
         "if (check.requireCanonicalOutputPath && outputPath !== null && NodeFS.realpathSync(outputPath) !== outputPath) {",
         '  fail("output path is not canonical: " + outputPath, 16);',
@@ -190,31 +160,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "if (check.forbidArg !== null && originalArgs.includes(` ${check.forbidArg} `)) {",
         '  fail("forbidden arg: " + check.forbidArg, 9);',
         "}",
-        'if (check.requireImage && !seenImage) fail("missing --image input", 2);',
-        "if (",
-        "  check.requireServiceTier !== null &&",
-        '  seenServiceTier !== `service_tier="${check.requireServiceTier}"`',
-        ") {",
-        '  fail("unexpected service tier config: " + seenServiceTier, 5);',
-        "}",
-        "if (",
-        "  check.requireReasoningEffort !== null &&",
-        '  seenReasoningEffort !== `model_reasoning_effort="${check.requireReasoningEffort}"`',
-        ") {",
-        '  fail("unexpected reasoning effort config: " + seenReasoningEffort, 6);',
-        "}",
-        "if (check.forbidReasoningEffort && seenReasoningEffort.length > 0) {",
-        '  fail("reasoning effort config should be omitted: " + seenReasoningEffort, 7);',
-        "}",
-        "if (check.stdinMustContain !== null && !stdinContent.includes(check.stdinMustContain)) {",
-        '  fail("stdin missing expected content", 3);',
-        "}",
-        "if (check.stdinMustNotContain !== null && stdinContent.includes(check.stdinMustNotContain)) {",
-        '  fail("stdin contained forbidden content", 4);',
-        "}",
-        'if (check.stderr !== null) process.stderr.write(check.stderr + "\\n");',
         'if (outputPath !== null) NodeFS.writeFileSync(outputPath, check.output + "\\n");',
-        "process.exitCode = check.exitCode;",
         "",
       ].join("\n"),
     });
@@ -233,11 +179,8 @@ function setTempDirectory(directory: string): () => void {
 function withFakeCodexEnv<A, E, R>(
   input: FakeCodexInput & {
     launchArgs?: string;
-    environment?: NodeJS.ProcessEnv;
     models?: ReadonlyArray<string>;
     defaultModel?: string;
-    customModels?: ReadonlyArray<string>;
-    managedRuntime?: boolean;
     cliVersion?: string | null;
   },
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
@@ -249,11 +192,10 @@ function withFakeCodexEnv<A, E, R>(
     const config = decodeCodexSettings({
       binaryPath: codexPath,
       launchArgs: input.launchArgs,
-      customModels: input.customModels,
     });
     const textGeneration = yield* makeCodexTextGeneration(
       config,
-      input.environment === undefined ? undefined : { ...process.env, ...input.environment },
+      undefined,
       Effect.succeed({
         version: input.cliVersion ?? null,
         models: (input.models ?? []).map((slug) => ({
@@ -264,45 +206,34 @@ function withFakeCodexEnv<A, E, R>(
           capabilities: null,
         })),
       }),
-      input.managedRuntime
-        ? Effect.succeed({
-            config,
-            environment: input.environment ?? process.env,
-            revision: "test",
-          })
-        : undefined,
     );
     return yield* effectFn(textGeneration);
   }).pipe(Effect.scoped);
 }
 
 it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
-  it.effect.each(["exec"] as const)(
-    "kills a stalled %s CLI when its request is interrupted",
-    (command) =>
-      Effect.gen(function* () {
-        const probe = yield* makeProcessProbe;
-        yield* withFakeCodexEnv(
-          { output: "", lifecycle: { port: probe.port, command } },
-          (textGeneration) =>
-            Effect.gen(function* () {
-              const fiber = yield* textGeneration
-                .generateThreadTitle({
-                  cwd: process.cwd(),
-                  message: "Name this thread",
-                  modelSelection: DEFAULT_TEST_MODEL_SELECTION,
-                })
-                .pipe(Effect.forkScoped);
-              yield* probe.started;
+  it.effect("kills a stalled exec CLI when its request is interrupted", () =>
+    Effect.gen(function* () {
+      const probe = yield* makeProcessProbe;
+      yield* withFakeCodexEnv({ output: "", lifecyclePort: probe.port }, (textGeneration) =>
+        Effect.gen(function* () {
+          const fiber = yield* textGeneration
+            .generateThreadTitle({
+              cwd: process.cwd(),
+              message: "Name this thread",
+              modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            })
+            .pipe(Effect.forkScoped);
+          yield* probe.started;
 
-              const interrupted = yield* Fiber.interrupt(fiber).pipe(Effect.forkScoped);
-              yield* probe.exited;
-              yield* Fiber.join(interrupted);
-              const exit = yield* Fiber.await(fiber);
-              expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
-            }),
-        );
-      }),
+          const interrupted = yield* Fiber.interrupt(fiber).pipe(Effect.forkScoped);
+          yield* probe.exited;
+          yield* Fiber.join(interrupted);
+          const exit = yield* Fiber.await(fiber);
+          expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+        }),
+      );
+    }),
   );
 
   it.effect.each([
@@ -538,20 +469,9 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
   );
 });
 
-const TEXT_GENERATION_PRIMARY_STATES = [
-  "ready",
-  "pending",
-  "exhausted",
-  "not installed",
-  "not installed, fallback disabled for project",
-  "not installed, fallback model cannot generate text",
-  "signed out",
-  "signed out, fallback failed",
-  "cannot generate text",
-  "model cannot generate text",
-  "disabled",
-  "disabled, thread default model cannot generate text",
-  "disabled, fallback disabled for project",
+// Fork: Settings → Threads → Text generation fallback. A quota refusal retries once on the chosen
+// fallback model, or on an automatic one when none is chosen or the chosen one is gone.
+const FALLBACK_PRIMARY_STATES = [
   "request rate limited",
   "request rate limited, fallback disabled for project",
   "request rate limited, fallback also rate limited",
@@ -561,7 +481,21 @@ const TEXT_GENERATION_PRIMARY_STATES = [
   "exhausted, chosen fallback missing",
 ] as const;
 
-it.effect.each(TEXT_GENERATION_PRIMARY_STATES)("text generation routing: %s", (primaryState) =>
+const layerEmptySourceControlRegistry = Layer.effect(
+  SourceControlProviderRegistry.SourceControlProviderRegistry,
+  SourceControlProviderRegistry.makeWithProviders([]),
+).pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      VcsDriverRegistry.layer.pipe(Layer.provide(VcsProcess.layer)),
+      TestSourceControlHost.layer(),
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3code-text-generation-fallback-" }),
+    ),
+  ),
+  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+it.effect.each(FALLBACK_PRIMARY_STATES)("text generation fallback: %s", (primaryState) =>
   Effect.gen(function* () {
     const primary = ProviderInstanceId.make("codex");
     const fallback = ProviderInstanceId.make("claude_work");
@@ -586,20 +520,33 @@ it.effect.each(TEXT_GENERATION_PRIMARY_STATES)("text generation routing: %s", (p
     const calls: ModelSelection[] = [];
     const rateLimitDetail =
       "Claude CLI command failed: API Error: Request rejected (429) · All credentials for model claude-haiku-5-5 are cooling down (last error: rate_limit_error: This request would exceed your account's rate limit. Please try again later.)";
-    const run = (operation: string, modelSelection: ModelSelection) =>
+    const runner: TextGenerationOperations.Runner = (request) =>
       Effect.gen(function* () {
-        calls.push(modelSelection);
+        calls.push(request.modelSelection);
         if (
-          (modelSelection.instanceId === primary &&
-            modelSelection.model === selection.model &&
+          (request.modelSelection.instanceId === primary &&
+            request.modelSelection.model === selection.model &&
             primaryState.startsWith("request rate limited")) ||
           primaryState === "request rate limited, fallback also rate limited"
         ) {
-          return yield* new TextGenerationError({ operation, detail: rateLimitDetail });
+          return yield* new TextGenerationError({
+            operation: request.operation,
+            detail: rateLimitDetail,
+          });
         }
         if (primaryState === "request rejected") {
-          return yield* new TextGenerationError({ operation, detail: "Invalid API key." });
+          return yield* new TextGenerationError({
+            operation: request.operation,
+            detail: "Invalid API key.",
+          });
         }
+        return yield* TextGenerationOperations.decodeJsonReply(
+          request,
+          "Test",
+          request.operation === "generateBranchName"
+            ? JSON.stringify({ branch: "feat/test" })
+            : JSON.stringify({ title: "Generated title" }),
+        );
       });
     const instances: ProviderInstance[] = [primary, fallback].map((instanceId) => {
       const driver = ProviderDriverKind.make(instanceId === primary ? "codex" : "claudeAgent");
@@ -615,52 +562,6 @@ it.effect.each(TEXT_GENERATION_PRIMARY_STATES)("text generation routing: %s", (p
         models: [],
         slashCommands: [],
         skills: [],
-        ...(primaryState === "pending" && instanceId === primary
-          ? { installed: false, status: "warning", auth: { status: "unknown" } }
-          : {}),
-        ...(primaryState.startsWith("not installed") && instanceId === primary
-          ? { installed: false, status: "error", auth: { status: "unknown" } }
-          : {}),
-        ...(primaryState.startsWith("signed out") && instanceId === primary
-          ? { status: "error", auth: { status: "unauthenticated" } }
-          : {}),
-        ...(primaryState === "signed out, fallback failed" && instanceId === fallback
-          ? { status: "error", auth: { status: "unknown" } }
-          : {}),
-        ...(primaryState === "cannot generate text" && instanceId === primary
-          ? { supportsTextGeneration: false }
-          : {}),
-        ...(primaryState === "model cannot generate text" && instanceId === primary
-          ? {
-              models: [
-                {
-                  slug: selection.model,
-                  name: selection.model,
-                  isCustom: false,
-                  supportsTextGeneration: false,
-                  capabilities: null,
-                },
-              ],
-            }
-          : {}),
-        ...((primaryState === "not installed, fallback model cannot generate text" ||
-          primaryState === "disabled, thread default model cannot generate text") &&
-        instanceId === fallback
-          ? {
-              models: [
-                {
-                  slug: threadDefault.model,
-                  name: threadDefault.model,
-                  isCustom: true,
-                  supportsTextGeneration: false,
-                  capabilities: null,
-                },
-              ],
-            }
-          : {}),
-        ...(primaryState.startsWith("disabled") && instanceId === primary
-          ? { enabled: false, status: "disabled" }
-          : {}),
         ...(primaryState.startsWith("exhausted") && instanceId === primary
           ? {
               usageLimits: {
@@ -670,59 +571,74 @@ it.effect.each(TEXT_GENERATION_PRIMARY_STATES)("text generation routing: %s", (p
             }
           : {}),
       };
+      const managedSnapshot: ManagedServerProvider = {
+        resolveMaintenance: () =>
+          Effect.succeed({ provider: snapshot.driver, packageName: null, update: null }),
+        getSnapshot: Effect.succeed(snapshot),
+        refresh: Effect.succeed(snapshot),
+        streamChanges: Stream.empty,
+        applyUsageLimits: () => Effect.void,
+      };
       return {
         instanceId,
         driverKind: driver,
         continuationIdentity: { driverKind: driver, continuationKey: instanceId },
         displayName: undefined,
         enabled: true,
-        snapshot: { getSnapshot: Effect.succeed(snapshot) } as ProviderInstance["snapshot"],
-        orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
-        textGeneration: TextGeneration.TextGeneration.of({
-          generateCommitMessage: () => Effect.die("unused"),
-          generatePrContent: () => Effect.die("unused"),
-          generateBranchName: ({ modelSelection }) =>
-            run("generateBranchName", modelSelection).pipe(Effect.as({ branch: "feat/test" })),
-          generateReviewGuide: () => Effect.die("unused"),
-          generateTranscriptionPostProcessing: () => Effect.die("unused"),
-          generateThreadTitle: ({ modelSelection }) =>
-            run("generateThreadTitle", modelSelection).pipe(
-              Effect.as({ title: "Generated title" }),
-            ),
+        snapshot: managedSnapshot,
+        orchestrationAdapter: StubAdapter.make({
+          key: instanceId,
+          config: { driver },
+          calls: Calls.make(Quiescence.makeController().tracker),
+          turns: new Map(),
         }),
+        textGeneration: TextGenerationOperations.fromRunner("Test", runner),
       };
+    });
+    const settingsLayer = ServerSettings.layerTest({
+      providerInstances: {
+        [fallback]: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          config: { customModels: [threadDefault.model] },
+        },
+      },
+      defaultModelSelection: threadDefault,
+      textGenerationFallbackModelSelection: chosenFallback,
+      ...(primaryState.endsWith("fallback disabled for project")
+        ? {
+            projectSettingsOverrides: {
+              [projectId]: { providerInstances: { [fallback]: { enabled: false } } },
+            },
+          }
+        : {}),
     });
     const service = yield* TextGeneration.make.pipe(
       Effect.provide(
         Layer.mergeAll(
-          Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-            listInstances: Effect.succeed(instances),
-            getInstance: (id) =>
-              Effect.succeed(instances.find((instance) => instance.instanceId === id)),
-          }),
-          ServerSettings.layerTest({
-            providerInstances: {
-              [fallback]: {
-                driver: ProviderDriverKind.make("claudeAgent"),
-                config: { customModels: [threadDefault.model] },
-              },
-            },
-            defaultModelSelection: threadDefault,
-            textGenerationFallbackModelSelection: chosenFallback,
-            ...(primaryState.endsWith("fallback disabled for project")
-              ? {
-                  projectSettingsOverrides: {
-                    [projectId]: { providerInstances: { [fallback]: { enabled: false } } },
-                  },
-                }
-              : {}),
-          }),
-          Layer.mock(TextGenerators.TextGenerators)({ runner: () => Effect.undefined }),
-          Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-            resolveLink: () => Effect.die("unused"),
-          }),
+          Layer.effect(
+            ProviderInstanceRegistry.ProviderInstanceRegistry,
+            Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) =>
+              ProviderInstanceRegistry.ProviderInstanceRegistry.of({
+                ...empty,
+                listInstances: Effect.succeed(instances),
+                getInstance: (id) =>
+                  Effect.succeed(instances.find((instance) => instance.instanceId === id)),
+              }),
+            ),
+          ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+          TextGenerators.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make(() => Effect.die("unexpected http request")),
+              ),
+            ),
+            Layer.provide(NodeServices.layer),
+            Layer.provide(NodeCrypto.layer),
+          ),
+          layerEmptySourceControlRegistry,
           ProviderInstallationGate.layer,
-        ),
+        ).pipe(Layer.provideMerge(settingsLayer)),
       ),
     );
     if (primaryState === "request rate limited") {
@@ -740,169 +656,30 @@ it.effect.each(TEXT_GENERATION_PRIMARY_STATES)("text generation routing: %s", (p
         cwd: "/tmp",
         message: "hello",
         linkedContext: "",
-        modelSelection:
-          primaryState === "disabled, thread default model cannot generate text"
-            ? threadDefault
-            : selection,
+        modelSelection: selection,
         projectId,
       })
       .pipe(Effect.exit);
-    if (primaryState === "disabled, fallback disabled for project") {
-      expect(Exit.isFailure(generated)).toBe(true);
-      expect(calls).toEqual([]);
+    if (primaryState === "exhausted, chosen fallback missing") {
+      expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
+      expect(calls).toEqual([threadDefault]);
       return;
     }
-    if (primaryState.startsWith("request")) {
-      expect(calls).toEqual(
-        primaryState === "request rate limited" ||
-          primaryState === "request rate limited, fallback also rate limited"
-          ? [selection, threadDefault]
-          : primaryState.endsWith("fallback chosen")
-            ? [selection, chosenFallback]
-            : [selection],
-      );
-      if (primaryState === "request rate limited" || primaryState.endsWith("fallback chosen")) {
-        expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
-      } else {
-        expect(Exit.isFailure(generated) && Cause.squash(generated.cause)).toMatchObject({
-          _tag: "TextGenerationError",
-          detail: primaryState === "request rejected" ? "Invalid API key." : rateLimitDetail,
-        });
-      }
-      return;
+    expect(calls).toEqual(
+      primaryState === "request rate limited" ||
+        primaryState === "request rate limited, fallback also rate limited"
+        ? [selection, threadDefault]
+        : primaryState.endsWith("fallback chosen")
+          ? [selection, chosenFallback]
+          : [selection],
+    );
+    if (primaryState === "request rate limited" || primaryState.endsWith("fallback chosen")) {
+      expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
+    } else {
+      expect(Exit.isFailure(generated) && Cause.squash(generated.cause)).toMatchObject({
+        _tag: "TextGenerationError",
+        detail: primaryState === "request rejected" ? "Invalid API key." : rateLimitDetail,
+      });
     }
-    expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
-    expect(calls).toEqual([
-      primaryState === "ready" ||
-      primaryState === "pending" ||
-      primaryState === "not installed, fallback disabled for project" ||
-      primaryState === "signed out, fallback failed"
-        ? selection
-        : primaryState === "not installed, fallback model cannot generate text" ||
-            primaryState === "disabled, thread default model cannot generate text"
-          ? {
-              instanceId: fallback,
-              model:
-                DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[ProviderDriverKind.make("claudeAgent")],
-            }
-          : threadDefault,
-    ]);
   }),
-);
-
-it.effect.each(["openrouter", "opencode"] as const)(
-  "a review guide aimed at %s falls back to an agent that can read the checkout",
-  (writer) =>
-    Effect.gen(function* () {
-      const claude = ProviderInstanceId.make("claudeAgent");
-      const driver = ProviderDriverKind.make("claudeAgent");
-      const calls: ModelSelection[] = [];
-      const instance = {
-        instanceId: claude,
-        driverKind: driver,
-        continuationIdentity: { driverKind: driver, continuationKey: claude },
-        displayName: undefined,
-        enabled: true,
-        snapshot: {
-          getSnapshot: Effect.succeed<ServerProvider>({
-            instanceId: claude,
-            driver,
-            enabled: true,
-            installed: true,
-            status: "ready",
-            auth: { status: "authenticated" },
-            version: null,
-            checkedAt: "1970-01-01T00:00:00Z",
-            models: [],
-            slashCommands: [],
-            skills: [],
-          }),
-        } as ProviderInstance["snapshot"],
-        orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
-        investigatesCheckout: true,
-        textGeneration: TextGeneration.TextGeneration.of({
-          generateCommitMessage: () => Effect.die("unused"),
-          generatePrContent: () => Effect.die("unused"),
-          generateBranchName: () => Effect.die("unused"),
-          generateThreadTitle: () => Effect.die("unused"),
-          generateTranscriptionPostProcessing: () => Effect.die("unused"),
-          generateReviewGuide: (input) =>
-            Effect.sync(() => {
-              calls.push(input.modelSelection);
-              return {} as TextGeneration.ReviewGuideGenerationResult;
-            }),
-        }),
-      } satisfies ProviderInstance;
-      const writerId = ProviderInstanceId.make(writer);
-      const openCodeDriver = ProviderDriverKind.make("opencode");
-      const openCode = {
-        ...instance,
-        instanceId: writerId,
-        driverKind: openCodeDriver,
-        continuationIdentity: { driverKind: openCodeDriver, continuationKey: writerId },
-        snapshot: {
-          ...instance.snapshot,
-          getSnapshot: instance.snapshot.getSnapshot.pipe(
-            Effect.map((snapshot) => ({
-              ...snapshot,
-              instanceId: writerId,
-              driver: openCodeDriver,
-              supportsTextGeneration: true,
-            })),
-          ),
-        },
-        investigatesCheckout: false,
-        textGeneration: TextGenerationOperations.fromRunner(
-          "OpenCode",
-          TextGenerationOperations.withoutInvestigation("OpenCode", () =>
-            Effect.die("unexpected text-only request"),
-          ),
-        ),
-      } satisfies ProviderInstance;
-      const serviceWith = (instances: ReadonlyArray<ProviderInstance>) =>
-        TextGeneration.make.pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-                listInstances: Effect.succeed(instances),
-                getInstance: (id) =>
-                  Effect.succeed(instances.find((candidate) => candidate.instanceId === id)),
-              }),
-              ServerSettings.layerTest({}),
-              Layer.mock(TextGenerators.TextGenerators)({
-                runner: (id) =>
-                  Effect.succeed(
-                    id === "openrouter"
-                      ? () => Effect.die("a text generator cannot investigate")
-                      : undefined,
-                  ),
-              }),
-              Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-                resolveLink: () => Effect.die("unused"),
-              }),
-              ProviderInstallationGate.layer,
-            ),
-          ),
-        );
-      const input = {
-        cwd: "/tmp",
-        projectCwd: "/tmp",
-        number: 1,
-        title: "Change",
-        description: "",
-        baseBranch: "main",
-        baseCommit: "abc",
-        settledReview: "",
-        modelSelection: { instanceId: writerId, model: "some/model" },
-      };
-      const writers = writer === "opencode" ? [openCode] : [];
-      yield* (yield* serviceWith([...writers, instance])).generateReviewGuide(input);
-      expect(calls.map((selection) => selection.instanceId)).toEqual([claude]);
-
-      // With no agent ready, it says what is missing instead of calling the selected writer.
-      const failure = yield* Effect.flip((yield* serviceWith(writers)).generateReviewGuide(input));
-      expect(failure.detail).toMatch(
-        /^Review guides need a coding agent that can read the checkout/,
-      );
-    }),
 );

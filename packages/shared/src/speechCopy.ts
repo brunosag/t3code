@@ -1,12 +1,12 @@
 import { CLOUD_SPEECH_PROVIDER_NAMES, type CloudSpeechProvider } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 /** @public */
 export function cloudSpeechDisclosure(
   provider: CloudSpeechProvider,
   environment: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   if (provider === "neon")
     return `After you stop, ${environment} sends your recording and vocabulary to Gemini 4 Neon with its Gemini API key, the one read aloud uses.`;

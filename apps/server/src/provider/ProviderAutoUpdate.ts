@@ -1,96 +1,123 @@
-// Installs a provider's newer release once no active thread runs on that provider, so updates land
-// between turns instead of waiting for someone to press Update.
-import type { ProviderInstanceId, ServerProvider } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
-import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
-import { watchAgentWork } from "../background/SleepInhibitor.ts";
+import * as KeepAwake from "../background/KeepAwake.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as Settings from "../serverSettings.ts";
+import { machineHasWork, workLease } from "./providerMaintenanceCommandCoordinator.ts";
 import * as ProviderMaintenanceRunner from "./providerMaintenanceRunner.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 
-/**
- * The next provider to update: one behind its latest release, updatable, not already updating,
- * not yet tried at that release, and with no active thread on any instance of its driver (they
- * can share the installation an update replaces).
- */
-export function nextAutoUpdate(input: {
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly activeInstanceIds: ReadonlySet<ProviderInstanceId>;
-  readonly attempted: ReadonlyMap<ProviderInstanceId, string>;
-}): ServerProvider | undefined {
-  const busyDrivers = new Set(
-    input.providers
-      .filter((provider) => input.activeInstanceIds.has(provider.instanceId))
-      .map((provider) => provider.driver),
-  );
-  return input.providers.find((provider) => {
-    const advisory = provider.versionAdvisory;
-    const updateStatus = provider.updateState?.status;
+const DAY_MS = 86_400_000;
+
+/** Per installation: its latest release, when it may next be installed, and attempts so far. */
+export type SeenReleases = Map<string, { version: string; installAt: number; attempts: number }>;
+
+export const sweep = Effect.fn("ProviderAutoUpdate.sweep")(function* (
+  machineBusy: Effect.Effect<boolean>,
+  seen: SeenReleases,
+) {
+  const settings = yield* Settings.ServerSettingsService;
+  const sql = yield* SqlClient.SqlClient;
+  const isEligible = Effect.gen(function* () {
+    const current = yield* settings.getSettings;
     return (
-      provider.enabled &&
-      provider.installed &&
-      advisory?.status === "behind_latest" &&
-      advisory.canUpdate &&
-      advisory.latestVersion !== null &&
-      updateStatus !== "queued" &&
-      updateStatus !== "running" &&
-      input.attempted.get(provider.instanceId) !== advisory.latestVersion &&
-      !busyDrivers.has(provider.driver)
+      current.autoUpdateProviders &&
+      current.enableProviderUpdateChecks &&
+      !(yield* KeepAwake.hasProviderWork) &&
+      // Other T3 servers on this machine run the same CLIs and publish their work as a lease.
+      !(yield* machineBusy)
     );
-  });
-}
+  }).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.orElseSucceed(() => false),
+  );
+  if (!(yield* isEligible)) return;
+  const registry = yield* ProviderRegistry.ProviderRegistry;
+  const runner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
+  const now = yield* Clock.currentTimeMillis;
+  for (const { instanceId } of yield* registry.refresh()) {
+    // Re-read: an update's result lands on every instance sharing its installation.
+    const next = (yield* registry.getProviders).find((p) => p.instanceId === instanceId);
+    const latest = next?.versionAdvisory?.latestVersion;
+    const compatibility = next?.compatibilityAdvisory?.latestVersionStatus;
+    if (
+      !next?.enabled ||
+      next.versionAdvisory?.status !== "behind_latest" ||
+      !next.versionAdvisory.canUpdate ||
+      !latest
+    )
+      continue;
+    // Accounts sharing one CLI share its record; separate CLIs of one provider each have their own.
+    const installation =
+      ProviderMaintenanceRunner.installationTargetKey(
+        next.driver,
+        yield* registry.getProviderMaintenanceCapabilitiesForInstance(instanceId, next.driver),
+      ) ?? instanceId;
+    if (compatibility === "broken" || compatibility === "unsupported") {
+      seen.delete(installation);
+      continue;
+    }
+    // Compatibility ranges are open-ended, so a release must stay the latest for a day before it
+    // is installed: one pulled or marked broken in that time never is. Whenever the latest release
+    // changes, or comes back, its day starts again. A failed install is retried once, a day later.
+    let release = seen.get(installation);
+    if (release?.version !== latest) {
+      release = { version: latest, installAt: now + DAY_MS, attempts: 0 };
+      seen.set(installation, release);
+    }
+    if (now < release.installAt || release.attempts >= 2) continue;
+    if (!(yield* isEligible)) return;
+    const finishedAt = next.updateState?.finishedAt;
+    yield* runner
+      .updateProvider({
+        provider: next.driver,
+        instanceId,
+        // Only the release that waited out its day. An installer that names no version before
+        // installing is trusted with the one checked here.
+        canStart: (version) =>
+          version === null || version.replace(/^v/, "") === latest.replace(/^v/, "")
+            ? isEligible
+            : Effect.succeed(false),
+      })
+      .pipe(Effect.ignore);
+    // A dropped update puts back the state it replaced, so only a finished attempt counts.
+    const after = (yield* registry.getProviders).find((p) => p.instanceId === instanceId);
+    if (after?.updateState?.finishedAt !== finishedAt) {
+      release.attempts += 1;
+      release.installAt = now + DAY_MS;
+    }
+  }
+});
 
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
-    const registry = yield* ProviderRegistry.ProviderRegistry;
-    const runner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
-    // Unknown until the agent-work watcher reads the threads.
-    const activeInstanceIds = yield* Ref.make<ReadonlySet<ProviderInstanceId> | null>(null);
-    const wake = yield* Queue.sliding<void>(1);
-    const poke = Queue.offer(wake, undefined).pipe(Effect.asVoid);
-    // A failed update waits for a newer release or a manual retry instead of looping.
-    const attempted = new Map<ProviderInstanceId, string>();
-
-    yield* watchAgentWork("provider auto-update", Effect.never, (instanceIds) =>
-      Ref.set(activeInstanceIds, instanceIds).pipe(Effect.andThen(poke)),
-    );
-    yield* forkParked(Stream.runForEach(registry.streamChanges, () => poke));
-
-    const updateNext = Effect.gen(function* () {
-      const active = yield* Ref.get(activeInstanceIds);
-      if (active === null) return;
-      const provider = nextAutoUpdate({
-        providers: yield* registry.getProviders,
-        activeInstanceIds: active,
-        attempted,
-      });
-      if (provider === undefined) return;
-      const latestVersion = provider.versionAdvisory?.latestVersion ?? "";
-      attempted.set(provider.instanceId, latestVersion);
-      yield* Effect.logInfo("updating provider while none of its threads are working", {
-        instanceId: provider.instanceId,
-        driver: provider.driver,
-        from: provider.versionAdvisory?.currentVersion ?? null,
-        to: latestVersion,
-      });
-      yield* runner
-        .updateProvider({ provider: provider.driver, instanceId: provider.instanceId })
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("automatic provider update failed", {
-              instanceId: provider.instanceId,
-              error,
-            }),
+    // Every server publishes its work, whether or not its own automatic updates are on.
+    yield* KeepAwake.holdWhileWanted(
+      yield* KeepAwake.activeWork(KeepAwake.hasProviderWork),
+      // A lost lease is taken again at once; a lock directory that cannot be used is retried slowly.
+      Effect.scoped(Effect.flatMap(workLease(), ({ lost }) => lost)).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not hold provider work lease", { cause }).pipe(
+            Effect.andThen(Effect.sleep("1 minute")),
           ),
-        );
-      // Another provider may be waiting behind this one.
-      yield* poke;
-    });
-
-    yield* forkParked(Queue.take(wake).pipe(Effect.andThen(updateNext), Effect.forever));
+        ),
+        Effect.forever,
+      ),
+    ).pipe(forkParked);
+    const seen: SeenReleases = new Map();
+    // The first pass waits out startup's provider probes; later ones run every 30 minutes.
+    yield* Effect.sleep("5 minutes").pipe(
+      Effect.andThen(
+        sweep(machineHasWork(), seen).pipe(
+          Effect.catchCause((cause) => Effect.logWarning("Provider auto-update failed", { cause })),
+          Effect.andThen(Effect.sleep("30 minutes")),
+          Effect.forever,
+        ),
+      ),
+      forkParked,
+    );
   }),
-).pipe(Layer.provide(ProviderMaintenanceRunner.layer));
+);

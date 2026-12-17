@@ -18,6 +18,7 @@ export interface T3CodeToolAvailability {
   readonly nativeSubagents?: boolean;
   /** Settings → T3 tools switched off; their instructions are left out. */
   readonly disabledAgentFeatures?: DisabledAgentFeatures | undefined;
+  readonly homeWidgets?: boolean;
 }
 
 const normalizeAvailability = (
@@ -63,6 +64,7 @@ export function buildCodexAdditionalContext(
     ...Object.fromEntries(
       t3CodeOrchestrationSections(availability.nativeSubagents, disabledAgentFeatures, {
         themeRouting: true,
+        widgetRouting: availability.homeWidgets === true,
       }).map((section, index) => [
         `t3_code_orchestration_${String(index + 1).padStart(2, "0")}`,
         { kind: "application" as const, value: section },

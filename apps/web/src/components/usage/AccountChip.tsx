@@ -1,6 +1,6 @@
 import { cn } from "../../lib/utils";
 
-function accountInitials(email: string): string {
+export function accountInitials(email: string): string {
   const [local = "", domain = ""] = email.split("@");
   return `${local[0] ?? ""}${domain[0] ?? ""}`.toUpperCase() || "?";
 }
@@ -19,7 +19,7 @@ export function AccountChip({
   className,
 }: {
   readonly email: string | undefined;
-  readonly image: string | undefined;
+  readonly image?: string | undefined;
   readonly className?: string;
 }) {
   if (image) {

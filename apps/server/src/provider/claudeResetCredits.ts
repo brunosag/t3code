@@ -12,7 +12,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import { scopedWindowId } from "./claudeUsageLimits.ts";
+import { claudeScopedWindowId } from "@t3tools/shared/usageLimits";
 
 const API_BASE = "https://api.anthropic.com";
 const PROGRAM = "cedar_ember";
@@ -121,7 +121,7 @@ const RESET_KINDS = {
     label: "Fable reset",
     description:
       "Refills your Fable allowance and gives back what Fable used on your weekly limit. It doesn't reset your whole week.",
-    refills: [scopedWindowId("Fable"), "seven_day"],
+    refills: [claudeScopedWindowId("Fable"), "seven_day"],
   },
   full: {
     label: "Full reset",
