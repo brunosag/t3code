@@ -139,7 +139,8 @@ function DialogPopup({
           bottomStickOnMobile && DIALOG_MOBILE_SHEET_CLASS,
           className,
         )}
-        data-slot="dialog-popup"
+        // Media is a bare stage, not a dialog surface; themes that style dialogs must not frame it.
+        data-slot={variant === "media" ? "media-dialog-popup" : "dialog-popup"}
         initialFocus={initialFocus}
         render={renderRetainedPopup}
         {...props}
