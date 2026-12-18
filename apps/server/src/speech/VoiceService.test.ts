@@ -1,5 +1,3 @@
-import * as NodeOS from "node:os";
-
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -12,6 +10,9 @@ import { vi } from "vite-plus/test";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VoiceService from "./VoiceService.ts";
+
+// The service's address off the VPS is its tailnet port; tests name the loopback one.
+process.env.T3CODE_VOICE_URL = "http://127.0.0.1:8750";
 
 const claude = (base: string, token: string) => ({
   driver: ProviderDriverKind.make("claudeAgent"),
@@ -46,12 +47,7 @@ it.effect("scripts a reply with the host's Gemini key and the key of its local C
       .pipe(Effect.provideService(FetchHttpClient.Fetch, voice));
     expect(parts).toEqual(["Hi."]);
     const [url, init] = voice.mock.calls[0]!;
-    // Loopback on the VPS, the VPS's tailnet port anywhere else.
-    expect(String(url)).toBe(
-      NodeOS.hostname() === "vps"
-        ? "http://127.0.0.1:8750/script"
-        : "https://vps.tailcf3a8a.ts.net:8751/script",
-    );
+    expect(String(url)).toBe("http://127.0.0.1:8750/script");
     const headers = new Headers(init?.headers);
     expect(headers.get("x-goog-api-key")).toBe("gemini-key");
     expect(headers.get("x-pool-key")).toBe("pool-key");

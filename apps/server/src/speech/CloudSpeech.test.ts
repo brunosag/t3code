@@ -18,6 +18,9 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
 import * as VoiceService from "./VoiceService.ts";
 
+// The service's address off the VPS is its tailnet port; tests name the loopback one.
+process.env.T3CODE_VOICE_URL = "http://127.0.0.1:8750";
+
 /** The voice service beside the server, with an empty shared dictionary; the rest goes `upstream`. */
 const withVoiceService =
   (upstream: typeof fetch): typeof fetch =>
