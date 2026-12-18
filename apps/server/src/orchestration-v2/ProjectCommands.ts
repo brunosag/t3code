@@ -229,8 +229,17 @@ export function planProjectCommand(input: {
             ? {}
             : { defaultThreadEnvMode: command.defaultThreadEnvMode }),
           ...(command.autoPull === undefined ? {} : { autoPull: command.autoPull }),
-          ...(command.faviconPath === undefined ? {} : { faviconPath: command.faviconPath }),
-          ...(command.projectIcon === undefined ? {} : { projectIcon: command.projectIcon }),
+          // A project shows one icon: choosing a favicon or an override clears the other.
+          ...(command.faviconPath === undefined
+            ? command.projectIcon
+              ? { faviconPath: null }
+              : {}
+            : { faviconPath: command.faviconPath }),
+          ...(command.projectIcon === undefined
+            ? command.faviconPath
+              ? { projectIcon: null }
+              : {}
+            : { projectIcon: command.projectIcon }),
           ...(command.scripts === undefined ? {} : { scripts: command.scripts }),
           ...(command.trackedFolders === undefined
             ? {}

@@ -84,6 +84,29 @@ describe("planProjectCommand", () => {
     assert.notProperty(untouched, "archivedAt");
   });
 
+  it("keeps one icon: choosing a favicon or an override clears the other", () => {
+    const update = (change: Partial<Pick<ProjectRow, "faviconPath" | "projectIcon">>) =>
+      payloadOf(
+        plan(
+          {
+            type: "project.meta.update",
+            commandId: CommandId.make("cmd-icon"),
+            projectId,
+            ...change,
+          },
+          { project: row() },
+        ),
+      );
+    const cap = { kind: "lucide", name: "graduation-cap", color: "blue" } as const;
+    assert.deepInclude(update({ faviconPath: "icon.svg" }), {
+      faviconPath: "icon.svg",
+      projectIcon: null,
+    });
+    assert.deepInclude(update({ projectIcon: cap }), { faviconPath: null, projectIcon: cap });
+    const cleared = update({ projectIcon: null });
+    assert.notProperty(cleared, "faviconPath");
+  });
+
   it("rejects a workspace root held by another active project", () => {
     const owner = row({
       projectId: ProjectId.make("project-existing"),
