@@ -154,7 +154,7 @@ function SelectPopup({
           </SelectPrimitive.ScrollUpArrow>
           <div
             className={cn(
-              "floating-glass relative h-full rounded-lg shadow-(--float-shadow-lg)",
+              "floating-glass relative h-full rounded-[inherit] shadow-(--float-shadow-lg)",
               POPUP_INNER_MOTION_CLASS,
               matchTriggerWidth && "min-w-(--anchor-width)",
             )}

@@ -37,6 +37,14 @@ for token in "--motion-quick: 120ms" "--motion-normal: 200ms" "--motion-slow: 28
   }
 done
 
+# Tutor's look is the app's own: its palette paints the default appearance and its rules end index.css.
+grep -qF "TUTOR_THEME_COLORS" apps/web/src/themePalette.ts &&
+  grep -qF "root.dataset.themeId = STANDARD_THEME_ID" apps/web/src/themePalette.ts &&
+  grep -qF 'border-radius: 1.75rem !important' apps/web/src/index.css || {
+  echo "fork-check: the default appearance must stay Tutor's built-in look (themePalette.ts, index.css)" >&2
+  exit 1
+}
+
 # The deploy sets FORK_CHECK_SINCE to the last commit these checks passed on, and the tests
 # cover only what changed since. Vitest reruns everything for package.json and Vite configs;
 # the lockfile, patches and this script, which its module graph misses, rerun everything here.

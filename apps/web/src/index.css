@@ -107,7 +107,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    * Compact UI geometry. Keep these values semantic so sidebar, palette,
    * tooltip, and toolbar controls cannot quietly drift apart.
    */
-  --control-radius: 0.5rem;
+  /* Tutor: one-line rows and compact controls are fully round, like the send button. */
+  --control-radius: 9999px;
   --sidebar-content-inset: 0.5rem;
   --sidebar-control-gap: 0.5rem;
   --sidebar-icon-color: color-mix(
@@ -147,6 +148,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     0 1px 2px -1px rgb(0 0 0 / 0.05), 0 6px 16px -4px rgb(0 0 0 / 0.07),
     0 18px 44px -12px rgb(0 0 0 / 0.09);
   --float-radius: calc(var(--radius) * 2.2);
+  --dialog-radius: calc(var(--radius) * 2.6);
   --desktop-window-right-resize-inset: 0px;
   --workspace-topbar-height: 60px;
   --workspace-controls-top: 0px;
@@ -213,8 +215,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    the variables and Settings -> Appearance can override them at runtime. The
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
-  --font-sans:
-    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-mono:
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -1293,7 +1294,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
 :root {
   color-scheme: light;
-  --radius: 0.5rem;
+  /* Tutor: one radius scale, so nested corners stay concentric. */
+  --radius: 0.625rem;
   --background: var(--color-zinc-25);
   --app-chrome-background: var(--background);
   --toolbar-background: var(--app-chrome-background);
@@ -2954,4 +2956,264 @@ code {
 
 .messages-timeline-scroll:focus-visible {
   outline: none;
+}
+
+/*
+ * Fork: Tutor's look, the app's own (it was the user's "Tutor" theme). A dim page with
+ * lifted chrome, wide soft shadows and Inter throughout; corners on Tutor's scale. These
+ * rules sit outside Tailwind's layers, so they win over component utilities.
+ */
+:root {
+  --chat-reply-foreground: #0a0a0a;
+  --scrollbar-thumb-quiet: #d4d4d4;
+
+  @variant dark {
+    --chat-reply-foreground: #ededed;
+    --scrollbar-thumb-quiet: #2a2a2a;
+  }
+}
+/* Tutor's reading column, unless Wide or Full is chosen in Settings. */
+:root:not([data-chat-width="wide"]):not([data-chat-width="full"]) {
+  --chat-content-max-width: 42rem;
+}
+body {
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Header: no bar; the conversation runs to the top. */
+[data-chat-header] {
+  background: transparent !important;
+  border-bottom-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Composer: a lifted pill-cornered card. */
+[data-slot="composer-host"] {
+  box-shadow: var(--float-shadow-lg) !important;
+}
+/* An attached drawer (question, approval, notice) sits inside the card but is narrower: shadow the drawer and the card separately so the shadow follows each. */
+[data-slot="composer-host"]:has([data-composer-banner-surface="attached"]) {
+  box-shadow: none !important;
+}
+[data-slot="composer-host"]:has([data-composer-banner-surface="attached"])
+  [data-chat-composer-main-surface],
+[data-slot="composer-host"]:has([data-composer-banner-surface="attached"])
+  [data-composer-banner-surface="attached"]::before {
+  box-shadow: var(--float-shadow-lg) !important;
+}
+/* Every layer of the composer (glass backdrop, outline, surfaces) takes the same corner. */
+[data-slot="composer-shell"]::before,
+[data-slot="composer-host"],
+[data-slot="composer-host"]::before,
+[data-slot="composer-host"]::after,
+[data-chat-composer-main-surface],
+[data-chat-composer-main-surface]::after,
+[data-chat-composer-surface] {
+  border-radius: 1.75rem !important;
+}
+[data-slot="composer-host"]::after {
+  border-color: var(--float-edge) !important;
+  box-shadow: none !important;
+}
+
+/* Messages: grey rounded bubble for you, plain white reading text for the agent. */
+[data-user-message-bubble] {
+  border-color: transparent !important;
+  font-size: 14px;
+  line-height: 1.6;
+}
+/* Replies only: thinking previews render inline markdown and stay muted. */
+div.chat-markdown {
+  color: var(--chat-reply-foreground);
+  text-wrap: pretty;
+}
+
+/* One weight everywhere: regular text; replies keep their own bold and headings. */
+:is(.font-normal, .font-medium, .font-semibold):not(.chat-markdown *) {
+  font-weight: 400 !important;
+}
+.lucide {
+  stroke-width: 1.5;
+}
+
+/* Thin quiet scrollbars. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb-quiet);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+
+/* Corners: Tutor's scale. With a 10px base, T3's steps land on Tutor's (6, 8, 10, 14, 18px); the rules below give each kind of element the step Tutor uses. */
+[data-slot="button"]:not([data-slot="group"] > *),
+[data-slot="button"]:not([data-slot="group"] > *)::before {
+  border-radius: 9999px !important;
+}
+[data-slot="input-control"],
+[data-slot="input-group"],
+[data-slot="select-trigger"],
+[data-slot="number-field-group"],
+[data-slot="toggle-group"] {
+  border-radius: var(--float-radius) !important;
+}
+:is(
+  [data-slot="input-control"],
+  [data-slot="select-trigger"],
+  [data-slot="input-group"],
+  [data-slot="number-field-group"]
+)::before {
+  border-radius: calc(var(--float-radius) - 1px) !important;
+}
+[data-slot="textarea-control"] {
+  border-radius: var(--radius-2xl) !important;
+}
+[data-slot="textarea-control"]::before {
+  border-radius: calc(var(--radius-2xl) - 1px) !important;
+}
+[data-slot="toggle"] {
+  border-radius: var(--radius-2xl) !important;
+}
+/* Menus and popovers: 22px, with items concentric inside their 4px padding. */
+:is(
+  [data-slot="menu-popup"],
+  [data-slot="select-popup"],
+  [data-slot="combobox-popup"],
+  [data-slot="autocomplete-popup"],
+  [data-slot="popover-popup"],
+  [data-slot="preview-card-popup"],
+  [data-thread-details-card]
+),
+:is(
+  [data-slot="menu-popup"],
+  [data-slot="select-popup"],
+  [data-slot="combobox-popup"],
+  [data-slot="autocomplete-popup"],
+  [data-slot="popover-popup"],
+  [data-slot="preview-card-popup"],
+  [data-thread-details-card]
+)::before {
+  border-radius: var(--float-radius) !important;
+}
+:is(
+  [data-slot="menu-item"],
+  [data-slot="menu-checkbox-item"],
+  [data-slot="menu-radio-item"],
+  [data-slot="menu-sub-trigger"],
+  [data-slot="select-item"],
+  [data-slot="combobox-item"],
+  [data-slot="autocomplete-item"],
+  [data-slot="command-item"]
+) {
+  border-radius: var(--radius-2xl) !important;
+}
+/* Dialogs and sheets: 26px. */
+:is(
+  [data-slot="dialog-popup"],
+  [data-slot="alert-dialog-popup"],
+  [data-slot="command-dialog-popup"],
+  [data-slot="sheet-popup"]
+),
+:is(
+  [data-slot="dialog-popup"],
+  [data-slot="alert-dialog-popup"],
+  [data-slot="command-dialog-popup"],
+  [data-slot="sheet-popup"]
+)::before {
+  border-radius: var(--dialog-radius) !important;
+}
+:is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"], [data-slot="command-footer"]) {
+  border-bottom-left-radius: calc(var(--dialog-radius) - 1px) !important;
+  border-bottom-right-radius: calc(var(--dialog-radius) - 1px) !important;
+}
+/* Header panel toggles are round icon buttons like the rest. */
+[data-panel-layout-controls] button {
+  border-radius: 9999px !important;
+}
+[data-slot="tooltip-popup"],
+[data-slot="tooltip-popup"]::before {
+  border-radius: var(--radius-xl) !important;
+}
+[data-slot="toast-popup"],
+[data-slot="toast-popup"]::before {
+  border-radius: var(--radius-2xl) !important;
+}
+/* Thread rows take Tutor's 14px row corner; your messages sit in its rounder bubble. */
+:is(.group\/sidebar-row, [data-sidebar-row]) {
+  border-radius: var(--radius-xl) !important;
+}
+/* Selected rows are a fill only, as in Tutor: no outline except the keyboard focus ring. */
+:is(.group\/sidebar-row, [data-sidebar-row]):not(:focus-visible) {
+  box-shadow: none !important;
+}
+/* Every row in the sidebar's lists shares that corner, as in Tutor; only its header and footer icons stay round. */
+[data-slot="sidebar-content"] {
+  --control-radius: var(--radius-xl);
+}
+[data-user-message-bubble] {
+  border-radius: var(--float-radius);
+}
+[data-user-message-bubble].rounded-tr-md {
+  border-top-right-radius: var(--radius-md);
+}
+[data-user-message-bubble].rounded-br-md {
+  border-bottom-right-radius: var(--radius-md);
+}
+/* Details card rows are one line: fully round. */
+[data-thread-details-card] .rounded-lg {
+  border-radius: var(--control-radius) !important;
+}
+[data-thread-details-card] .rounded-s-lg {
+  border-start-start-radius: var(--control-radius) !important;
+  border-end-start-radius: var(--control-radius) !important;
+}
+[data-thread-details-card] .rounded-e-lg {
+  border-start-end-radius: var(--control-radius) !important;
+  border-end-end-radius: var(--control-radius) !important;
+}
+/* Inner layers of floating panels follow their corner; any choice row inside one is an item. */
+:is(
+  [data-slot="popover-viewport"],
+  [data-slot="select-list"],
+  [data-slot="combobox-list"],
+  [data-slot="autocomplete-list"]
+) {
+  border-radius: calc(var(--float-radius) - 1px) !important;
+}
+:is(
+    [data-slot="menu-popup"],
+    [data-slot="select-popup"],
+    [data-slot="combobox-popup"],
+    [data-slot="autocomplete-popup"],
+    [data-slot="popover-popup"]
+  )
+  :is(
+    [role="option"],
+    [role="menuitem"],
+    [role="menuitemradio"],
+    [role="menuitemcheckbox"],
+    [role="radio"],
+    [data-favorite-model],
+    [data-effort-row]
+  ) {
+  border-radius: var(--radius-2xl) !important;
+}
+/* Cards like Tutor's; one-line sidebar-style rows fully round. */
+[data-slot="settings-group"] {
+  border-radius: var(--radius-2xl) !important;
+}
+.hover\:bg-sidebar-row-hover.rounded-md {
+  border-radius: var(--control-radius) !important;
+}
+/* Right-click menus. */
+[data-context-menu],
+[data-context-menu]::before {
+  border-radius: var(--float-radius) !important;
+}
+[data-context-menu] [role="menuitem"] {
+  border-radius: var(--radius-2xl) !important;
 }
