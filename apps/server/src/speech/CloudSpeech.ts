@@ -24,7 +24,6 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -33,68 +32,67 @@ import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import { applySpeechAliases, speechRecognitionWords } from "./customWords.ts";
 import { removeSpeechFillerWords } from "./fillerWords.ts";
 import { decodeSpeechPcm, SpeechInvalidAudioError } from "./SpeechService.ts";
+import * as VoiceService from "./VoiceService.ts";
 
 const endpoints = {
   openai: { url: "https://api.openai.com/v1/audio/transcriptions", model: "gpt-transcribe" },
   xai: { url: "https://api.x.ai/v1/stt", model: "grok-voice-transcribe-2.0" },
   openrouter: { url: "https://openrouter.ai/api/v1/audio/transcriptions" },
 };
-const NEON_TRANSCRIPTION_URL =
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent";
-const GeminiError = Schema.Struct({
-  error: Schema.Struct({
-    status: Schema.optional(Schema.String),
-    details: Schema.optional(
-      Schema.Array(Schema.Struct({ reason: Schema.optional(Schema.String) })),
-    ),
-  }),
-});
-const decodeGeminiError = Schema.decodeUnknownOption(Schema.fromJsonString(GeminiError));
-
 function rejectionReason(
   provider: CloudSpeechProvider,
   status: number,
-  body: string,
 ): CloudSpeechError["reason"] {
-  // Gemini reports an invalid key as a 400 and names the cause in its error body.
-  const gemini =
-    provider === "neon"
-      ? Option.match(decodeGeminiError(body), {
-          onNone: (): ReadonlyArray<string | undefined> => [],
-          onSome: ({ error }) => [
-            error.status,
-            ...(error.details ?? []).map((detail) => detail.reason),
-          ],
-        })
-      : [];
-  return status === 429 || gemini.includes("RESOURCE_EXHAUSTED")
+  return status === 429
     ? "rate-limit"
-    : [401, 402, 403].includes(status) || gemini.includes("API_KEY_INVALID")
+    : [401, 402, 403].includes(status)
       ? "rejected-key"
-      : status === 404 && (provider === "openrouter" || provider === "neon")
+      : status === 404 && provider === "openrouter"
         ? "model-unavailable"
         : "unavailable";
 }
-const NeonResponse = Schema.Struct({
-  candidates: Schema.optional(
-    Schema.Array(
-      Schema.Struct({
-        content: Schema.optional(
-          Schema.Struct({
-            parts: Schema.optional(
-              Schema.Array(
-                Schema.Struct({
-                  text: Schema.optional(Schema.String),
-                  thought: Schema.optional(Schema.Boolean),
-                }),
-              ),
-            ),
-          }),
-        ),
-      }),
+
+/** The voice service's refusals, as the cloud providers' own. */
+const neonReason = (reason: VoiceService.VoiceServiceError["reason"]): CloudSpeechError["reason"] =>
+  reason === "rejected-key" ||
+  reason === "rate-limit" ||
+  reason === "model-unavailable" ||
+  reason === "missing-key"
+    ? reason
+    : "unavailable";
+
+/**
+ * What Neon hears a recording with besides the shared dictionary: the project's name, and a line
+ * only for an option the user turned on. The service keeps the prompt short; T3 adds no subject.
+ */
+function neonRequest(language: string, options: SpeechTranscriptionOptions) {
+  const cue = options.speechCorrectionWord?.trim() ?? "";
+  const context = [
+    ...(options.speechTranslateToEnglish ? ["Write the transcript translated into English."] : []),
+    ...(cue
+      ? [`When the speaker says "${cue}", keep that word exactly as said: a later step acts on it.`]
+      : []),
+  ];
+  const known = new Set([cue.toLowerCase()]);
+  const terms = [
+    ...(options.speechHints ?? []).map((term) => ({ term })),
+    // Clients from before the shared dictionary still send their own lists.
+    ...options.speechCustomWords.map(({ term, aliases }) =>
+      aliases.length ? { term, hint: `may sound like: ${aliases.join(", ")}` } : { term },
     ),
-  ),
-});
+  ].filter(({ term }) => {
+    const key = term.toLowerCase();
+    if (known.has(key)) return false;
+    known.add(key);
+    return true;
+  });
+  return {
+    terms,
+    context,
+    language: options.speechTranslateToEnglish || language === "auto" ? undefined : language,
+  };
+}
+
 const OPENROUTER_CATALOG_URL =
   "https://openrouter.ai/api/v1/models?output_modalities=transcription&zdr=true";
 const isApiKey = Schema.is(CloudSpeechApiKey);
@@ -142,36 +140,6 @@ function openRouterBody(model: string, audio: ArrayBuffer, language: string) {
   });
 }
 
-/** Shin's clean-verbatim instructions, with T3's vocabulary in place of Shin's dictionary. */
-function neonTranscriptionPrompt(language: string, options: SpeechTranscriptionOptions) {
-  const lines = [
-    options.speechTranslateToEnglish
-      ? "Transcribe this dictated message in clean verbatim, translated into English."
-      : language === "auto"
-        ? "Transcribe this dictated message in clean verbatim, in the language spoken."
-        : `Transcribe this dictated message in clean verbatim. The speaker speaks ${new Intl.DisplayNames(["en"], { type: "language" }).of(language) ?? language}.`,
-    "Rules:",
-    '- Keep the speaker\'s natural voice, casual wording, and conversational expressions ("you know", "I don\'t know", "right?"). Do NOT rewrite sentences into formal prose or summarize.',
-    '- Clean up speech disfluencies: remove stutters, repeated words ("on a on a" -> "on a", "and and" -> "and"), and cut-off false starts.',
-    '- Use clean punctuation, standard spellings ("because" not "cuz"), and paragraph breaks where the topic shifts.',
-    "- If the recording contains no intelligible speech (only silence or background noise), output an empty string.",
-  ];
-  if (options.speechCorrectionWord)
-    lines.push(
-      `- When the speaker says "${options.speechCorrectionWord}", keep that word exactly as said: a later step acts on it.`,
-    );
-  const vocabulary = [
-    ...(options.speechHints ?? []).map((term) => `  - ${term}`),
-    ...options.speechCustomWords.map(({ term, aliases }) =>
-      aliases.length ? `  - ${term} (may sound like: ${aliases.join(", ")})` : `  - ${term}`,
-    ),
-  ];
-  if (vocabulary.length)
-    lines.push("- Personal vocabulary (use these exact spellings when spoken):", ...vocabulary);
-  lines.push("Output only the transcript text, nothing else.");
-  return lines.join("\n");
-}
-
 export class CloudSpeech extends Context.Service<
   CloudSpeech,
   {
@@ -200,6 +168,7 @@ export const layer = Layer.effect(
     const settings = yield* ServerSettings.ServerSettingsService;
     const resolver = yield* SecretResolver.SecretResolver;
     const http = yield* HttpClient.HttpClient;
+    const voice = yield* VoiceService.VoiceService;
     const scope = yield* Effect.scope;
     const credential = (provider: CloudSpeechProvider) =>
       settings.getSettings.pipe(
@@ -302,36 +271,36 @@ export const layer = Layer.effect(
           Effect.mapError(unreadable),
         );
         if (!isApiKey(key)) return yield* unreadable();
+        if (provider === "neon") {
+          const current = yield* credential(provider);
+          if (!current || !sameCredential(source, current))
+            return yield* new CloudSpeechError({
+              provider,
+              reason: current ? "key-changed" : "missing-key",
+            });
+          // The service asks for clean verbatim, so T3's filler-word pass would only undo it.
+          return yield* voice
+            .transcribe({
+              wav: encodeSpeechWav(wavInput),
+              geminiKey: key,
+              ...neonRequest(language, options),
+            })
+            .pipe(
+              Effect.tapError((error) => Effect.logWarning("Neon transcription failed", error)),
+              Effect.mapError(
+                (error) => new CloudSpeechError({ provider, reason: neonReason(error.reason) }),
+              ),
+            );
+        }
         const audio = encodeSpeechWav(wavInput).buffer;
-        const request =
-          provider === "neon"
-            ? HttpClientRequest.post(NEON_TRANSCRIPTION_URL).pipe(
-                HttpClientRequest.setHeader("x-goog-api-key", key),
-                HttpClientRequest.bodyJsonUnsafe({
-                  contents: [
-                    {
-                      role: "user",
-                      parts: [
-                        {
-                          inlineData: {
-                            mimeType: "audio/wav",
-                            data: Buffer.from(audio).toString("base64"),
-                          },
-                        },
-                        { text: neonTranscriptionPrompt(language, options) },
-                      ],
-                    },
-                  ],
-                  // Low thinking, as Shin transcribes its voice notes.
-                  generationConfig: { temperature: 0, thinkingConfig: { thinkingLevel: "low" } },
-                }),
-              )
-            : HttpClientRequest.post(endpoints[provider].url).pipe(
-                HttpClientRequest.bearerToken(Redacted.make(key)),
-                provider === "openrouter"
-                  ? openRouterBody(model!, audio, language)
-                  : audioBody(provider, audio, language, options),
-              );
+        const words = yield* voice.withDictionary(options.speechCustomWords);
+        const shared = { ...options, speechCustomWords: words };
+        const request = HttpClientRequest.post(endpoints[provider].url).pipe(
+          HttpClientRequest.bearerToken(Redacted.make(key)),
+          provider === "openrouter"
+            ? openRouterBody(model!, audio, language)
+            : audioBody(provider, audio, language, shared),
+        );
         const unavailable = () => new CloudSpeechError({ provider, reason: "unavailable" });
         // A catalog fetch or vault lookup may have outlived the credential it started with.
         const current = yield* credential(provider);
@@ -341,23 +310,11 @@ export const layer = Layer.effect(
             reason: current ? "key-changed" : "missing-key",
           });
         const response = yield* execute(request).pipe(Effect.mapError(unavailable));
-        // Gemini names its refusal in the body, read after the deadline below so it cannot cost the reason.
         if (response.status < 200 || response.status >= 300) return { rejected: response } as const;
-        if (provider === "neon") {
-          const { candidates } = yield* HttpClientResponse.schemaBodyJson(NeonResponse)(
-            response,
-          ).pipe(Effect.mapError(unavailable));
-          // The prompt already asks for clean verbatim, so T3's filler-word pass would only undo it.
-          return (candidates?.[0]?.content?.parts ?? [])
-            .filter((part) => !part.thought)
-            .map((part) => part.text ?? "")
-            .join("")
-            .trim();
-        }
         const { text } = yield* HttpClientResponse.schemaBodyJson(
           EnvironmentSpeechTranscriptionResult,
         )(response).pipe(Effect.mapError(unavailable));
-        const corrected = applySpeechAliases(text, options.speechCustomWords);
+        const corrected = applySpeechAliases(text, words);
         return (
           options.speechRemoveFillerWords
             ? removeSpeechFillerWords(corrected, language, options.speechCorrectionWord)
@@ -367,23 +324,18 @@ export const layer = Layer.effect(
       (effect, provider) =>
         effect.pipe(
           Effect.timeoutOrElse({
-            duration: "2 minutes",
+            // The voice service may hear a recording Gemini refused with its local model.
+            duration: provider === "neon" ? "6 minutes" : "2 minutes",
             orElse: () => Effect.fail(new CloudSpeechError({ provider, reason: "unavailable" })),
           }),
           Effect.filterOrElse(
             (result) => typeof result === "string",
             ({ rejected }) =>
-              rejected.text.pipe(
-                Effect.timeout("2 seconds"),
-                Effect.orElseSucceed(() => ""),
-                Effect.flatMap((body) =>
-                  Effect.fail(
-                    new CloudSpeechError({
-                      provider,
-                      reason: rejectionReason(provider, rejected.status, body),
-                    }),
-                  ),
-                ),
+              Effect.fail(
+                new CloudSpeechError({
+                  provider,
+                  reason: rejectionReason(provider, rejected.status),
+                }),
               ),
           ),
         ),

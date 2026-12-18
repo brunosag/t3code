@@ -646,31 +646,6 @@ it.each([{ tier: "cpu", legacy: false }] as const)(
   },
 );
 
-it("keeps punctuation in a saved dictionary term and its alias", async () => {
-  const previous = getClientSettings();
-  using cleanup = new DisposableStack();
-  cleanup.defer(() => __setClientSettingsForTests(previous));
-  __setClientSettingsForTests({ ...previous, speechCustomWords: [] });
-  await using screen = await render(
-    <SettingsScopeProvider search={{}} onChange={() => {}}>
-      <VoiceSettingsPanel />
-    </SettingsScopeProvider>,
-  );
-  await userEvent.type(
-    screen.getByRole("textbox", { name: "Add a word or phrase to the dictionary" }),
-    "O'Reilly{Enter}",
-  );
-  expect(getClientSettings().speechCustomWords[0]?.term).toBe("O'Reilly");
-  await userEvent.click(screen.getByRole("button", { name: "Add an alias for O'Reilly" }));
-  await userEvent.type(
-    screen.getByRole("textbox", { name: "Alias for O'Reilly" }),
-    '"Oh Really"{Enter}',
-  );
-  expect(getClientSettings().speechCustomWords).toEqual([
-    { term: "O'Reilly", aliases: ['"Oh Really"'] },
-  ]);
-});
-
 it("records from the first connected microphone in the saved order", async () => {
   const previous = getClientSettings();
   using cleanup = new DisposableStack();

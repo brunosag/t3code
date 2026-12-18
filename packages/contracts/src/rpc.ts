@@ -216,6 +216,9 @@ import {
   SpeechSynthesisError,
   SpeechSynthesisEvent,
   SpeechSynthesisInput,
+  VoiceSettings,
+  VoiceSettingsError,
+  VoiceSettingsPatch,
 } from "./speechSynthesis.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
@@ -763,6 +766,8 @@ export const WS_METHODS = {
   // Speech methods
   speechSynthesize: "speech.synthesize",
   speechGeminiVoices: "speech.geminiVoices",
+  speechVoiceSettings: "speech.voiceSettings",
+  speechUpdateVoiceSettings: "speech.updateVoiceSettings",
 
   // Pull request methods
   pullRequestsList: "pullRequests.list",
@@ -1458,6 +1463,18 @@ const WsSpeechGeminiVoicesRpc = Rpc.make(WS_METHODS.speechGeminiVoices, {
   payload: Schema.Struct({}),
   success: GeminiVoiceLibrary,
   error: Schema.Union([GeminiVoiceLibraryError, EnvironmentAuthorizationError]),
+});
+
+const WsSpeechVoiceSettingsRpc = Rpc.make(WS_METHODS.speechVoiceSettings, {
+  payload: Schema.Struct({}),
+  success: VoiceSettings,
+  error: Schema.Union([VoiceSettingsError, EnvironmentAuthorizationError]),
+});
+
+const WsSpeechUpdateVoiceSettingsRpc = Rpc.make(WS_METHODS.speechUpdateVoiceSettings, {
+  payload: VoiceSettingsPatch,
+  success: VoiceSettings,
+  error: Schema.Union([VoiceSettingsError, EnvironmentAuthorizationError]),
 });
 
 const WsServerReportClientActivityRpc = Rpc.make(WS_METHODS.serverReportClientActivity, {
@@ -2982,6 +2999,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsCloudInstallRelayClientRpc,
   WsSpeechSynthesizeRpc,
   WsSpeechGeminiVoicesRpc,
+  WsSpeechVoiceSettingsRpc,
+  WsSpeechUpdateVoiceSettingsRpc,
   WsPullRequestsListRpc,
   WsPullRequestsListStatsRpc,
   WsPullRequestsFilterOptionsRpc,

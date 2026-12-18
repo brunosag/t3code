@@ -670,9 +670,6 @@ export function applyServerSettingsPatch(
     ...(patch.speechPostProcessingModelSelection !== undefined
       ? { speechPostProcessingModelSelection: patch.speechPostProcessingModelSelection }
       : {}),
-    ...(patch.readAloudRewriteModelSelection !== undefined
-      ? { readAloudRewriteModelSelection: patch.readAloudRewriteModelSelection }
-      : {}),
     ...(patch.defaultProjectScripts !== undefined
       ? { defaultProjectScripts: patch.defaultProjectScripts }
       : {}),

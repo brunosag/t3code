@@ -1,6 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { ReadAloudGeminiSettings, ReadAloudVoiceSettings } from "./ReadAloudVoiceSettings";
-import { TaskModelRow } from "./TaskModelRow";
 import { TextGenerationFallbackRow } from "./TextGenerationFallbackRow";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
@@ -1489,17 +1488,6 @@ export function ChatSettingsPanel() {
       <SettingsSection id="read-aloud" title={gt`Read aloud`}>
         <ReadAloudVoiceSettings />
         <ReadAloudGeminiSettings />
-        <TaskModelRow
-          settingKey="readAloudRewriteModelSelection"
-          searchId="read-aloud-model"
-          title="Rewriting model"
-          description="Rewrites each reply for listening before it's read: code, paths, maths, symbols, tables and code blocks become what you'd say aloud. When disabled, replies are read with built-in rules."
-          switchLabel="Rewrite replies with a model before reading them"
-          notSavedTitle="Rewriting model not saved"
-          resolve={(settings) =>
-            settings.readAloudRewriteModelSelection ?? settings.textGenerationModelSelection
-          }
-        />
       </SettingsSection>
 
       <SettingsSection id="side-threads" title={gt`Subagents and side chats`}>

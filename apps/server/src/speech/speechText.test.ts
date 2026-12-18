@@ -5,7 +5,6 @@ import {
   encodeWav,
   prepareSpeechText,
   SPEECH_SAMPLE_RATE,
-  splitGeminiSpeechText,
   splitSpeechText,
 } from "./speechText.ts";
 
@@ -75,21 +74,6 @@ describe("encodeWav", () => {
     expect([0, 1, 2, 3].map((index) => view.getInt16(44 + index * 2, true))).toEqual([
       0, 32767, -32768, 32767,
     ]);
-  });
-});
-
-describe("splitGeminiSpeechText", () => {
-  it("packs a normal reply into one segment and splits only very long replies on sentence boundaries", () => {
-    const sentence = (index: number) => `Sentence ${index} explains the change clearly.`;
-    const medium = Array.from({ length: 40 }, (_, index) => sentence(index)).join(" ");
-    expect(splitGeminiSpeechText(medium)).toEqual([medium]);
-
-    const long = Array.from({ length: 120 }, (_, index) => sentence(index)).join(" ");
-    const segments = splitGeminiSpeechText(long, 1500);
-    expect(segments.length).toBeGreaterThan(2);
-    expect(segments.every((segment) => segment.length <= 1500)).toBe(true);
-    expect(segments.every((segment) => /^Sentence \d+ .*clearly\.$/.test(segment))).toBe(true);
-    expect(segments.join(" ")).toBe(long);
   });
 });
 

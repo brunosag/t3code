@@ -114,6 +114,7 @@ import {
   RelayClientInstallFailedError,
   SpeechSynthesisError,
   GeminiVoiceLibraryError,
+  VoiceSettingsError,
   type RelayClientInstallProgressEvent,
   type CompactServerConfig,
   type ResolvedKeybindingsConfig,
@@ -316,6 +317,7 @@ import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as SpeechSynthesis from "./speech/SpeechSynthesis.ts";
+import * as VoiceService from "./speech/VoiceService.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
@@ -3507,6 +3509,7 @@ const layerWsRpc = (
         const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
         const relayClient = yield* RelayClient.RelayClient;
         const speechSynthesis = yield* SpeechSynthesis.SpeechSynthesis;
+        const voiceService = yield* VoiceService.VoiceService;
         // Webhook URLs start agents; expose them only to operate-scoped sessions while keeping tasks readable.
         const withVisibleWebhookUrls = (result: ScheduledTaskListResult): ScheduledTaskListResult =>
           currentSession.scopes.includes(AuthOrchestrationOperateScope)
@@ -4436,13 +4439,6 @@ const layerWsRpc = (
           [WS_METHODS.speechSynthesize]: (input) =>
             speechSynthesis.synthesize(input).pipe(
               Stream.catchTags({
-                ReadAloudScriptError: (error) =>
-                  Stream.fail(
-                    new SpeechSynthesisError({
-                      reason: "wording",
-                      message: `Couldn't rewrite this reply for speech: ${error.detail}`,
-                    }),
-                  ),
                 SpeechModelDownloadError: () =>
                   Stream.fail(
                     new SpeechSynthesisError({
@@ -4460,11 +4456,30 @@ const layerWsRpc = (
                   ),
               }),
             ),
+          // Clients from before the shared voice list it here.
           [WS_METHODS.speechGeminiVoices]: (_input) =>
-            speechSynthesis.geminiVoices.pipe(
-              Effect.map((voices) => ({ voices })),
+            voiceService.settings.pipe(
+              Effect.map(({ voices }) => ({
+                voices: voices.map((voice) => ({
+                  voice: `gemini-${voice.id}` as const,
+                  name: voice.name,
+                  accent: voice.accent === "british" ? "British" : "American",
+                  languageCode: voice.accent === "british" ? "en-GB" : "en-US",
+                  gender: voice.gender,
+                  description: voice.detail,
+                  custom: false,
+                })),
+              })),
               Effect.mapError((error) => new GeminiVoiceLibraryError({ message: error.message })),
             ),
+          [WS_METHODS.speechVoiceSettings]: (_input) =>
+            voiceService.settings.pipe(
+              Effect.mapError((error) => new VoiceSettingsError({ message: error.message })),
+            ),
+          [WS_METHODS.speechUpdateVoiceSettings]: (input) =>
+            voiceService
+              .updateSettings(input)
+              .pipe(Effect.mapError((error) => new VoiceSettingsError({ message: error.message }))),
           [WS_METHODS.cloudInstallRelayClient]: (_input) =>
             Stream.callback<RelayClientInstallProgressEvent, RelayClientInstallFailedError>(
               (queue) =>

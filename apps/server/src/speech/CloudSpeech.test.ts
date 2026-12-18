@@ -1,18 +1,30 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, SecretProviderId } from "@t3tools/contracts";
+import {
+  DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+  SecretProviderId,
+  type SpeechTranscriptionOptions,
+} from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import * as TestClock from "effect/testing/TestClock";
 import { expect, vi } from "vite-plus/test";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
+import * as VoiceService from "./VoiceService.ts";
+
+/** The voice service beside the server, with an empty shared dictionary; the rest goes `upstream`. */
+const withVoiceService =
+  (upstream: typeof fetch): typeof fetch =>
+  async (input, init) =>
+    String(input).startsWith("http://127.0.0.1:8750/")
+      ? Response.json({ voice: "iapetus", dictionary: [] })
+      : upstream(input, init);
 
 it.effect.each(["openai", "xai"] as const)("sends only to %s using its own saved key", (provider) =>
   Effect.gen(function* () {
@@ -27,6 +39,7 @@ it.effect.each(["openai", "xai"] as const)("sends only to %s using its own saved
     const service = yield* CloudSpeech.CloudSpeech.pipe(
       Effect.provide(
         CloudSpeech.layer.pipe(
+          Layer.provide(VoiceService.layer),
           Layer.provide(FetchHttpClient.layer),
           Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
           Layer.provide(
@@ -55,7 +68,7 @@ it.effect.each(["openai", "xai"] as const)("sends only to %s using its own saved
           speechCustomWords: ["T3 Code", ...words].map((term) => ({ term, aliases: [] })),
           speechHints: ["Server"],
         })
-        .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, withVoiceService(upstream)));
     yield* service.setKey(provider === "openai" ? "xai" : "openai", Redacted.make("other"));
     expect((yield* Effect.flip(transcribe()))._tag).toBe("CloudSpeechError");
     yield* service.setKey(provider, Redacted.make("chosen"));
@@ -125,6 +138,7 @@ it.effect("uploads to OpenRouter only for a listed exact model, as zero-retentio
     const service = yield* CloudSpeech.CloudSpeech.pipe(
       Effect.provide(
         CloudSpeech.layer.pipe(
+          Layer.provide(VoiceService.layer),
           Layer.provide(SecretResolverLayer.layer),
           Layer.provide(NodeCrypto.layerSecureRandom),
           Layer.provide(NodeServices.layer),
@@ -143,7 +157,7 @@ it.effect("uploads to OpenRouter only for a listed exact model, as zero-retentio
           { ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, speechLanguage: "en" },
           model,
         )
-        .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, withVoiceService(upstream)));
     yield* service.setKey("openrouter", Redacted.make("router-key"));
     expect(yield* Effect.flip(transcribe(undefined))).toMatchObject({ provider: "openrouter" });
     upstream.mockResolvedValueOnce(new Response(null, { status: 503 }));
@@ -180,53 +194,70 @@ it.effect("uploads to OpenRouter only for a listed exact model, as zero-retentio
   }),
 );
 
-it.effect("transcribes with Gemini 4 Neon using the Gemini API key read aloud uses", () =>
+it.effect("transcribes with Gemini 4 Neon through the voice service, with the read aloud key", () =>
   Effect.gen(function* () {
     const upstream = vi.fn<typeof fetch>(async () =>
-      Response.json({
-        candidates: [
-          {
-            content: {
-              parts: [{ text: "thinking", thought: true }, { text: " Hello, T3 Code. " }],
-            },
-          },
-        ],
-      }),
+      Response.json({ text: " Hello, T3 Code. ", model: "gemini-4-neon", usage: [] }),
     );
     const service = yield* CloudSpeech.CloudSpeech;
     const settings = yield* ServerSettings.ServerSettingsService;
-    const transcribe = () =>
+    const transcribe = (options: Partial<SpeechTranscriptionOptions> = {}) =>
       service
         .transcribe("neon", new Uint8Array(new Float32Array([0, 0.5]).buffer), {
           ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
           speechCustomWords: [{ term: "T3 Code", aliases: ["tea three code"] }],
-          speechHints: ["genesis"],
+          speechHints: ["genesis", "sorry"],
+          ...options,
         })
         .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+    const sent = async (index: number) => {
+      const [url, init] = upstream.mock.calls[index]!;
+      return {
+        url: String(url),
+        key: new Headers(init?.headers).get("x-goog-api-key"),
+        body: JSON.parse(await new Response(init?.body).text()),
+      };
+    };
     expect(yield* Effect.flip(transcribe())).toMatchObject({ reason: "missing-key" });
     expect(upstream).not.toHaveBeenCalled();
     yield* service.setKey("neon", Redacted.make("gemini-key"));
     expect((yield* settings.getSettings).cloudSpeechCredentials.gemini).toBe("gemini-key");
     expect((yield* service.configured()).neon).toBe(true);
     expect(yield* transcribe()).toBe("Hello, T3 Code.");
-    const [url, init] = upstream.mock.calls[0]!;
-    expect(String(url)).toBe(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent",
-    );
-    const headers = new Headers(init?.headers);
-    expect(headers.get("x-goog-api-key")).toBe("gemini-key");
-    expect(headers.get("authorization")).toBeNull();
-    const body = JSON.parse(yield* Effect.promise(() => new Response(init?.body).text()));
-    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "low" });
-    const [audio, prompt] = body.contents[0].parts;
-    expect(audio.inlineData.mimeType).toBe("audio/wav");
-    expect(Buffer.from(audio.inlineData.data, "base64").toString("ascii", 0, 4)).toBe("RIFF");
-    expect(prompt.text).toContain("clean verbatim");
-    expect(prompt.text).toContain("  - genesis");
-    expect(prompt.text).toContain("  - T3 Code (may sound like: tea three code)");
+    const plain = yield* Effect.promise(() => sent(0));
+    expect(plain.url).toBe("http://127.0.0.1:8750/transcribe");
+    expect(plain.key).toBe("gemini-key");
+    expect(plain.body).toEqual({
+      audio: expect.any(String),
+      mime: "audio/wav",
+      terms: [
+        { term: "genesis" },
+        { term: "sorry" },
+        { term: "T3 Code", hint: "may sound like: tea three code" },
+      ],
+    });
+    expect(Buffer.from(plain.body.audio, "base64").toString("ascii", 0, 4)).toBe("RIFF");
+    // Only an option the user turned on adds context; the correction word is no term.
+    yield* transcribe({
+      speechLanguage: "pt",
+      speechTranslateToEnglish: true,
+      speechCorrectionWord: "sorry",
+      speechCustomWords: [],
+    });
+    const options = yield* Effect.promise(() => sent(1));
+    expect(options.body.terms).toEqual([{ term: "genesis" }]);
+    expect(options.body.language).toBeUndefined();
+    expect(options.body.context).toEqual([
+      "Write the transcript translated into English.",
+      'When the speaker says "sorry", keep that word exactly as said: a later step acts on it.',
+    ]);
+    yield* transcribe({ speechLanguage: "pt", speechCustomWords: [], speechHints: [] });
+    const language = yield* Effect.promise(() => sent(2));
+    expect(language.body).toEqual({ audio: expect.any(String), mime: "audio/wav", language: "pt" });
   }).pipe(
     Effect.provide(
       CloudSpeech.layer.pipe(
+        Layer.provideMerge(VoiceService.layer),
         Layer.provide(SecretResolverLayer.layer),
         Layer.provide(NodeCrypto.layerSecureRandom),
         Layer.provide(NodeServices.layer),
@@ -238,22 +269,19 @@ it.effect("transcribes with Gemini 4 Neon using the Gemini API key read aloud us
 );
 
 it.effect.each([
-  [400, "INVALID_ARGUMENT", "API_KEY_INVALID", "rejected-key"],
-  [403, "PERMISSION_DENIED", undefined, "rejected-key"],
-  [429, "RESOURCE_EXHAUSTED", undefined, "rate-limit"],
-  [404, "NOT_FOUND", undefined, "model-unavailable"],
-  [503, "UNAVAILABLE", undefined, "unavailable"],
+  [401, "rejected-key", "rejected-key"],
+  [429, "rate-limit", "rate-limit"],
+  [503, "model-unavailable", "model-unavailable"],
+  [400, "bad-request", "unavailable"],
+  [503, "unavailable", "unavailable"],
 ] as const)(
-  "names why Gemini refused a Neon transcription (%i %s)",
-  ([status, code, cause, reason]) =>
+  "maps the voice service's refusal of a Neon transcription (%i %s)",
+  ([status, refusal, reason]) =>
     Effect.gen(function* () {
       const service = yield* CloudSpeech.CloudSpeech;
       yield* service.setKey("neon", Redacted.make("gemini-key"));
       const upstream = vi.fn<typeof fetch>(async () =>
-        Response.json(
-          { error: { code: status, status: code, details: cause ? [{ reason: cause }] : [] } },
-          { status },
-        ),
+        Response.json({ error: "Refused.", reason: refusal, usage: [] }, { status }),
       );
       const error = yield* Effect.flip(
         service
@@ -268,6 +296,7 @@ it.effect.each([
     }).pipe(
       Effect.provide(
         CloudSpeech.layer.pipe(
+          Layer.provide(VoiceService.layer),
           Layer.provide(SecretResolverLayer.layer),
           Layer.provide(NodeCrypto.layerSecureRandom),
           Layer.provide(NodeServices.layer),
@@ -276,52 +305,6 @@ it.effect.each([
         ),
       ),
     ),
-);
-
-it.effect("keeps the status-specific reason when the provider's error body stalls", () =>
-  Effect.gen(function* () {
-    let bodyRead!: () => void;
-    const reading = new Promise<void>((resolve) => (bodyRead = resolve));
-    let sent!: () => void;
-    const sending = new Promise<void>((resolve) => (sent = resolve));
-    let answer!: () => void;
-    const answered = new Promise<void>((resolve) => (answer = resolve));
-    const upstream = vi.fn<typeof fetch>(async () => {
-      sent();
-      await answered;
-      const body = new ReadableStream<Uint8Array>({
-        start: (controller) => controller.enqueue(new TextEncoder().encode('{"error":')),
-        pull: () => bodyRead(),
-      });
-      return new Response(body, { status: 429 });
-    });
-    const service = yield* CloudSpeech.CloudSpeech.pipe(
-      Effect.provide(
-        CloudSpeech.layer.pipe(
-          Layer.provide(SecretResolverLayer.layer),
-          Layer.provide(NodeCrypto.layerSecureRandom),
-          Layer.provide(NodeServices.layer),
-          Layer.provide(FetchHttpClient.layer),
-          Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
-        ),
-      ),
-    );
-    yield* service.setKey("openai", Redacted.make("openai-key"));
-    const fiber = yield* service
-      .transcribe("openai", new Uint8Array(new Float32Array([0, 0.5]).buffer), {
-        ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-        speechLanguage: "en",
-      })
-      .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream), Effect.flip, Effect.forkChild);
-    // Headers arrive just before the transcription deadline, then the body stalls.
-    yield* Effect.promise(() => sending);
-    yield* TestClock.adjust("119 seconds");
-    answer();
-    yield* Effect.promise(() => reading);
-    yield* TestClock.adjust("2 minutes");
-    const error = yield* Fiber.join(fiber);
-    expect(error).toMatchObject({ _tag: "CloudSpeechError", reason: "rate-limit" });
-  }),
 );
 
 it.effect(
@@ -338,6 +321,7 @@ it.effect(
       return await catalog.promise;
     });
     const cloudLayer = CloudSpeech.layer.pipe(
+      Layer.provide(VoiceService.layer),
       Layer.provide(SecretResolverLayer.layer),
       Layer.provide(NodeCrypto.layerSecureRandom),
       Layer.provide(NodeServices.layer),
@@ -373,6 +357,9 @@ it.effect(
         reason: "model-unavailable",
       });
       expect(catalogRequests).toBe(1);
-    }).pipe(Effect.provide(cloudLayer), Effect.provideService(FetchHttpClient.Fetch, upstream));
+    }).pipe(
+      Effect.provide(cloudLayer),
+      Effect.provideService(FetchHttpClient.Fetch, withVoiceService(upstream)),
+    );
   },
 );

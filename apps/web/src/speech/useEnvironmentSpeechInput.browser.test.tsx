@@ -10,7 +10,6 @@ import {
   EnvironmentId,
   type EnvironmentSpeechModel,
   type ProjectId,
-  type SpeechCustomWords,
   type SpeechPostProcessingOptions,
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
@@ -54,7 +53,6 @@ const mocks = vi.hoisted(() => ({
   cleanupDraft: vi.fn(),
   cleanupOptions: [] as SpeechPostProcessingOptions[],
   recordingOptions: [] as SpeechTranscriptionOptions[],
-  projectWords: {} as Record<string, SpeechCustomWords>,
   transcripts: [] as Array<string | Error>,
   committed: vi.fn(),
   draft: "",
@@ -107,17 +105,9 @@ vi.mock("../hooks/useSettings", () => ({
     return selector ? selector(settings) : settings;
   },
   useEnvironmentSettings: (
-    environmentId: string,
+    _environmentId: string,
     selector: (settings: Record<string, unknown>) => unknown,
-  ) =>
-    selector({
-      ...DEFAULT_SERVER_SETTINGS,
-      projectSettingsOverrides: Object.fromEntries(
-        Object.entries(environmentId === THREAD_ENV ? mocks.projectWords : {}).map(
-          ([projectId, words]) => [projectId, { speechProjectCustomWords: words }],
-        ),
-      ),
-    }),
+  ) => selector(DEFAULT_SERVER_SETTINGS),
 }));
 vi.mock("./runEnvironmentSpeech", () => ({ runEnvironmentSpeech: Effect.runPromise }));
 vi.mock("../components/ui/toast", () => ({ toastManager: { add: vi.fn() } }));
@@ -255,7 +245,6 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.cleanupDraft.mockClear();
   mocks.cleanupOptions = [];
   mocks.recordingOptions = [];
-  mocks.projectWords = {};
   mocks.transcripts = [];
   mocks.committed.mockClear();
   mocks.draft = "";

@@ -750,17 +750,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/voice",
     searchTerms: [
       msg("Your dictionary"),
-      msg("speech voice transcription vocabulary names glossary alias"),
-    ],
-  },
-  {
-    id: "speech-project-dictionary",
-    title: msg("Project dictionary"),
-    to: "/settings/voice",
-    scope: "project-defaults",
-    searchTerms: [
-      msg("Shared dictionary"),
-      msg("speech voice transcription vocabulary shared dictionary team environment glossary"),
+      msg("speech voice transcription vocabulary names glossary hint shared shin tutor"),
     ],
   },
   {
@@ -987,14 +977,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Gemini voices"),
     to: "/settings/chat",
     scope: "environment",
-    searchTerms: [msg("read aloud speech tts gemini google api key flash lite voice cloud")],
-  },
-  {
-    id: "read-aloud-model",
-    title: msg("Rewriting model"),
-    to: "/settings/chat",
-    scope: "environment",
-    searchTerms: [msg("read aloud speech tts rewrite model sonnet code maths listen")],
+    searchTerms: [msg("read aloud speech tts gemini google api key voice cloud neon")],
   },
   {
     id: "resize-image-attachments",

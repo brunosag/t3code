@@ -16,7 +16,6 @@ import type {
   ClientSettings,
   EnvironmentId,
   EnvironmentSpeechStatus,
-  SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechStreamText,
   SpeechTranscriptionOptions,
@@ -55,7 +54,6 @@ type DraftInput = {
 export type VoiceRecordingContext = {
   readonly environmentId: EnvironmentId;
   readonly projectName: string | null;
-  readonly projectWords: SpeechCustomWords;
   readonly clientSettings: ClientSettings;
   readonly cleanup: boolean;
   readonly cleanupPrepared: PreparedConnection | null;
@@ -173,9 +171,10 @@ export class VoiceInputSession {
         const cleanupGrant = context.cleanup ? readCleanupGrant() : null;
         const cleanupEnabled = cleanupGrant !== null;
         const cue = cleanupEnabled && context.cleanupPrepared ? settings.speechCorrectionWord : "";
+        // The dictionary is the user's shared one, which the host adds itself.
         const { speechCustomWords, speechHints } = resolveSpeechVocabulary({
-          personal: settings.speechCustomWords,
-          project: context.projectWords,
+          personal: [],
+          project: [],
           hints: [cue, context.projectName ?? ""],
         });
         recordingPreferences = {

@@ -250,9 +250,8 @@ import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as PhononEngine from "./speech/PhononEngine.ts";
-import * as ReadAloudScript from "./speech/readAloudScript.ts";
 import * as SpeechCache from "./speech/SpeechCache.ts";
-import * as GeminiSpeech from "./speech/GeminiSpeech.ts";
+import * as VoiceService from "./speech/VoiceService.ts";
 import * as SpeechSynthesis from "./speech/SpeechSynthesis.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as DesktopTelemetryReceiver from "./resourceTelemetry/DesktopTelemetryReceiver.ts";
@@ -328,6 +327,7 @@ const layerProviderEventLoggers = Layer.effect(
 );
 
 const layerPtyAdapter = NodePtyAdapter.layer;
+const layerVoiceService = VoiceService.layer.pipe(Layer.provide(SecretResolver.layer));
 
 const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
@@ -815,12 +815,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadPullRequestWorker,
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
-  // Here rather than with the other runtime layers: the read aloud rewrite needs text generation.
   SpeechSynthesis.layer.pipe(
     Layer.provide(PhononEngine.layer),
-    Layer.provide(GeminiSpeech.layer.pipe(Layer.provide(SecretResolver.layer))),
-    Layer.provide(ReadAloudScript.layer),
     Layer.provide(SpeechCache.layer),
+    Layer.provideMerge(layerVoiceService),
   ),
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -1124,7 +1122,10 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(SpeechModelStore.layer),
     ),
   ),
-  Layer.provide(CloudSpeech.layer.pipe(Layer.provide(SecretResolver.layer))),
+  Layer.provide(
+    CloudSpeech.layer.pipe(Layer.provide(layerVoiceService), Layer.provide(SecretResolver.layer)),
+  ),
+  Layer.provide(layerVoiceService),
   Layer.provide(layerServerSettings),
   Layer.provide(PreviewAutomationBroker.layer),
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),

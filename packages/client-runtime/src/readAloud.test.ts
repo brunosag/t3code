@@ -95,77 +95,34 @@ Finished.
 });
 
 describe("read aloud voices", () => {
-  const voice = (
-    id: `gemini-${string}`,
-    name: string,
-    accent: string | null,
-    languageCode: string | null,
-    gender: string | null,
-    description: string | null = null,
-    custom = false,
-  ) => ({ voice: id, name, accent, languageCode, gender, description, custom });
   const options = readAloudVoiceOptions([
-    voice("gemini-kore", "Kore", "General American", "en-US", "female"),
-    voice(
-      "gemini-gb-1",
-      "Tutor 10",
-      "Glasgow English",
-      "en-GB",
-      "male",
-      "50-year-old Lawyer from Glasgow. Calm and measured.",
-    ),
-    voice("gemini-gb-2", "Tutor 2", "Glasgow English", "en-GB", "male"),
-    voice("gemini-gb-3", "Podcaster 1", "Bristol English", "en-GB", "female"),
-    voice("gemini-gb-4", "Concierge 4", "Glasgow English", "en-GB", "female"),
-    voice("gemini-au-1", "Tutor 1", "Sydney English", "en-AU", "female"),
-    voice("gemini-voice_abc", "Mine", null, "pt-BR", null, null, true),
+    { id: "iapetus", name: "Iapetus", accent: "american", gender: "male", detail: "30s, warm" },
+    { id: "erinome", name: "Erinome", accent: "american", gender: "female", detail: "precise" },
+    { id: "en-gb-tutor-4", name: "Eleanor", accent: "british", gender: "female", detail: "" },
   ]);
 
-  it("groups by engine and country, then by regional accent", () => {
-    const groups = readAloudVoiceGroups(options);
+  it("groups local voices by country, then the shared voices in the order every app lists them", () => {
     expect(
-      groups.map((group) => [
+      readAloudVoiceGroups(options).map((group) => [
         group.label,
-        group.sections.map((section) => [section.label, section.voices.length]),
+        group.voices.length,
+        group.voices[0]?.name,
       ]),
     ).toEqual([
-      ["Default", [[null, 1]]],
-      ["American", [[null, 12]]],
-      ["British", [[null, 13]]],
-      ["Gemini · American", [[null, 30]]],
-      [
-        "Gemini · British",
-        [
-          ["Bristol", 1],
-          ["Glasgow", 3],
-        ],
-      ],
-      ["Gemini · Australian", [[null, 1]]],
-      ["Gemini · Your voices", [[null, 1]]],
+      ["Default", 1, "Default"],
+      ["American, local", 12, "Zoey"],
+      ["British, local", 13, "Maeve"],
+      ["American, Gemini", 2, "Iapetus"],
+      ["British, Gemini", 1, "Eleanor"],
     ]);
-    expect(
-      groups[4]!.sections[1]!.voices.map((option) => [option.name, readAloudVoiceDetail(option)]),
-    ).toEqual([
-      ["Concierge 4", "Female"],
-      ["Tutor 2", "Male"],
-      ["Tutor 10", "Male · 50-year-old Lawyer"],
-    ]);
-    const studio = groups[3]!.sections[0]!.voices;
-    expect(studio.findIndex((option) => option.gender === "Male")).toBe(
-      studio.filter((option) => option.gender === "Female").length,
-    );
+    expect(options.map(readAloudVoiceDetail).slice(-3)).toEqual(["30s, warm", "precise", null]);
   });
 
-  it("labels the selected voice, even one the host has not listed", () => {
-    expect(readAloudVoiceLabel(readAloudVoiceOption("gemini-zubenelgenubi"))).toBe(
-      "Zubenelgenubi · Gemini",
+  it("labels a Gemini choice as the shared voice, even one the host has not listed", () => {
+    expect(readAloudVoiceLabel(readAloudVoiceOption("gemini-kore", options, "iapetus"))).toBe(
+      "Iapetus, Gemini",
     );
-    expect(readAloudVoiceLabel(readAloudVoiceOption("gemini-gb-1", options))).toBe(
-      "Tutor 10 · Gemini Glasgow",
-    );
-    expect(readAloudVoiceLabel(readAloudVoiceOption("gemini-en-GB-Gone"))).toBe(
-      "en-GB-Gone · Gemini",
-    );
-    expect(readAloudVoiceLabel(readAloudVoiceOption("hugh"))).toBe("Hugh · British");
+    expect(readAloudVoiceLabel(readAloudVoiceOption("gemini-kore", options))).toBe("Kore, Gemini");
+    expect(readAloudVoiceLabel(readAloudVoiceOption("hugh"))).toBe("Hugh, local");
   });
 });

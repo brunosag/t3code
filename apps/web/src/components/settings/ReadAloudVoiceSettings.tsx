@@ -1,16 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { PlayIcon, SquareIcon, XIcon } from "lucide-react";
-import {
-  DEFAULT_UNIFIED_SETTINGS,
-  GEMINI_SPEECH_MODELS,
-  isGeminiVoice,
-  type GeminiSpeechModel,
-} from "@t3tools/contracts";
+import { DEFAULT_UNIFIED_SETTINGS, isGeminiVoice } from "@t3tools/contracts";
 
 import { readAloud } from "~/lib/readAloud";
 import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
+import { useSharedVoiceSettings } from "~/speech/useSharedVoiceSettings";
 import {
   readAloudVoiceDetail,
   readAloudVoiceGroups,
@@ -38,15 +32,6 @@ import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings"
 const PREVIEW_KEY = "settings-voice-preview";
 const getServerSnapshot = () => null;
 
-const GEMINI_MODEL_LABELS: Record<GeminiSpeechModel, string> = {
-  "gemini-3.8-flash-tts": "Flash",
-  "gemini-3.8-flash-lite-tts": "Flash-Lite",
-};
-
-function isGeminiSpeechModel(value: unknown): value is GeminiSpeechModel {
-  return GEMINI_SPEECH_MODELS.some((model) => model === value);
-}
-
 export function ReadAloudVoiceSettings() {
   const setting = useSearchableSetting();
   const voice = useScopedSettings((settings) => settings.readAloudVoice);
@@ -64,13 +49,9 @@ export function ReadAloudVoiceSettings() {
   useEffect(() => () => readAloud.stopMessage(PREVIEW_KEY), []);
 
   const previewing = preview !== null && preview.status !== "error" && preview.status !== "ended";
-  const library = useEnvironmentQuery(
-    previewEnvironmentId === null
-      ? null
-      : serverEnvironment.geminiVoices({ environmentId: previewEnvironmentId, input: {} }),
-  );
-  const options = readAloudVoiceOptions(library.data?.voices);
-  const info = readAloudVoiceOption(voice, options);
+  const shared = useSharedVoiceSettings(previewEnvironmentId);
+  const options = readAloudVoiceOptions(shared.settings?.voices);
+  const info = readAloudVoiceOption(voice, options, shared.settings?.voice);
   const description =
     preview?.status === "preparing"
       ? `${preview.progress?.label ?? "Preparing preview…"}${
@@ -79,10 +60,21 @@ export function ReadAloudVoiceSettings() {
       : (preview?.error ??
         preview?.notice ??
         (isGeminiVoice(voice)
-          ? `Voice used to read responses aloud. Gemini speaks it with the environment's Gemini API key; without one, or when Gemini fails, the local voice reads instead.${
-              library.error ? ` Only Gemini's studio voices are listed: ${library.error}` : ""
-            }`
+          ? (shared.error ??
+            "Your voice in all your apps: Shin and Tutor read in it too. Gemini speaks it with the environment's Gemini API key.")
           : "Voice used to read responses aloud. Each environment downloads its speech model on first use."));
+
+  const choose = async (value: string) => {
+    const next = options.find((option) => option.voice === value);
+    if (!next) return;
+    readAloud.stopMessage(PREVIEW_KEY);
+    if (
+      next.engine === "gemini" &&
+      !(await shared.save({ voice: next.voice.slice("gemini-".length) }))
+    )
+      return;
+    updateSettings({ readAloudVoice: next.voice });
+  };
 
   return (
     <SettingsRow
@@ -101,39 +93,31 @@ export function ReadAloudVoiceSettings() {
       }
       control={
         <div className="flex items-center gap-2">
-          <Select
-            value={voice}
-            onValueChange={(value) => {
-              const next = options.find((option) => option.voice === value);
-              if (!next) return;
-              readAloud.stopMessage(PREVIEW_KEY);
-              updateSettings({ readAloudVoice: next.voice });
-            }}
-          >
+          <Select value={info.voice} onValueChange={(value) => void choose(String(value))}>
             <SelectTrigger size="sm" className="w-full sm:w-48" aria-label="Read aloud voice">
               <SelectValue>{readAloudVoiceLabel(info)}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
-              {readAloudVoiceGroups(options).flatMap((group) =>
-                group.sections.map((section) => (
-                  <SelectGroup key={`${group.id}:${section.label}`}>
-                    <SelectGroupLabel>
-                      {section.label ? `${group.label} · ${section.label}` : group.label}
-                    </SelectGroupLabel>
-                    {section.voices.map((option) => {
-                      const detail = readAloudVoiceDetail(option);
-                      return (
-                        <SelectItem key={option.voice} value={option.voice}>
-                          {option.name}
-                          {detail ? (
-                            <span className="ms-2 text-muted-foreground text-xs">{detail}</span>
-                          ) : null}
-                        </SelectItem>
-                      );
-                    })}
-                  </SelectGroup>
-                )),
-              )}
+              {readAloudVoiceGroups(options).map((group) => (
+                <SelectGroup key={group.id}>
+                  <SelectGroupLabel>{group.label}</SelectGroupLabel>
+                  {group.voices.map((option) => {
+                    const detail = readAloudVoiceDetail(option);
+                    return (
+                      <SelectItem
+                        key={option.voice}
+                        value={option.voice}
+                        disabled={option.engine === "gemini" && !shared.canSave}
+                      >
+                        {option.name}
+                        {detail ? (
+                          <span className="ms-2 text-muted-foreground text-xs">{detail}</span>
+                        ) : null}
+                      </SelectItem>
+                    );
+                  })}
+                </SelectGroup>
+              ))}
             </SelectPopup>
           </Select>
           <Button
@@ -151,7 +135,7 @@ export function ReadAloudVoiceSettings() {
               void readAloud.start(PREVIEW_KEY, {
                 environmentId: previewEnvironmentId,
                 text: readAloudVoicePreviewText(info),
-                voice,
+                voice: info.voice,
               });
             }}
           >
@@ -164,24 +148,23 @@ export function ReadAloudVoiceSettings() {
   );
 }
 
-/** The host's Gemini API key and model, which speak the Gemini voices. */
+/** The host's Gemini API key, which speaks the Gemini voices and transcribes with Neon. */
 export function ReadAloudGeminiSettings() {
   const setting = useSearchableSetting();
   const configured = useScopedSettings((settings) =>
     Boolean(settings.cloudSpeechCredentials.gemini),
   );
-  const model = useScopedSettings((settings) => settings.readAloudGeminiModel);
   const updateSettings = useUpdateScopedSettings();
   const setKey = (key: string) => updateSettings({ cloudSpeechCredentials: { gemini: key } });
 
   return (
     <SettingsRow
       serverScoped
-      settingKeys={["cloudSpeechCredentials", "readAloudGeminiModel"]}
+      settingKeys={["cloudSpeechCredentials"]}
       {...setting("read-aloud-gemini")}
       description={
         configured
-          ? "Speaks the Gemini voices, billed to the key's Google Cloud project. Flash sounds best; Flash-Lite starts sooner and costs less."
+          ? "Speaks the Gemini voices, billed to the key's Google Cloud project."
           : "Add a Gemini API key from Google AI Studio to use the Gemini voices."
       }
       control={
@@ -209,23 +192,6 @@ export function ReadAloudGeminiSettings() {
               </Button>
             ) : null}
           </div>
-          <Select
-            value={model}
-            onValueChange={(value) => {
-              if (isGeminiSpeechModel(value)) updateSettings({ readAloudGeminiModel: value });
-            }}
-          >
-            <SelectTrigger size="sm" className="w-auto min-w-0" aria-label="Gemini speech model">
-              <SelectValue>{GEMINI_MODEL_LABELS[model]}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              {GEMINI_SPEECH_MODELS.map((option) => (
-                <SelectItem key={option} value={option}>
-                  {GEMINI_MODEL_LABELS[option]}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
         </div>
       }
     />

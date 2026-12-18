@@ -163,6 +163,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.speechSynthesize]: AuthOrchestrationReadScope,
   // Lists voice names with the host's key; the key itself never leaves the host.
   [WS_METHODS.speechGeminiVoices]: AuthOrchestrationReadScope,
+  // The user's dictionary names people and projects, as their threads do.
+  [WS_METHODS.speechVoiceSettings]: AuthOrchestrationReadScope,
+  [WS_METHODS.speechUpdateVoiceSettings]: AuthSettingsWriteScope,
   [WS_METHODS.pullRequestsList]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsListStats]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsFilterOptions]: AuthOrchestrationReadScope,

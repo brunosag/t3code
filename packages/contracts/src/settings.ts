@@ -68,7 +68,6 @@ import {
   CloudSpeechModelId,
   SpeechAcceleration,
   SpeechCorrectionCue,
-  SpeechCustomWords,
   SpeechLanguage,
   SpeechModelUnloadTimeout,
   SpeechPostProcessingPromptSettings,
@@ -284,41 +283,10 @@ export const PHONON_VOICES = [
   "teddy",
 ] as const;
 export type PhononVoice = (typeof PHONON_VOICES)[number];
-// Gemini's 30 studio voices, spoken through the host's Gemini API key; saved by these lowercase ids.
-export const GEMINI_STUDIO_VOICES = [
-  "gemini-zephyr",
-  "gemini-puck",
-  "gemini-charon",
-  "gemini-kore",
-  "gemini-fenrir",
-  "gemini-leda",
-  "gemini-orus",
-  "gemini-aoede",
-  "gemini-callirrhoe",
-  "gemini-autonoe",
-  "gemini-enceladus",
-  "gemini-iapetus",
-  "gemini-umbriel",
-  "gemini-algieba",
-  "gemini-despina",
-  "gemini-erinome",
-  "gemini-algenib",
-  "gemini-rasalgethi",
-  "gemini-laomedeia",
-  "gemini-achernar",
-  "gemini-alnilam",
-  "gemini-schedar",
-  "gemini-gacrux",
-  "gemini-pulcherrima",
-  "gemini-achird",
-  "gemini-zubenelgenubi",
-  "gemini-vindemiatrix",
-  "gemini-sadachbia",
-  "gemini-sadaltager",
-  "gemini-sulafat",
-] as const;
-export type GeminiStudioVoice = (typeof GEMINI_STUDIO_VOICES)[number];
-/** `gemini-` and the voice's id in Gemini's voice library, for voices beyond the studio ones. */
+/**
+ * A Gemini voice: read aloud speaks in the user's shared voice (the voice service's), whichever
+ * `gemini-` id a client saved, so the id only says Gemini rather than a local voice reads.
+ */
 export const GeminiVoice = Schema.TemplateLiteral([
   Schema.Literal("gemini-"),
   Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][\w.:-]{0,127}$/)),
@@ -328,9 +296,6 @@ export const ReadAloudVoice = Schema.Union([Schema.Literals(PHONON_VOICES), Gemi
 export type ReadAloudVoice = typeof ReadAloudVoice.Type;
 export const isGeminiVoice = (voice: ReadAloudVoice): voice is GeminiVoice =>
   voice.startsWith("gemini-");
-export const GEMINI_SPEECH_MODELS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"] as const;
-export const GeminiSpeechModel = Schema.Literals(GEMINI_SPEECH_MODELS);
-export type GeminiSpeechModel = typeof GeminiSpeechModel.Type;
 const DEFAULT_READ_ALOUD_VOICE: ReadAloudVoice = "default";
 
 // Kokoro voice ids saved before read aloud moved to Phonon, and still sent by older clients.
@@ -726,7 +691,6 @@ export const ClientSettingsSchema = Schema.Struct({
   voiceShortcutMode: VoiceShortcutMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   speechLanguage: SpeechLanguage.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   speechTranslateToEnglish: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  speechCustomWords: SpeechCustomWords.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   speechSilenceFiltering: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   speechStreaming: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   speechRemoveFillerWords: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -1383,7 +1347,6 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "sidebarAutoSettleKeepPullRequests",
   "continueThreadsAfterServerUpdate",
   "responseStreamingMode",
-  "speechProjectCustomWords",
   "mcpServers",
   "disabledSkills",
 ] as const;
@@ -1423,7 +1386,6 @@ export const ProjectSettingsOverrides = Schema.Struct({
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
-  speechProjectCustomWords: Schema.optionalKey(SpeechCustomWords),
   providerInstances: Schema.optionalKey(
     Schema.Record(ProviderInstanceId, ProjectProviderInstanceOverride),
   ),
@@ -1637,19 +1599,9 @@ export const ServerSettings = Schema.Struct({
   speechModelUnloadTimeout: SpeechModelUnloadTimeout.pipe(
     Schema.withDecodingDefault(Effect.succeed("min_15")),
   ),
-  // Vocabulary shared by everyone who dictates in a project; it lives with the project's environment.
-  speechProjectCustomWords: SpeechCustomWords.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   // Null follows textGenerationModelSelection; a selection pins transcript cleanup to its own model.
   speechPostProcessingModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
-  // Null reads replies with the rule-based text; a selection rewrites each reply for speech first.
-  // Named for the version that rewrote with highlighting, so a saved choice carries over.
-  readAloudRewriteModelSelection: Schema.NullOr(ModelSelection).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
-  readAloudGeminiModel: GeminiSpeechModel.pipe(
-    Schema.withDecodingDefault(Effect.succeed("gemini-3.8-flash-tts" as const)),
   ),
   projectAgentBrowserAccessOverrides: Schema.Record(ProjectId, Schema.Boolean).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
@@ -2462,10 +2414,7 @@ export const ServerSettingsPatch = Schema.Struct({
   speechModelId: Schema.optionalKey(Schema.String),
   speechAcceleration: Schema.optionalKey(SpeechAcceleration),
   speechModelUnloadTimeout: Schema.optionalKey(SpeechModelUnloadTimeout),
-  speechProjectCustomWords: Schema.optionalKey(SpeechCustomWords),
   speechPostProcessingModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
-  readAloudRewriteModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
-  readAloudGeminiModel: Schema.optionalKey(GeminiSpeechModel),
   projectAgentBrowserAccessOverrides: Schema.optionalKey(
     Schema.Record(ProjectId, Schema.NullOr(Schema.Boolean)),
   ),

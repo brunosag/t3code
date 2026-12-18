@@ -153,6 +153,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.cloudInstallRelayClient]: "cloud",
   [WS_METHODS.speechSynthesize]: "speech",
   [WS_METHODS.speechGeminiVoices]: "speech",
+  [WS_METHODS.speechVoiceSettings]: "speech",
+  [WS_METHODS.speechUpdateVoiceSettings]: "speech",
   [WS_METHODS.pullRequestsList]: "pull-requests",
   [WS_METHODS.pullRequestsListStats]: "pull-requests",
   [WS_METHODS.pullRequestsFilterOptions]: "pull-requests",

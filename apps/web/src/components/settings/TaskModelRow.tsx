@@ -32,7 +32,7 @@ export function TaskModelRow({
   notSavedTitle,
   resolve,
 }: {
-  readonly settingKey: "speechPostProcessingModelSelection" | "readAloudRewriteModelSelection";
+  readonly settingKey: "speechPostProcessingModelSelection";
   readonly searchId: SettingsSearchItemId;
   readonly title: string;
   readonly description: string;

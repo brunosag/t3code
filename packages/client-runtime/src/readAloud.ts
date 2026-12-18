@@ -4,13 +4,11 @@ import remarkMath from "remark-math";
 import { unified } from "unified";
 import { remarkCodexDirectives } from "@t3tools/shared/codexMarkdownDirectives";
 import {
-  GEMINI_STUDIO_VOICES,
   isGeminiVoice,
   PHONON_VOICES,
-  type GeminiLibraryVoice,
-  type GeminiStudioVoice,
   type PhononVoice,
   type ReadAloudVoice,
+  type SharedVoice,
 } from "@t3tools/contracts";
 
 interface SpeechNode {
@@ -187,180 +185,83 @@ const PHONON_VOICE_INFO: Record<
   teddy: { name: "Teddy", accent: "British", gender: "Male" },
 };
 
-/** Gemini's studio voices and how Gemini describes them; they speak American English. */
-const GEMINI_STUDIO_VOICE_INFO: Record<GeminiStudioVoice, readonly [Gender, string]> = {
-  "gemini-zephyr": ["Female", "Bright"],
-  "gemini-puck": ["Male", "Upbeat"],
-  "gemini-charon": ["Male", "Informative"],
-  "gemini-kore": ["Female", "Firm"],
-  "gemini-fenrir": ["Male", "Excitable"],
-  "gemini-leda": ["Female", "Youthful"],
-  "gemini-orus": ["Male", "Firm"],
-  "gemini-aoede": ["Female", "Breezy"],
-  "gemini-callirrhoe": ["Female", "Easy-going"],
-  "gemini-autonoe": ["Female", "Bright"],
-  "gemini-enceladus": ["Male", "Breathy"],
-  "gemini-iapetus": ["Male", "Clear"],
-  "gemini-umbriel": ["Male", "Easy-going"],
-  "gemini-algieba": ["Male", "Smooth"],
-  "gemini-despina": ["Female", "Smooth"],
-  "gemini-erinome": ["Female", "Clear"],
-  "gemini-algenib": ["Male", "Gravelly"],
-  "gemini-rasalgethi": ["Male", "Informative"],
-  "gemini-laomedeia": ["Female", "Upbeat"],
-  "gemini-achernar": ["Female", "Soft"],
-  "gemini-alnilam": ["Male", "Firm"],
-  "gemini-schedar": ["Male", "Even"],
-  "gemini-gacrux": ["Female", "Mature"],
-  "gemini-pulcherrima": ["Female", "Forward"],
-  "gemini-achird": ["Male", "Friendly"],
-  "gemini-zubenelgenubi": ["Male", "Casual"],
-  "gemini-vindemiatrix": ["Female", "Gentle"],
-  "gemini-sadachbia": ["Male", "Lively"],
-  "gemini-sadaltager": ["Male", "Knowledgeable"],
-  "gemini-sulafat": ["Female", "Warm"],
-};
-
 export interface ReadAloudVoiceOption {
+  /** A local voice, or `gemini-` and a shared voice's id. */
   readonly voice: ReadAloudVoice;
   readonly name: string;
   readonly engine: "local" | "gemini";
-  /** "American", "British", …; null for the local model's own voice, which is undescribed. */
+  /** "American" or "British"; null for the local model's own voice, which is undescribed. */
   readonly country: string | null;
-  /** Gemini's regional accent within the country, such as "Glasgow". */
-  readonly accent: string | null;
   readonly gender: Gender | null;
-  /** How Gemini describes the voice, such as "Bright". */
+  /** How a shared voice sounds, such as "30s, clear and warm". */
   readonly style: string | null;
-  /** A Gemini voice the host key's project designed or replicated. */
-  readonly own: boolean;
-}
-
-export interface ReadAloudVoiceSection {
-  /** Null when the group is not split by accent. */
-  readonly label: string | null;
-  readonly voices: ReadonlyArray<ReadAloudVoiceOption>;
 }
 
 export interface ReadAloudVoiceGroup {
   readonly id: string;
   readonly label: string;
-  readonly sections: ReadonlyArray<ReadAloudVoiceSection>;
+  readonly voices: ReadonlyArray<ReadAloudVoiceOption>;
 }
-
-const COUNTRIES: Record<string, string> = {
-  US: "American",
-  GB: "British",
-  AU: "Australian",
-  CA: "Canadian",
-  IE: "Irish",
-  IN: "Indian",
-  NZ: "New Zealand",
-  ZA: "South African",
-  PH: "Filipino",
-  KE: "Kenyan",
-  NG: "Nigerian",
-  SG: "Singaporean",
-};
-const countryOf = (languageCode: string | null) => {
-  const region = languageCode?.split("-")[1]?.toUpperCase();
-  return region === undefined ? null : (COUNTRIES[region] ?? region);
-};
-// Gemini names accents like "Glasgow English"; within an English voice list the word adds nothing.
-const accentOf = (accent: string | null) => accent?.replace(/\s+English$/i, "").trim() || null;
 
 const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 const genderOf = (value: string | null): Gender | null =>
   value === "female" ? "Female" : value === "male" ? "Male" : null;
-// Library descriptions open with who speaks ("48-year-old Lawyer from Glasgow"); a menu row
-// keeps that phrase without the place, which the voice's accent section already names.
-const shortStyle = (value: string | null) => {
-  const phrase = value
-    ?.split(/[.;,\n]/)[0]
-    ?.replace(/\s+from\s.*$/i, "")
-    .trim();
-  return phrase && phrase.length <= 40 ? capitalize(phrase) : null;
-};
-
-const studioOption = (voice: GeminiStudioVoice): ReadAloudVoiceOption => {
-  const [gender, style] = GEMINI_STUDIO_VOICE_INFO[voice];
-  return {
-    voice,
-    name: capitalize(voice.slice("gemini-".length)),
-    engine: "gemini",
-    country: "American",
-    accent: "General American",
-    gender,
-    style,
-    own: false,
-  };
-};
 
 const LOCAL_VOICES: ReadonlyArray<ReadAloudVoiceOption> = PHONON_VOICES.map((voice) => {
-  const base = { voice, engine: "local", accent: null, style: null, own: false } as const;
+  const base = { voice, engine: "local", style: null } as const;
   if (voice === "default") return { ...base, name: "Default", country: null, gender: null };
   const { name, accent, gender } = PHONON_VOICE_INFO[voice];
   return { ...base, name, country: accent, gender };
 });
 
-/**
- * Every voice to offer: the local ones, Gemini's studio voices, and the host's Gemini voice
- * library, whose details win over the studio ones it also lists.
- */
+/** The local voices, then the voices every one of the user's apps offers, in the service's order. */
 export function readAloudVoiceOptions(
-  library: ReadonlyArray<GeminiLibraryVoice> = [],
+  shared: ReadonlyArray<SharedVoice> = [],
 ): ReadonlyArray<ReadAloudVoiceOption> {
-  const gemini = new Map<string, ReadAloudVoiceOption>(
-    GEMINI_STUDIO_VOICES.map((voice) => [voice, studioOption(voice)]),
-  );
-  for (const listed of library) {
-    const studio = gemini.get(listed.voice);
-    gemini.set(listed.voice, {
-      voice: listed.voice,
-      name: listed.name,
-      engine: "gemini",
-      country: countryOf(listed.languageCode) ?? studio?.country ?? null,
-      accent: accentOf(listed.accent) ?? studio?.accent ?? null,
-      gender: genderOf(listed.gender) ?? studio?.gender ?? null,
-      style: studio?.style ?? shortStyle(listed.description),
-      own: listed.custom,
-    });
-  }
-  return [...LOCAL_VOICES, ...gemini.values()];
+  return [
+    ...LOCAL_VOICES,
+    ...shared.map((voice) => ({
+      voice: `gemini-${voice.id}` as const,
+      name: voice.name,
+      engine: "gemini" as const,
+      country: capitalize(voice.accent),
+      gender: genderOf(voice.gender),
+      style: voice.detail || null,
+    })),
+  ];
 }
 
-/** The voice's details, or its id's own name for a library voice the host has not listed. */
+/**
+ * The voice a saved choice reads in. Any Gemini choice reads in the shared voice, `sharedVoice`
+ * once the host has said which it is.
+ */
 export function readAloudVoiceOption(
   voice: ReadAloudVoice,
   options: ReadonlyArray<ReadAloudVoiceOption> = readAloudVoiceOptions(),
+  sharedVoice?: string | null,
 ): ReadAloudVoiceOption {
+  const chosen: ReadAloudVoice =
+    isGeminiVoice(voice) && sharedVoice ? `gemini-${sharedVoice}` : voice;
   return (
-    options.find((option) => option.voice === voice) ?? {
-      voice,
-      name: isGeminiVoice(voice) ? voice.slice("gemini-".length) : voice,
-      engine: isGeminiVoice(voice) ? "gemini" : "local",
+    options.find((option) => option.voice === chosen) ?? {
+      voice: chosen,
+      name: isGeminiVoice(chosen) ? capitalize(chosen.slice("gemini-".length)) : chosen,
+      engine: isGeminiVoice(chosen) ? "gemini" : "local",
       country: null,
-      accent: null,
       gender: null,
       style: null,
-      own: false,
     }
   );
 }
 
-/** What sets a voice apart within its section: "Female · Bright". */
+/** What sets a voice apart within its group: how a shared voice sounds, or a local one's gender. */
 export function readAloudVoiceDetail(option: ReadAloudVoiceOption): string | null {
-  return [option.gender, option.style].filter(Boolean).join(" · ") || null;
+  return option.engine === "gemini" ? option.style : option.gender;
 }
 
-/** A selected voice in one line: "Hugh · British", "Kore · Gemini", "Tutor 3 · Gemini Glasgow". */
+/** A selected voice in a few words: "Iapetus, Gemini", "Hugh, local". */
 export function readAloudVoiceLabel(option: ReadAloudVoiceOption): string {
-  if (option.engine === "local") {
-    return option.country === null ? option.name : `${option.name} · ${option.country}`;
-  }
-  const where =
-    option.accent === "General American" ? null : (option.accent ?? option.country ?? null);
-  return `${option.name} · Gemini${where ? ` ${where}` : ""}`;
+  return `${option.name}, ${option.engine === "gemini" ? "Gemini" : "local"}`;
 }
 
 export function readAloudVoicePreviewText(option: ReadAloudVoiceOption): string {
@@ -374,12 +275,10 @@ const countryRank = (country: string) => {
   return index === -1 ? COUNTRY_ORDER.length : index;
 };
 const genderRank = (gender: Gender | null) => (gender === "Female" ? 0 : gender === "Male" ? 1 : 2);
-const byName = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
 
 /**
- * The model's own voice, local voices by country, then Gemini's by country with the project's
- * own voices last. Gemini countries split by regional accent, studio voices first; female
- * voices come before male ones, each by name.
+ * The local model's own voice, local voices by country (female first), then the shared Gemini
+ * voices by country, each in the order every app lists them.
  */
 export function readAloudVoiceGroups(
   options: ReadonlyArray<ReadAloudVoiceOption>,
@@ -391,41 +290,19 @@ export function readAloudVoiceGroups(
       option.engine === "local"
         ? country === null
           ? ["local", "Default", 0]
-          : [`local-${country}`, country, 1 + countryRank(country)]
-        : option.own
-          ? ["gemini-own", "Gemini · Your voices", 1000]
-          : country === null
-            ? ["gemini-other", "Gemini · Other", 999]
-            : [`gemini-${country}`, `Gemini · ${country}`, 100 + countryRank(country)];
+          : [`local-${country}`, `${country}, local`, 1 + countryRank(country)]
+        : [`gemini-${country}`, `${country ?? "Other"}, Gemini`, 100 + countryRank(country ?? "")];
     const group = groups.get(id) ?? { label, rank, voices: [] };
     group.voices.push(option);
     groups.set(id, group);
   }
   return [...groups.entries()]
-    .sort(([, a], [, b]) => a.rank - b.rank || byName(a.label, b.label))
-    .map(([id, group]) => {
-      const sections = new Map<string | null, ReadAloudVoiceOption[]>();
-      for (const option of group.voices) {
-        const key = option.engine === "gemini" ? option.accent : null;
-        sections.set(key, [...(sections.get(key) ?? []), option]);
-      }
-      return {
-        id,
-        label: group.label,
-        sections: [...sections.entries()]
-          .sort(
-            ([a], [b]) =>
-              Number(b === "General American") - Number(a === "General American") ||
-              byName(a ?? "~", b ?? "~"),
-          )
-          .map(([accent, voices]) => ({
-            label: sections.size > 1 ? (accent ?? "Other") : null,
-            voices: voices.sort(
-              (a, b) =>
-                genderRank(a.gender) - genderRank(b.gender) ||
-                (a.engine === "local" ? 0 : byName(a.name, b.name)),
-            ),
-          })),
-      };
-    });
+    .sort(([, a], [, b]) => a.rank - b.rank)
+    .map(([id, group]) => ({
+      id,
+      label: group.label,
+      voices: id.startsWith("local")
+        ? [...group.voices].sort((a, b) => genderRank(a.gender) - genderRank(b.gender))
+        : group.voices,
+    }));
 }

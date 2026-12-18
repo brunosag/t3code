@@ -28,7 +28,7 @@ import {
   ProviderDriverKind,
   type SpeechAcceleration,
   type SpeechBenchmarkTier,
-  type SpeechCustomWords,
+  type VoiceDictionaryEntry,
   type SpeechModelUnloadTimeout,
   type VoiceShortcutMode,
 } from "@t3tools/contracts";
@@ -58,7 +58,7 @@ import {
   UnplugIcon,
   XIcon,
 } from "lucide-react";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part, type Msg } from "gt-react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -84,7 +84,8 @@ import {
 } from "../../speech/voiceConsent";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { runEnvironmentSpeech } from "../../speech/runEnvironmentSpeech";
-import { useEnvironments } from "../../state/environments";
+import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import { useSharedVoiceSettings } from "../../speech/useSharedVoiceSettings";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import {
   useEnvironmentSpeechInput,
@@ -128,7 +129,6 @@ import {
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const OFF = "off";
@@ -176,12 +176,6 @@ const UNLOAD_LABELS: Record<SpeechModelUnloadTimeout, string | Msg> = {
   hour_1: msg("After 1 hour"),
 };
 const normalizeTerm = (value: string) => value.replace(/\s+/g, " ").trim().normalize("NFC");
-const spellingsOf = (words: SpeechCustomWords) =>
-  new Set(
-    words.flatMap(({ term, aliases }) =>
-      [term, ...aliases].map((spelling) => spelling.toLocaleLowerCase()),
-    ),
-  );
 
 type ModelCardProps = {
   readonly model: EnvironmentSpeechModel;
@@ -370,19 +364,18 @@ function ModelCard(props: ModelCardProps) {
   );
 }
 
+/** The words every one of the user's apps hears recordings with, each with what it may sound like. */
 function DictionaryEditor(props: {
-  readonly label: string;
-  readonly words: SpeechCustomWords;
-  readonly disabled?: boolean;
-  readonly onChange: (words: SpeechCustomWords) => void;
+  readonly words: ReadonlyArray<VoiceDictionaryEntry>;
+  readonly disabled: boolean;
+  readonly onChange: (words: ReadonlyArray<VoiceDictionaryEntry>) => void;
 }) {
   const gt = useGT();
-  const { words, label, disabled = false, onChange } = props;
+  const { words, disabled, onChange } = props;
   const [termDraft, setTermDraft] = useState("");
   const termInputRef = useRef<HTMLTextAreaElement>(null);
-  const [aliasDraft, setAliasDraft] = useState<{ term: string; value: string } | null>(null);
-  const spellings = spellingsOf(words);
-  const seen = new Set(spellings);
+  const [hintDraft, setHintDraft] = useState<{ term: string; value: string } | null>(null);
+  const seen = new Set(words.map(({ term }) => term.toLocaleLowerCase()));
   const newTerms = termDraft
     .split(/[,\n]/)
     .map(normalizeTerm)
@@ -395,26 +388,27 @@ function DictionaryEditor(props: {
   const canAddTerm =
     !disabled &&
     newTerms.length > 0 &&
-    newTerms.every((term) => term.length <= 50) &&
-    words.length + newTerms.length <= 100;
+    newTerms.every((term) => term.length <= 120) &&
+    words.length + newTerms.length <= 300;
   const addTerm = () => {
     if (!canAddTerm) return;
-    onChange([...words, ...newTerms.map((term) => ({ term, aliases: [] }))]);
+    onChange([...words, ...newTerms.map((term) => ({ term }))]);
     setTermDraft("");
     termInputRef.current?.focus();
   };
-  const addAlias = () => {
-    if (!aliasDraft) return;
-    const value = normalizeTerm(aliasDraft.value);
-    if (!value || value.length > 50 || spellings.has(value.toLocaleLowerCase())) return;
+  const saveHint = () => {
+    if (!hintDraft) return;
+    const hint = normalizeTerm(hintDraft.value).slice(0, 300);
     onChange(
       words.map((entry) =>
-        entry.term === aliasDraft.term && entry.aliases.length < 8
-          ? { term: entry.term, aliases: [...entry.aliases, value] }
+        entry.term === hintDraft.term
+          ? hint
+            ? { term: entry.term, hint }
+            : { term: entry.term }
           : entry,
       ),
     );
-    setAliasDraft(null);
+    setHintDraft(null);
   };
   return (
     <>
@@ -429,7 +423,7 @@ function DictionaryEditor(props: {
             maxLength={5_100}
             disabled={disabled}
             placeholder={gt`Add words, separated by commas`}
-            aria-label={gt`Add a word or phrase to the ${{ label }}`}
+            aria-label={gt`Add a word or phrase to the dictionary`}
             onChange={(event) => setTermDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -446,39 +440,28 @@ function DictionaryEditor(props: {
       </div>
       {words.length > 0 ? (
         <ul
-          aria-label={gt`${{ label }} entries`}
+          aria-label={gt`Dictionary entries`}
           className="mt-2.5 flex flex-col gap-1.5 @min-[32rem]/settings-row:flex-row @min-[32rem]/settings-row:flex-wrap"
         >
-          {words.map(({ term, aliases }) => (
+          {words.map(({ term, hint }) => (
             <li
               key={term}
-              className="flex items-center gap-1 rounded-md border border-border/60 bg-muted/30 py-0.5 pl-2 pr-0.5 text-xs"
+              className="flex min-w-0 items-center gap-1 rounded-md border border-border/60 bg-muted/30 py-0.5 pl-2 pr-0.5 text-xs"
             >
               <bdi dir={textDirection(term)} className="font-medium">
                 {term}
               </bdi>
-              {aliases.length > 0 ? (
-                <span className="text-muted-foreground">
-                  ←{" "}
-                  {aliases.map((alias, index) => (
-                    <Fragment key={alias}>
-                      {index > 0 ? ", " : null}
-                      <bdi dir={textDirection(alias)}>{alias}</bdi>
-                    </Fragment>
-                  ))}
-                </span>
-              ) : null}
-              {aliasDraft?.term === term ? (
+              {hintDraft?.term === term ? (
                 <Input
                   autoFocus
                   dir="auto"
-                  value={aliasDraft.value}
-                  maxLength={50}
-                  aria-label={gt`Alias for ${{ term }}`}
-                  placeholder={gt`Misspelling`}
-                  className="ms-auto w-32"
-                  onChange={(event) => setAliasDraft({ term, value: event.target.value })}
-                  onBlur={() => setAliasDraft(null)}
+                  value={hintDraft.value}
+                  maxLength={300}
+                  aria-label={gt`What ${{ term }} is, or what it may sound like`}
+                  placeholder={gt`What it is, or sounds like`}
+                  className="ms-auto w-48"
+                  onChange={(event) => setHintDraft({ term, value: event.target.value })}
+                  onBlur={() => setHintDraft(null)}
                   onKeyDown={(event) => {
                     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                     if (event.key === "Escape") {
@@ -486,11 +469,11 @@ function DictionaryEditor(props: {
                       // Unmounting the focused input lets the dialog move focus to a control whose
                       // tooltip would swallow the next Esc; the surface keeps Esc closing Settings.
                       event.currentTarget.closest<HTMLElement>("[data-app-modal]")?.focus();
-                      setAliasDraft(null);
+                      setHintDraft(null);
                     }
                     if (event.key !== "Enter") return;
                     event.preventDefault();
-                    addAlias();
+                    saveHint();
                   }}
                 />
               ) : (
@@ -498,12 +481,14 @@ function DictionaryEditor(props: {
                   type="button"
                   size="xs"
                   variant="ghost-muted"
-                  className="ms-auto"
-                  disabled={disabled || aliases.length >= 8}
-                  aria-label={gt`Add an alias for ${{ term }}`}
-                  onClick={() => setAliasDraft({ term, value: "" })}
+                  className="ms-auto min-w-0 max-w-64 justify-start"
+                  disabled={disabled}
+                  aria-label={
+                    hint ? gt`Change the hint for ${{ term }}` : gt`Add a hint for ${{ term }}`
+                  }
+                  onClick={() => setHintDraft({ term, value: hint ?? "" })}
                 >
-                  <T>Alias</T>
+                  {hint ? <span className="truncate">{hint}</span> : <T>Hint</T>}
                 </Button>
               )}
               <Button
@@ -524,33 +509,25 @@ function DictionaryEditor(props: {
   );
 }
 
-/** Vocabulary stored on the environment with the project, read by everyone who dictates there. */
-function ProjectDictionaryRow() {
+/** One dictionary for all the user's apps, kept by the voice service on the dictation host. */
+function SharedDictionaryRow({ environmentId }: { readonly environmentId: EnvironmentId | null }) {
   const setting = useSearchableSetting();
   const gt = useGT();
-  const scope = useOptionalSettingsScope();
-  const words = useScopedSettings((settings) => settings.speechProjectCustomWords);
-  const updateScopedSettings = useUpdateScopedSettings();
-  if (scope === null) return null;
-  const isProjectScope = scope.scope.kind === "project" || scope.scope.kind === "checkout";
+  const shared = useSharedVoiceSettings(environmentId);
   return (
     <SettingsRow
-      serverScoped
-      settingKeys={["speechProjectCustomWords"]}
-      {...setting("speech-project-dictionary")}
-      title={isProjectScope ? gt`Project dictionary` : gt`Shared dictionary`}
+      {...setting("speech-dictionary")}
+      title={gt`Your dictionary`}
       description={
-        isProjectScope
-          ? gt`Used by everyone who dictates in ${{ label: scope.scope.label }}.`
-          : gt`Used by everyone who dictates on this environment.`
+        shared.error ??
+        gt`Names and terms to spell your way, in all your apps: Shin and Tutor hear them too.`
       }
     >
       <div className="mt-3 pb-2">
         <DictionaryEditor
-          label={isProjectScope ? gt`project dictionary` : gt`shared dictionary`}
-          words={words}
-          disabled={scope.connectedEnvironments.length === 0}
-          onChange={(next) => updateScopedSettings({ speechProjectCustomWords: next })}
+          words={shared.settings?.dictionary ?? []}
+          disabled={shared.settings === null || !shared.canSave}
+          onChange={(dictionary) => void shared.save({ dictionary })}
         />
       </div>
     </SettingsRow>
@@ -1307,6 +1284,7 @@ export function VoiceSettingsPanel() {
   const settings = useClientSettings();
   const settingsScope = useOptionalSettingsScope();
   const destination = useVoiceTranscriptionDestination();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const appleSpeechLocales = useAppleSpeechLocales();
   const appleSpeechLanguages =
     !appleSpeechLocales.includes(settings.speechLanguage) &&
@@ -1417,8 +1395,6 @@ export function VoiceSettingsPanel() {
     "speech-hardware",
     "speech-models",
     "transcription-test",
-    "voice-dictionary",
-    "speech-project-dictionary",
     "speech-post-processing-model",
     "speech-correction-word",
   ];
@@ -1672,19 +1648,7 @@ export function VoiceSettingsPanel() {
             }
           />
         )}
-        <SettingsRow
-          {...setting("speech-dictionary")}
-          title={gt`Your dictionary`}
-          description={gt`Names and terms to spell your way, saved on this device.`}
-        >
-          <div className="mt-3 pb-2">
-            <DictionaryEditor
-              label={gt`dictionary`}
-              words={settings.speechCustomWords}
-              onChange={(words) => void updateClientSettings({ speechCustomWords: words })}
-            />
-          </div>
-        </SettingsRow>
+        <SharedDictionaryRow environmentId={destination.environmentId ?? primaryEnvironmentId} />
         <SettingsRow
           {...setting("speech-post-processing")}
           title={gt`Clean up transcripts`}
@@ -1848,11 +1812,6 @@ export function VoiceSettingsPanel() {
                 projectId={project?.id ?? null}
                 projectName={project?.title ?? null}
               />
-            </AdvancedGroup>
-          ) : null}
-          {settingsScope !== null ? (
-            <AdvancedGroup id="voice-dictionary" title={gt`Dictionary`}>
-              <ProjectDictionaryRow />
             </AdvancedGroup>
           ) : null}
           {cleanupEnabled ? (

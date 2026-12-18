@@ -5,8 +5,6 @@ export const SPEECH_SAMPLE_RATE = 24_000;
  * longer text at sentences itself and joins the audio seamlessly, so chunks hold whole sentences.
  */
 const MAX_CHUNK_CHARS = 1000;
-/** Gemini streams audio back, so one request can hold several minutes without delaying start. */
-const GEMINI_MAX_SEGMENT_CHARS = 4000;
 /** A first sentence longer than this is cut at a clause, so playback starts sooner. */
 const FIRST_CHUNK_CHARS = 120;
 /** Phonon's speaking rate in English, for an estimate before any audio exists. */
@@ -49,7 +47,7 @@ function splitLongSentence(sentence: string, maxChars: number): string[] {
   return pieces;
 }
 
-function sentencesOf(text: string, maxChars = MAX_CHUNK_CHARS): string[] {
+function sentencesOf(text: string): string[] {
   const sentences: string[] = [];
   for (const line of text.split(/\n+/)) {
     const trimmed = line.trim();
@@ -57,29 +55,10 @@ function sentencesOf(text: string, maxChars = MAX_CHUNK_CHARS): string[] {
     // Lines run together within a chunk, so a heading or list item keeps its pause.
     const closed = /[\p{L}\p{N}]$/u.test(trimmed) ? `${trimmed}.` : trimmed;
     for (const sentence of closed.split(/(?<=[.!?])\s+/)) {
-      if (sentence) sentences.push(...splitLongSentence(sentence, maxChars));
+      if (sentence) sentences.push(...splitLongSentence(sentence, MAX_CHUNK_CHARS));
     }
   }
   return sentences;
-}
-
-/**
- * Packs text into large sentence-aligned segments for Gemini streaming, so most replies take
- * one API request instead of a burst of short ones.
- */
-export function splitGeminiSpeechText(text: string, maxChars = GEMINI_MAX_SEGMENT_CHARS): string[] {
-  const segments: string[] = [];
-  let current = "";
-  for (const sentence of sentencesOf(text, maxChars)) {
-    if (current && current.length + 1 + sentence.length > maxChars) {
-      segments.push(current);
-      current = sentence;
-    } else {
-      current = current ? `${current} ${sentence}` : sentence;
-    }
-  }
-  if (current) segments.push(current);
-  return segments;
 }
 
 /**

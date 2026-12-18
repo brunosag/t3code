@@ -50,7 +50,47 @@ export class SpeechSynthesisError extends Schema.TaggedError<SpeechSynthesisErro
   },
 ) {}
 
-/** A voice from Gemini's voice library, as the host's Gemini API key lists it. */
+/**
+ * The user's voice settings, one set for all their apps (T3, Shin, Tutor), kept by the voice
+ * service on the host: the voice replies are read in and the dictionary recordings are heard with.
+ */
+export const VoiceDictionaryEntry = Schema.Struct({
+  term: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  /** What the term is, or what it may sound like, for the model hearing it. */
+  hint: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(300))),
+});
+export type VoiceDictionaryEntry = typeof VoiceDictionaryEntry.Type;
+
+/** A voice every app's picker offers; `id` is Gemini's. */
+export const SharedVoice = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  accent: Schema.String,
+  gender: Schema.String,
+  detail: Schema.String,
+});
+export type SharedVoice = typeof SharedVoice.Type;
+
+export const VoiceSettings = Schema.Struct({
+  voice: Schema.String,
+  dictionary: Schema.Array(VoiceDictionaryEntry),
+  voices: Schema.Array(SharedVoice),
+});
+export type VoiceSettings = typeof VoiceSettings.Type;
+
+/** Replaces what it names: the whole dictionary, or the voice. */
+export const VoiceSettingsPatch = Schema.Struct({
+  voice: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(81))),
+  dictionary: Schema.optionalKey(Schema.Array(VoiceDictionaryEntry).check(Schema.isMaxLength(300))),
+});
+export type VoiceSettingsPatch = typeof VoiceSettingsPatch.Type;
+
+export class VoiceSettingsError extends Schema.TaggedError<VoiceSettingsError>()(
+  "VoiceSettingsError",
+  { message: Schema.String },
+) {}
+
+/** A shared voice in the shape clients before the shared settings list (`speech.geminiVoices`). */
 export const GeminiLibraryVoice = Schema.Struct({
   voice: GeminiVoice,
   name: Schema.String,
