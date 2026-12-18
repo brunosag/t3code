@@ -56,6 +56,8 @@ it("peeks a collapsed sidebar from the left edge until the pointer moves onto th
   await userEvent.hover(page.elementLocator(edge()));
   await expect.element(page.elementLocator(sidebar())).toHaveAttribute("data-peeking");
   expect(sidebar().inert).toBe(false);
+  // The floating card leaves a gap at the edge, so the edge keeps it out while the pointer rests there.
+  expect(edge()).not.toBeNull();
   await userEvent.hover(screen.getByRole("button", { name: "Thread" }));
   await expect.element(page.elementLocator(sidebar())).toHaveAttribute("data-peeking");
 

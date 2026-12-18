@@ -313,7 +313,11 @@ function useSidebarPeek(enabled: boolean) {
     };
     const onPointerOver = (event: PointerEvent) => {
       if (event.pointerType !== "mouse") return;
-      pointerInside = event.target instanceof Node && root.contains(event.target);
+      // The edge stays part of the peek: the floating card leaves a gap beside it.
+      pointerInside =
+        event.target instanceof Element &&
+        (root.contains(event.target) ||
+          event.target.closest('[data-slot="sidebar-peek-edge"]') !== null);
       if (pointerInside) {
         window.clearTimeout(timerRef.current);
         return;
@@ -336,20 +340,19 @@ function useSidebarPeek(enabled: boolean) {
     };
   }, [peeking]);
 
-  const edge =
-    enabled && !peeking ? (
-      <div
-        aria-hidden="true"
-        className="fixed inset-y-0 left-0 z-40 w-1.5 [-webkit-app-region:no-drag]"
-        data-slot="sidebar-peek-edge"
-        onPointerEnter={(event) => {
-          if (event.pointerType !== "mouse") return;
-          cancel();
-          timerRef.current = window.setTimeout(() => setPeek(true), SIDEBAR_PEEK_OPEN_DELAY_MS);
-        }}
-        onPointerLeave={cancel}
-      />
-    ) : null;
+  const edge = enabled ? (
+    <div
+      aria-hidden="true"
+      className="fixed inset-y-0 left-0 z-40 w-2 [-webkit-app-region:no-drag]"
+      data-slot="sidebar-peek-edge"
+      onPointerEnter={(event) => {
+        if (event.pointerType !== "mouse") return;
+        cancel();
+        timerRef.current = window.setTimeout(() => setPeek(true), SIDEBAR_PEEK_OPEN_DELAY_MS);
+      }}
+      onPointerLeave={cancel}
+    />
+  ) : null;
   return { enabled, peeking, rootRef, edge };
 }
 
