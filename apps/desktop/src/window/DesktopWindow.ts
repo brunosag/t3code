@@ -505,7 +505,7 @@ export const make = Effect.gen(function* () {
     if (environment.platform === "darwin") syncMacosWindowButtons(window);
     else if (environment.platform === "win32") syncTitleBarOverlayHeight(window);
     for (const popout of threadPopouts.values()) {
-      popout.webContents.setZoomLevel(webContents.getZoomLevel());
+      popout.webContents.setZoomFactor(webContents.getZoomFactor());
       if (environment.platform === "darwin") syncMacosWindowButtons(popout);
     }
     // App zoom propagates to guests; restore each preview's own zoom.
@@ -939,7 +939,12 @@ export const make = Effect.gen(function* () {
         }
       },
       // Hold focus until shortcut release so remaining repeats cannot reach the next app.
-      concealWindow: () => concealPendingQuitWindow(window),
+      concealWindow: () => {
+        concealPendingQuitWindow(window);
+        for (const popout of threadPopouts.values()) {
+          concealPendingQuitWindow(popout);
+        }
+      },
       quit: () => {
         void runPromise(electronApp.quit);
       },
@@ -949,7 +954,7 @@ export const make = Effect.gen(function* () {
       // The app runs in this window's page. A covered or minimized page stops its frames,
       // timers and resize observers, which would freeze every pop-out it draws.
       holdBackgroundThrottlingOff(window.webContents, "thread-popouts", true);
-      popout.webContents.setZoomLevel(window.webContents.getZoomLevel());
+      popout.webContents.setZoomFactor(window.webContents.getZoomFactor());
       if (environment.platform === "darwin") {
         syncMacosWindowButtons(popout);
         // The page that draws the pop-out runs in this window, so it hears the pop-out's state here.

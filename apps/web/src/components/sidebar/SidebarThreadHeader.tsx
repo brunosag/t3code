@@ -1,21 +1,18 @@
 import { useGT } from "gt-react";
-import { HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
-  useRef,
 } from "react";
 
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } from "../ui/menu";
 import { textDirection } from "~/textDirection";
-import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
 
 export interface SidebarThreadHeaderActionsProps {
   hasProjects: boolean;
@@ -84,6 +81,7 @@ export interface SidebarThreadSearchFieldProps {
   searchInputRef: RefObject<HTMLInputElement | null>;
   searchQuery: string;
   onSearchQueryChange: (value: string) => void;
+  onSearchFocus: () => void;
   onSearchKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
   isSearching: boolean;
   searchResultCount: number;
@@ -97,6 +95,7 @@ export function SidebarThreadSearchField({
   searchInputRef,
   searchQuery,
   onSearchQueryChange,
+  onSearchFocus,
   onSearchKeyDown,
   isSearching,
   searchResultCount,
@@ -104,11 +103,10 @@ export function SidebarThreadSearchField({
   onClose,
 }: SidebarThreadSearchFieldProps) {
   const gt = useGT();
-  const history = useSearchQueryHistoryStore();
-  const historyMenuOpenRef = useRef(false);
-  const resultsVisible = isSearching && searchResultCount > 0;
+  const resultsVisible = searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
-  const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;
+  const activeResultExists =
+    activeSearchResultIndex >= 0 && activeSearchResultIndex < searchResultCount;
   return (
     <div className="flex h-8 min-w-0 items-center gap-2 rounded-md bg-sidebar-row-hover px-2 py-1.5 text-sm text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
       <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
@@ -120,6 +118,7 @@ export function SidebarThreadSearchField({
         dir={textDirection(searchQuery) ?? "auto"}
         value={searchQuery}
         onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
+        onFocus={onSearchFocus}
         onKeyDown={(event) => {
           if (event.key === "Escape" && !isSearching) {
             event.preventDefault();
@@ -129,7 +128,7 @@ export function SidebarThreadSearchField({
           onSearchKeyDown(event);
         }}
         onBlur={() => {
-          if (!isSearching && !historyMenuOpenRef.current) onClose();
+          if (!isSearching) onClose();
         }}
         placeholder={gt({ context: "search field placeholder" })`Search`}
         aria-label={gt`Search threads`}
@@ -142,44 +141,6 @@ export function SidebarThreadSearchField({
         }
         className="min-w-0 flex-1"
       />
-      {history.queries.length > 0 ? (
-        <Menu
-          onOpenChange={(open) => {
-            historyMenuOpenRef.current = open;
-          }}
-        >
-          <MenuTrigger
-            render={
-              <Button
-                size="icon-micro"
-                variant="ghost-muted"
-                className="shrink-0"
-                aria-label={gt`Recent searches`}
-                // Keeps focus in the field, so its blur doesn't close it before the menu opens.
-                onMouseDown={(event) => event.preventDefault()}
-              />
-            }
-          >
-            <HistoryIcon className="size-3" />
-          </MenuTrigger>
-          <MenuPopup align="end" finalFocus={searchInputRef}>
-            {history.queries.map((query) => (
-              <MenuItem key={query} onClick={() => onSearchQueryChange(query)}>
-                <MenuItemLabel dir={textDirection(query)}>{query}</MenuItemLabel>
-              </MenuItem>
-            ))}
-            <MenuSeparator />
-            <MenuItem
-              onClick={() => {
-                onSearchQueryChange("");
-                history.clear();
-              }}
-            >
-              <MenuItemLabel>{gt`Clear search history`}</MenuItemLabel>
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
-      ) : null}
       <Button
         type="button"
         size="icon-micro"
