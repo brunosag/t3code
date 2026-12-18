@@ -194,10 +194,10 @@ it.effect("uploads to OpenRouter only for a listed exact model, as zero-retentio
   }),
 );
 
-it.effect("transcribes with Gemini 4 Neon through the voice service, with the read aloud key", () =>
+it.effect("transcribes with Gemini 4 Helium via the voice service, with the read aloud key", () =>
   Effect.gen(function* () {
     const upstream = vi.fn<typeof fetch>(async () =>
-      Response.json({ text: " Hello, T3 Code. ", model: "gemini-4-neon", usage: [] }),
+      Response.json({ text: " Hello, T3 Code. ", model: "gemini-4-helium", usage: [] }),
     );
     const service = yield* CloudSpeech.CloudSpeech;
     const settings = yield* ServerSettings.ServerSettingsService;
@@ -230,6 +230,7 @@ it.effect("transcribes with Gemini 4 Neon through the voice service, with the re
     expect(plain.body).toEqual({
       audio: expect.any(String),
       mime: "audio/wav",
+      model: "helium",
       terms: [
         { term: "genesis" },
         { term: "sorry" },
@@ -253,7 +254,12 @@ it.effect("transcribes with Gemini 4 Neon through the voice service, with the re
     ]);
     yield* transcribe({ speechLanguage: "pt", speechCustomWords: [], speechHints: [] });
     const language = yield* Effect.promise(() => sent(2));
-    expect(language.body).toEqual({ audio: expect.any(String), mime: "audio/wav", language: "pt" });
+    expect(language.body).toEqual({
+      audio: expect.any(String),
+      mime: "audio/wav",
+      model: "helium",
+      language: "pt",
+    });
   }).pipe(
     Effect.provide(
       CloudSpeech.layer.pipe(

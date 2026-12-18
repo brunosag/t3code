@@ -62,7 +62,7 @@ const neonReason = (reason: VoiceService.VoiceServiceError["reason"]): CloudSpee
     : "unavailable";
 
 /**
- * What Neon hears a recording with besides the shared dictionary: the project's name, and a line
+ * What Gemini (Helium) hears a recording with besides the shared dictionary: the project's name, and a line
  * only for an option the user turned on. The service keeps the prompt short; T3 adds no subject.
  */
 function neonRequest(language: string, options: SpeechTranscriptionOptions) {
@@ -286,7 +286,7 @@ export const layer = Layer.effect(
               ...neonRequest(language, options),
             })
             .pipe(
-              Effect.tapError((error) => Effect.logWarning("Neon transcription failed", error)),
+              Effect.tapError((error) => Effect.logWarning("Gemini transcription failed", error)),
               Effect.mapError(
                 (error) => new CloudSpeechError({ provider, reason: neonReason(error.reason) }),
               ),

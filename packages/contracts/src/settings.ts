@@ -1520,7 +1520,7 @@ export const CloudSpeechCredentials = Schema.Struct({
   openai: CloudSpeechCredential,
   xai: CloudSpeechCredential,
   openrouter: CloudSpeechCredential,
-  /** A Gemini API key: speaks read aloud's Gemini voices and transcribes with Gemini 4 Neon. */
+  /** A Gemini API key: speaks read aloud's Gemini voices and transcribes with Gemini 4 Helium. */
   gemini: CloudSpeechCredential,
 });
 

@@ -14,7 +14,7 @@ export const CLOUD_SPEECH_LABELS = {
   openai: "OpenAI",
   xai: "Grok Voice Transcribe",
   openrouter: "OpenRouter",
-  neon: "Gemini 4 Neon",
+  neon: "Gemini 4 Helium",
 } as const;
 export const CLOUD_SPEECH_PROVIDER_NAMES = {
   openai: "OpenAI",
@@ -22,7 +22,7 @@ export const CLOUD_SPEECH_PROVIDER_NAMES = {
   openrouter: "OpenRouter",
   neon: "Gemini",
 } as const;
-/** Where each provider's key lives in `cloudSpeechCredentials`; Neon shares read aloud's Gemini API key. */
+/** Where each provider's key lives in `cloudSpeechCredentials`; `neon` (Gemini 4 Helium since 2026-12-18) shares read aloud's Gemini API key. */
 export const CLOUD_SPEECH_CREDENTIALS = {
   openai: "openai",
   xai: "xai",
@@ -81,7 +81,7 @@ export class CloudSpeechError extends Schema.TaggedError<CloudSpeechError>()(
         return `${name} reached a usage limit. Check the account's quota or try again later.`;
       case "model-unavailable":
         return this.provider === "neon"
-          ? "Gemini 4 Neon isn’t available to this Gemini API key. Check the key’s project in Google AI Studio."
+          ? "Gemini 4 Helium isn’t available to this Gemini API key. Check the key’s project in Google AI Studio."
           : `The chosen model isn’t available on ${name}. Choose another model in Settings → Voice.`;
       case "unavailable":
         return `${name} couldn’t transcribe this recording. Try again later.`;

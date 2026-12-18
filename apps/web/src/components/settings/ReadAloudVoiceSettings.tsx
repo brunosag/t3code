@@ -148,7 +148,7 @@ export function ReadAloudVoiceSettings() {
   );
 }
 
-/** The host's Gemini API key, which speaks the Gemini voices and transcribes with Neon. */
+/** The host's Gemini API key, which speaks the Gemini voices and transcribes with Gemini 4 Helium. */
 export function ReadAloudGeminiSettings() {
   const setting = useSearchableSetting();
   const configured = useScopedSettings((settings) =>

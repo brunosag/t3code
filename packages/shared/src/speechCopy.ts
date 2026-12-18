@@ -9,7 +9,7 @@ export function cloudSpeechDisclosure(
   resolve: M = mSource,
 ) {
   if (provider === "neon")
-    return `After you stop, ${environment} sends your recording and vocabulary to Gemini 4 Neon with its Gemini API key, the one read aloud uses.`;
+    return `After you stop, ${environment} sends your recording and vocabulary to Gemini 4 Helium with its Gemini API key, the one read aloud uses.`;
   return provider === "openrouter"
     ? resolve(
         msg`After you stop, ${{ environment }} sends the recording to OpenRouter. OpenRouter chooses who runs your model. T3 requests zero data retention; your OpenRouter account may allow safety retention.`,

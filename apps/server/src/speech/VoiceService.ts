@@ -34,6 +34,8 @@ const DEFAULT_URL = "http://127.0.0.1:8750";
 const SCRIPT_ABOUT = "a reply from the user's coding agent";
 /** Longest quiet stretch of a reading: the service may wait on Gemini's per-minute limit. */
 const SPEAK_IDLE_TIMEOUT = Duration.minutes(3);
+/** T3 dictates with Gemini 4 Helium at low thinking, not the service's Neon: the user's choice on 2026-12-18. */
+const TRANSCRIBE_MODEL = "helium";
 /** T3 reads aloud with Flash-Lite alone, the user's choice on 2026-12-18 to spend less Google Cloud credit. */
 const SPEAK_MODEL = "lite";
 
@@ -256,6 +258,7 @@ export const layer = Layer.effect(
           HttpClientRequest.bodyJsonUnsafe({
             audio: Buffer.from(input.wav).toString("base64"),
             mime: "audio/wav",
+            model: TRANSCRIBE_MODEL,
             ...(input.terms.length > 0 ? { terms: input.terms } : {}),
             ...(input.context.length > 0 ? { context: input.context } : {}),
             ...(input.language ? { language: input.language } : {}),
