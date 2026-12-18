@@ -1,3 +1,5 @@
+import * as NodeOS from "node:os";
+
 import {
   CloudSpeechApiKey,
   isSecretReference,
@@ -29,7 +31,12 @@ import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
  * beside this server and holds no keys: each call brings this host's Gemini key and, for
  * scripts, the Claude pool key its `claude-pool` provider uses, so the bills stay T3's.
  */
-const DEFAULT_URL = "http://127.0.0.1:8750";
+/**
+ * Beside this server on the VPS; from anywhere else on the tailnet (the laptop's desktop app)
+ * through the VPS's tailnet port for it, as the Claude pool is reached.
+ */
+const DEFAULT_URL =
+  NodeOS.hostname() === "vps" ? "http://127.0.0.1:8750" : "https://vps.tailcf3a8a.ts.net:8751";
 /** What a reading says about the reply it scripts; the service keeps the rest of the prompt. */
 const SCRIPT_ABOUT = "a reply from the user's coding agent";
 /** Longest quiet stretch of a reading: the service may wait on Gemini's per-minute limit. */
@@ -125,7 +132,9 @@ export class VoiceService extends Context.Service<
   }
 >()("t3/speech/VoiceService") {}
 
-const LOOPBACK_URL = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i;
+/** The pool on this host, or the VPS's pool over the tailnet: the one the voice service calls. */
+const POOL_URL =
+  /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?|https:\/\/vps\.[\w-]+\.ts\.net:8318)(\/|$)/i;
 
 export const layer = Layer.effect(
   VoiceService,
@@ -207,7 +216,7 @@ export const layer = Layer.effect(
       return isApiKey(key) ? key : yield* missing;
     });
 
-    // The pool is the CLIProxy hub the `claude-pool` instance talks to on this host; without its
+    // The pool is the CLIProxy hub the `claude-pool` instance talks to; without its
     // key the service scripts with Gemini instead.
     const poolKey = Effect.fn("VoiceService.poolKey")(function* () {
       const settings = yield* readSettings();
@@ -215,7 +224,7 @@ export const layer = Layer.effect(
         if (instance.enabled === false || instance.driver !== "claudeAgent") continue;
         const variables = instance.environment ?? [];
         const base = variables.find(({ name }) => name === "ANTHROPIC_BASE_URL")?.value;
-        if (typeof base !== "string" || !LOOPBACK_URL.test(base)) continue;
+        if (typeof base !== "string" || !POOL_URL.test(base)) continue;
         for (const name of ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"]) {
           const value = variables.find((variable) => variable.name === name)?.value;
           if (!value) continue;

@@ -1,3 +1,5 @@
+import * as NodeOS from "node:os";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -44,7 +46,12 @@ it.effect("scripts a reply with the host's Gemini key and the key of its local C
       .pipe(Effect.provideService(FetchHttpClient.Fetch, voice));
     expect(parts).toEqual(["Hi."]);
     const [url, init] = voice.mock.calls[0]!;
-    expect(String(url)).toBe("http://127.0.0.1:8750/script");
+    // Loopback on the VPS, the VPS's tailnet port anywhere else.
+    expect(String(url)).toBe(
+      NodeOS.hostname() === "vps"
+        ? "http://127.0.0.1:8750/script"
+        : "https://vps.tailcf3a8a.ts.net:8751/script",
+    );
     const headers = new Headers(init?.headers);
     expect(headers.get("x-goog-api-key")).toBe("gemini-key");
     expect(headers.get("x-pool-key")).toBe("pool-key");
