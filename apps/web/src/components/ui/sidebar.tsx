@@ -350,7 +350,7 @@ function useSidebarPeek(enabled: boolean) {
         onPointerLeave={cancel}
       />
     ) : null;
-  return { peeking, rootRef, edge };
+  return { enabled, peeking, rootRef, edge };
 }
 
 function Sidebar({
@@ -485,16 +485,23 @@ function Sidebar({
             variant === "floating" || variant === "inset"
               ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
               : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
-            // Stays above the page while sliding back out of a peek.
-            offcanvasCollapsed && "z-40",
-            peek.peeking && "left-0! shadow-xl",
+            // A collapsed sidebar floats as a card, so a peek slides in and out detached
+            // and above the page.
+            peek.enabled && "inset-y-2 z-40 h-auto group-data-[side=left]:border-r-0",
+            peek.peeking && "left-2!",
             className,
           )}
           data-slot="sidebar-container"
           {...props}
         >
           <div
-            className="flex h-full w-full flex-col bg-sidebar surface-grain group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow-sm/5"
+            className={cn(
+              "flex h-full w-full flex-col bg-sidebar surface-grain group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow-sm/5",
+              peek.enabled &&
+                "overflow-hidden rounded-xl border border-sidebar-border [[data-panel-animations=true]_&]:[transition:box-shadow_var(--panel-animation-duration)_ease-out]",
+              peek.peeking &&
+                "shadow-[0_16px_48px_-12px_rgb(0_0_0/0.22),0_2px_8px_rgb(0_0_0/0.06)] dark:shadow-[0_16px_48px_-12px_rgb(0_0_0/0.6),0_2px_8px_rgb(0_0_0/0.3)]",
+            )}
             data-sidebar="sidebar"
             data-slot="sidebar-inner"
           >
