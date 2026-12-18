@@ -4,7 +4,7 @@ import { expect, it } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../../test/render";
-import { SidebarProvider, SidebarTrigger } from "./sidebar";
+import { Sidebar, SidebarProvider, SidebarTrigger } from "./sidebar";
 
 it("restores collapsed and expanded desktop state after remounting", async () => {
   await page.viewport(1280, 800);
@@ -33,4 +33,43 @@ it("restores collapsed and expanded desktop state after remounting", async () =>
     .element(screen.getByRole("button", { name: "Toggle Sidebar" }))
     .toHaveAttribute("aria-pressed", "true");
   localStorage.removeItem(storageKey);
+});
+
+// Fork: a collapsed sidebar peeks while the pointer rests on the window's left edge (FORK.md).
+it("peeks a collapsed sidebar from the left edge until the pointer moves onto the page", async () => {
+  await page.viewport(1280, 800);
+  await using screen = await render(
+    <SidebarProvider defaultOpen={false}>
+      <Sidebar collapsible="offcanvas" side="left">
+        <button type="button">Thread</button>
+      </Sidebar>
+      <main className="h-svh flex-1" />
+      {/* Like the app's toggle, it stays above a peeking sidebar. */}
+      <SidebarTrigger className="fixed top-2 left-4 z-50" />
+    </SidebarProvider>,
+    { router: false /* no routes involved */ },
+  );
+  const sidebar = () => document.querySelector<HTMLElement>('[data-slot="sidebar"]')!;
+  const edge = () => document.querySelector<HTMLElement>('[data-slot="sidebar-peek-edge"]')!;
+  expect(sidebar().inert).toBe(true);
+
+  await userEvent.hover(page.elementLocator(edge()));
+  await expect.element(page.elementLocator(sidebar())).toHaveAttribute("data-peeking");
+  expect(sidebar().inert).toBe(false);
+  await userEvent.hover(screen.getByRole("button", { name: "Thread" }));
+  await expect.element(page.elementLocator(sidebar())).toHaveAttribute("data-peeking");
+
+  await userEvent.hover(page.elementLocator(document.querySelector("main")!), {
+    position: { x: 900, y: 400 },
+  });
+  await expect.element(page.elementLocator(sidebar())).not.toHaveAttribute("data-peeking");
+  expect(sidebar().inert).toBe(true);
+
+  // Pinning from a peek expands it and stops the peek.
+  await userEvent.hover(page.elementLocator(edge()));
+  await expect.element(page.elementLocator(sidebar())).toHaveAttribute("data-peeking");
+  await userEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
+  await expect.element(page.elementLocator(sidebar())).toHaveAttribute("data-state", "expanded");
+  await expect.element(page.elementLocator(sidebar())).not.toHaveAttribute("data-peeking");
+  expect(edge()).toBeNull();
 });

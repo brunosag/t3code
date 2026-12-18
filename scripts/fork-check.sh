@@ -20,6 +20,12 @@ grep -qF '"assets/prod/t3-one-universal-1024.png"' scripts/build-desktop-artifac
   exit 1
 }
 
+# A collapsed sidebar peeks from the window's left edge; sidebar.browser.test.tsx covers the behavior.
+grep -qF 'data-slot="sidebar-peek-edge"' apps/web/src/components/ui/sidebar.tsx || {
+  echo "fork-check: the collapsed sidebar must keep its left-edge peek (apps/web/src/components/ui/sidebar.tsx)" >&2
+  exit 1
+}
+
 # The deploy sets FORK_CHECK_SINCE to the last commit these checks passed on, and the tests
 # cover only what changed since. Vitest reruns everything for package.json and Vite configs;
 # the lockfile, patches and this script, which its module graph misses, rerun everything here.

@@ -29,12 +29,15 @@ import {
 import { resolveSidebarState, type ResponsiveSidebarState } from "./sidebarState";
 import * as Schema from "effect/Schema";
 import { announceSidebarVisibility } from "~/lib/accessibilityAnnouncements";
+import { isEditableFocused } from "~/lib/editableFocus";
 
 const SIDEBAR_WIDTH = "16rem";
 const SIDEBAR_WIDTH_MOBILE = "calc(100vw - var(--spacing) * 3)";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_RESIZE_DEFAULT_MIN_WIDTH = 16 * 16;
 const SIDEBAR_COLLAPSE_DRAG_RATIO = 0.75;
+const SIDEBAR_PEEK_OPEN_DELAY_MS = 80;
+const SIDEBAR_PEEK_CLOSE_DELAY_MS = 300;
 const SIDEBAR_TITLEBAR_CONTROL_SIZE = "max-sm:[--workspace-titlebar-control-size:--spacing(10)]";
 
 type SidebarContextProps = {
@@ -285,6 +288,71 @@ function resolveSidebarResizable({
   };
 }
 
+/**
+ * Hovering the window's left edge slides a collapsed sidebar over the page until the
+ * pointer moves onto the page. Menus the sidebar opens are portaled outside the shell,
+ * so pointing at them keeps it out.
+ */
+function useSidebarPeek(enabled: boolean) {
+  const [peek, setPeek] = React.useState(false);
+  if (peek && !enabled) setPeek(false);
+  const peeking = peek && enabled;
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const timerRef = React.useRef<number | undefined>(undefined);
+  const cancel = () => window.clearTimeout(timerRef.current);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the pointer across the app shell while the sidebar peeks
+  React.useEffect(() => {
+    const root = rootRef.current;
+    const wrapper = root?.closest<HTMLElement>('[data-slot="sidebar-wrapper"]');
+    if (!peeking || !root || !wrapper) return;
+    let pointerInside = true;
+    const hide = () => {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => setPeek(false), SIDEBAR_PEEK_CLOSE_DELAY_MS);
+    };
+    const onPointerOver = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      pointerInside = event.target instanceof Node && root.contains(event.target);
+      if (pointerInside) {
+        window.clearTimeout(timerRef.current);
+        return;
+      }
+      // Typing in the sidebar keeps it out until focus leaves.
+      if (root.contains(document.activeElement) && isEditableFocused()) return;
+      hide();
+    };
+    const onFocusOut = (event: FocusEvent) => {
+      if (pointerInside) return;
+      if (event.relatedTarget instanceof Node && root.contains(event.relatedTarget)) return;
+      hide();
+    };
+    wrapper.addEventListener("pointerover", onPointerOver);
+    root.addEventListener("focusout", onFocusOut);
+    return () => {
+      wrapper.removeEventListener("pointerover", onPointerOver);
+      root.removeEventListener("focusout", onFocusOut);
+      window.clearTimeout(timerRef.current);
+    };
+  }, [peeking]);
+
+  const edge =
+    enabled && !peeking ? (
+      <div
+        aria-hidden="true"
+        className="fixed inset-y-0 left-0 z-40 w-1.5 [-webkit-app-region:no-drag]"
+        data-slot="sidebar-peek-edge"
+        onPointerEnter={(event) => {
+          if (event.pointerType !== "mouse") return;
+          cancel();
+          timerRef.current = window.setTimeout(() => setPeek(true), SIDEBAR_PEEK_OPEN_DELAY_MS);
+        }}
+        onPointerLeave={cancel}
+      />
+    ) : null;
+  return { peeking, rootRef, edge };
+}
+
 function Sidebar({
   side = "left",
   variant = "sidebar",
@@ -308,6 +376,7 @@ function Sidebar({
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const panelAnimationsActive = panelAnimationDurationMs > 0 && !prefersReducedMotion;
   const offcanvasCollapsed = !isMobile && collapsible === "offcanvas" && state === "collapsed";
+  const peek = useSidebarPeek(offcanvasCollapsed && side === "left");
 
   const resolvedResizable = resolveSidebarResizable({ collapsible, isMobile, resizable });
   const instanceContextValue: SidebarInstanceContextProps = { side, resizable: resolvedResizable };
@@ -386,7 +455,9 @@ function Sidebar({
         className="group peer hidden text-sidebar-foreground md:block"
         data-collapsible={state === "collapsed" ? collapsible : ""}
         data-collapsible-mode={collapsible}
-        inert={offcanvasCollapsed}
+        data-peeking={peek.peeking ? "" : undefined}
+        inert={offcanvasCollapsed && !peek.peeking}
+        ref={peek.rootRef}
         data-side={side}
         data-slot="sidebar"
         data-state={state}
@@ -414,6 +485,9 @@ function Sidebar({
             variant === "floating" || variant === "inset"
               ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
               : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+            // Stays above the page while sliding back out of a peek.
+            offcanvasCollapsed && "z-40",
+            peek.peeking && "left-0! shadow-xl",
             className,
           )}
           data-slot="sidebar-container"
@@ -428,9 +502,11 @@ function Sidebar({
           </div>
         </div>
       </div>
-      {offcanvasCollapsed && side === "left" && resolvedResizable?.collapseOnResize && (
-        <SidebarRestoreHandle options={resolvedResizable} />
-      )}
+      {peek.edge}
+      {offcanvasCollapsed &&
+        !peek.peeking &&
+        side === "left" &&
+        resolvedResizable?.collapseOnResize && <SidebarRestoreHandle options={resolvedResizable} />}
     </SidebarInstanceContext>
   );
 }
