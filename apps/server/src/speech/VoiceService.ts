@@ -34,6 +34,8 @@ const DEFAULT_URL = "http://127.0.0.1:8750";
 const SCRIPT_ABOUT = "a reply from the user's coding agent";
 /** Longest quiet stretch of a reading: the service may wait on Gemini's per-minute limit. */
 const SPEAK_IDLE_TIMEOUT = Duration.minutes(3);
+/** T3 reads aloud with Flash-Lite alone, the user's choice on 2026-12-18 to spend less Google Cloud credit. */
+const SPEAK_MODEL = "lite";
 
 export class VoiceServiceError extends Schema.TaggedError<VoiceServiceError>()(
   "VoiceServiceError",
@@ -287,7 +289,7 @@ export const layer = Layer.effect(
           const response = yield* execute(
             HttpClientRequest.post(`${baseUrl}/speak`).pipe(
               HttpClientRequest.setHeader("x-goog-api-key", key),
-              HttpClientRequest.bodyJsonUnsafe({ parts, voice: chosen }),
+              HttpClientRequest.bodyJsonUnsafe({ parts, voice: chosen, model: SPEAK_MODEL }),
             ),
           );
           if (response.status < 200 || response.status >= 300) return yield* refusal(response);

@@ -47,6 +47,8 @@ const fakeVoiceService =
       return parts ? Response.json({ parts, usage: [] }) : refused("unavailable");
     }
     if (path === "/speak") {
+      // T3 reads with Flash-Lite alone; every reading in these tests checks it asks for it.
+      if (body.model !== "lite") return refused("bad-request");
       const lines = options.speak?.(body.parts, body.voice) ?? [
         { audio: Buffer.from(new Uint8Array(2400)).toString("base64") },
         { done: "limit", error: "Limit reached.", usage: [] },
