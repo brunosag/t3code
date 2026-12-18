@@ -392,7 +392,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
         // Moves with a peeking sidebar, which floats a gap away from the window's corner.
-        "transition-[translate] duration-(--motion-normal) ease-in in-[[data-slot=sidebar-wrapper]:has([data-peeking])]:translate-2 in-[[data-slot=sidebar-wrapper]:has([data-peeking])]:duration-(--motion-slow) in-[[data-slot=sidebar-wrapper]:has([data-peeking])]:ease-out",
+        "transition-[translate] duration-(--motion-normal) ease-in in-data-sidebar-peeking:translate-2 in-data-sidebar-peeking:duration-(--motion-slow) in-data-sidebar-peeking:ease-out",
         mobileSidebarSheetMounted && "hidden",
       )}
       data-sidebar-control=""

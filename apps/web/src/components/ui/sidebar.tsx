@@ -332,7 +332,10 @@ function useSidebarPeek(enabled: boolean) {
     };
     wrapper.addEventListener("pointerover", onPointerOver);
     root.addEventListener("focusout", onFocusOut);
+    // For chrome outside the sidebar that moves with it; a :has() selector would restyle the shell.
+    wrapper.dataset.sidebarPeeking = "";
     return () => {
+      delete wrapper.dataset.sidebarPeeking;
       wrapper.removeEventListener("pointerover", onPointerOver);
       root.removeEventListener("focusout", onFocusOut);
       window.clearTimeout(timerRef.current);
