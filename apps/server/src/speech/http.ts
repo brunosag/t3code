@@ -34,8 +34,8 @@ import * as SpeechService from "./SpeechService.ts";
 const parseAudio = Option.liftThrowable(decodeSpeechPcmRequestRaw);
 const isTextGenerationError = Schema.is(TextGenerationError);
 
-// The body is buffered in memory, so it keeps a bound: about 4.6 hours of 16 kHz Float32 PCM,
-// far past any dictation, rather than the default API limit.
+// The body is buffered in memory, so it keeps a bound: about 4.6 hours of 16 kHz Float32 PCM, or
+// days of the Ogg Opus T3 One sends, rather than the default API limit.
 const MAX_TRANSCRIBE_BODY_BYTES = 1024 * 1024 * 1024;
 
 const bodyLimit = Layer.succeed(EnvironmentVoiceBodyLimit, (effect) =>
@@ -244,7 +244,9 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
         Effect.fn("environment.voice.transcribe")(function* (args) {
           yield* guard(args.endpoint.identifier);
           const decoded = parseAudio(args.payload);
-          if (Option.isNone(decoded)) return yield* failEnvironmentInvalidRequest("invalid_audio");
+          // Local models read samples; T3 One sends them those, never Ogg.
+          if (Option.isNone(decoded) || decoded.value.encoding === "ogg")
+            return yield* failEnvironmentInvalidRequest("invalid_audio");
           const text = yield* speech
             .transcribe(decoded.value.audio, decoded.value.options, decoded.value.encoding)
             .pipe(mapSpeechError);

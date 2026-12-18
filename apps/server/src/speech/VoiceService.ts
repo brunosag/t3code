@@ -93,8 +93,9 @@ const unreachable = (cause?: unknown) =>
   });
 
 export interface TranscribeInput {
-  /** A WAV recording. */
-  readonly wav: Uint8Array;
+  /** The recording, WAV or Ogg Opus, as `mime` says. */
+  readonly audio: Uint8Array;
+  readonly mime: string;
   readonly geminiKey: string;
   /** Words beyond the shared dictionary, such as the project's name. */
   readonly terms: ReadonlyArray<VoiceDictionaryEntry>;
@@ -265,8 +266,8 @@ export const layer = Layer.effect(
         HttpClientRequest.post(`${baseUrl}/transcribe`).pipe(
           HttpClientRequest.setHeader("x-goog-api-key", input.geminiKey),
           HttpClientRequest.bodyJsonUnsafe({
-            audio: Buffer.from(input.wav).toString("base64"),
-            mime: "audio/wav",
+            audio: Buffer.from(input.audio).toString("base64"),
+            mime: input.mime,
             model: TRANSCRIBE_MODEL,
             ...(input.terms.length > 0 ? { terms: input.terms } : {}),
             ...(input.context.length > 0 ? { context: input.context } : {}),

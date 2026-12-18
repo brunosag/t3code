@@ -5,6 +5,7 @@ import {
   chooseSetupSpeechModel,
   recommendSpeechModels,
   decodeSpeechPcmRequest,
+  decodeSpeechPcmRequestRaw,
   encodeSpeechPcm16,
   encodeSpeechPcmRequest,
   resolveSpeechVocabulary,
@@ -60,6 +61,20 @@ describe("speech PCM request framing", () => {
     expect(() => decodeSpeechPcmRequest(body.subarray(0, -1))).toThrow(
       "Invalid 16-bit PCM audio length.",
     );
+  });
+
+  it("frames Ogg Opus untouched, which a server that reads only samples rejects as oversized options", () => {
+    const ogg = new TextEncoder().encode("OggS");
+    const body = encodeSpeechPcmRequest({ ogg }, DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS);
+    const header = new DataView(body.buffer).getUint32(0, true);
+    expect(header).toBeGreaterThan(SPEECH_MAX_OPTIONS_BYTES);
+    expect(header).toBeLessThan(0x8000_0000);
+    expect(decodeSpeechPcmRequestRaw(body)).toEqual({
+      audio: ogg,
+      encoding: "ogg",
+      options: DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+    });
+    expect(() => decodeSpeechPcmRequest(body)).toThrow();
   });
 
   it("rejects truncated frames, oversized option lengths and missing audio", () => {

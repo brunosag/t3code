@@ -82,6 +82,20 @@ it.effect.each(["openai", "xai"] as const)("sends only to %s using its own saved
       neon: false,
     });
     yield* Effect.flip(transcribe(new Uint8Array(3)));
+    // Only Gemini takes Ogg: T3 One decodes it to samples for the others.
+    expect(
+      yield* Effect.flip(
+        service
+          .transcribe(
+            provider,
+            new TextEncoder().encode("OggS"),
+            DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+            undefined,
+            "ogg",
+          )
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, withVoiceService(upstream))),
+      ),
+    ).toMatchObject({ _tag: "SpeechInvalidAudioError" });
     expect(upstream).not.toHaveBeenCalled();
     expect(yield* transcribe()).toBe("hello");
     const [url, init] = upstream.mock.calls[0]!;
@@ -263,6 +277,14 @@ it.effect("transcribes with Gemini 4 Helium via the voice service, with the read
       model: "helium",
       language: "pt",
     });
+    // T3 One's Ogg Opus goes through as it is, of any length.
+    const ogg = new TextEncoder().encode("OggS opus pages");
+    yield* service
+      .transcribe("neon", ogg, DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, undefined, "ogg")
+      .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+    const compressed = yield* Effect.promise(() => sent(3));
+    expect(compressed.body.mime).toBe("audio/ogg");
+    expect(Buffer.from(compressed.body.audio, "base64")).toEqual(Buffer.from(ogg));
   }).pipe(
     Effect.provide(
       CloudSpeech.layer.pipe(

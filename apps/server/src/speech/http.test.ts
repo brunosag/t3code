@@ -190,6 +190,19 @@ effectIt.live("transcribes chunked audio longer than five minutes", () =>
       );
       expect(response.status).toBe(200);
       expect(transcribe).toHaveBeenCalledWith(pcm, DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, "float32");
+      // Local models read samples, so Ogg is refused rather than misheard.
+      const ogg = yield* Effect.promise(() =>
+        fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream" },
+          body: encodeSpeechPcmRequest(
+            { ogg: new TextEncoder().encode("OggS") },
+            DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+          ),
+        }),
+      );
+      expect(ogg.status).toBe(400);
+      expect(transcribe).toHaveBeenCalledTimes(1);
     }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest));
   }),
 );

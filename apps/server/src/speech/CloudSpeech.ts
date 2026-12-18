@@ -11,7 +11,6 @@ import {
   type CloudSpeechKeys,
   type CloudSpeechProvider,
   EnvironmentSpeechTranscriptionResult,
-  type SpeechAudioEncoding,
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
@@ -19,6 +18,7 @@ import {
   cloudSpeechLanguages,
   effectiveSpeechLanguage,
   encodeSpeechWav,
+  type SpeechRequestAudioEncoding,
 } from "@t3tools/shared/speech";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -157,7 +157,7 @@ export class CloudSpeech extends Context.Service<
       pcm: Uint8Array,
       options: SpeechTranscriptionOptions,
       model?: string | undefined,
-      encoding?: SpeechAudioEncoding,
+      encoding?: SpeechRequestAudioEncoding,
     ) => Effect.Effect<string, CloudSpeechError | SpeechInvalidAudioError | ServerSettingsError>;
   }
 >()("t3/speech/CloudSpeech") {}
@@ -239,26 +239,32 @@ export const layer = Layer.effect(
         pcm: Uint8Array,
         options: SpeechTranscriptionOptions,
         model?: string,
-        encoding: SpeechAudioEncoding = "float32",
+        encoding: SpeechRequestAudioEncoding = "float32",
       ) {
         const source = yield* credential(provider);
         if (!source) return yield* new CloudSpeechError({ provider, reason: "missing-key" });
         if (provider === "openrouter" && (!model || !isModelId(model)))
           return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
-        // PCM16 goes straight into the WAV container without a Float32 widening round-trip.
-        const wavInput = yield* Effect.try({
-          try: (): Float32Array | { readonly s16le: Uint8Array } => {
+        // Ogg Opus goes to Gemini as it is; the other providers are sent WAV, which T3 One makes
+        // itself for them. PCM16 goes straight into the WAV container without a Float32 round-trip.
+        const recording = yield* Effect.try({
+          try: (): { readonly audio: Uint8Array; readonly mime: string } => {
+            if (encoding === "ogg") {
+              if (provider !== "neon") throw new Error("Only Gemini takes Ogg audio.");
+              if (pcm.byteLength === 0) throw new Error("Empty Ogg audio.");
+              return { audio: pcm, mime: "audio/ogg" };
+            }
             if (encoding === "pcm16") {
               if (pcm.byteLength === 0 || pcm.byteLength % Int16Array.BYTES_PER_ELEMENT !== 0)
                 throw new Error("Invalid PCM16 audio.");
-              return { s16le: pcm };
+              return { audio: encodeSpeechWav({ s16le: pcm }), mime: "audio/wav" };
             }
-            return decodeSpeechPcm(pcm);
+            return { audio: encodeSpeechWav(decodeSpeechPcm(pcm)), mime: "audio/wav" };
           },
-          catch: () =>
+          catch: (error) =>
             new SpeechInvalidAudioError({
               byteLength: pcm.byteLength,
-              message: "Invalid PCM audio.",
+              message: error instanceof Error ? error.message : "Invalid audio.",
             }),
         });
         const language = effectiveSpeechLanguage(cloudSpeechLanguages, options.speechLanguage);
@@ -281,7 +287,7 @@ export const layer = Layer.effect(
           // The service asks for clean verbatim, so T3's filler-word pass would only undo it.
           return yield* voice
             .transcribe({
-              wav: encodeSpeechWav(wavInput),
+              ...recording,
               geminiKey: key,
               ...neonRequest(language, options),
             })
@@ -292,7 +298,7 @@ export const layer = Layer.effect(
               ),
             );
         }
-        const audio = encodeSpeechWav(wavInput).buffer;
+        const audio = recording.audio.slice().buffer;
         const words = yield* voice.withDictionary(options.speechCustomWords);
         const shared = { ...options, speechCustomWords: words };
         const request = HttpClientRequest.post(endpoints[provider].url).pipe(
@@ -324,8 +330,9 @@ export const layer = Layer.effect(
       (effect, provider) =>
         effect.pipe(
           Effect.timeoutOrElse({
-            // The voice service may hear a recording Gemini refused with its local model.
-            duration: provider === "neon" ? "6 minutes" : "2 minutes",
+            // A long recording takes Gemini a while (the service allows it up to 30 minutes a try),
+            // and the service may hear one Gemini refused with its local model.
+            duration: provider === "neon" ? "30 minutes" : "2 minutes",
             orElse: () => Effect.fail(new CloudSpeechError({ provider, reason: "unavailable" })),
           }),
           Effect.filterOrElse(
