@@ -26,6 +26,17 @@ grep -qF 'data-slot="sidebar-peek-edge"' apps/web/src/components/ui/sidebar.tsx 
   exit 1
 }
 
+# Tutor's motion tokens and curves drive every transition (tutorMotion.test.ts covers their use).
+for token in "--motion-quick: 120ms" "--motion-normal: 200ms" "--motion-slow: 280ms" \
+  "--motion-arrive: cubic-bezier(0.16, 1, 0.3, 1)" "--motion-leave: cubic-bezier(0.4, 0, 1, 1)" \
+  "--ease-out: var(--motion-arrive)" "--default-transition-duration: var(--motion-quick)" \
+  "@utility motion-popup {" "@utility motion-reveal {" "@utility motion-surface {" "@utility floating-glass {"; do
+  grep -qF -- "$token" apps/web/src/index.css || {
+    echo "fork-check: apps/web/src/index.css lost Tutor's motion or floating glass ($token)" >&2
+    exit 1
+  }
+done
+
 # The deploy sets FORK_CHECK_SINCE to the last commit these checks passed on, and the tests
 # cover only what changed since. Vitest reruns everything for package.json and Vite configs;
 # the lockfile, patches and this script, which its module graph misses, rerun everything here.
@@ -84,6 +95,7 @@ vp test run "${test_scope[@]}" \
   apps/web/src/components/Sidebar.logic.test.ts \
   packages/client-runtime/src/state/projectGrouping.test.ts \
   apps/web/src/components/tutorStyle.test.ts \
+  apps/web/src/components/ui/tutorMotion.test.ts \
   apps/web/src/components/threadSidebarWidth.test.ts \
   apps/web/src/components/chat/MessagesTimeline.logic.test.ts \
   packages/client-runtime/src/readAloudController.test.ts \

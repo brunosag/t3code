@@ -2,7 +2,6 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { type PanelAnimationDurationMs } from "@t3tools/contracts/settings";
 
 import { useMediaQuery } from "./hooks/useMediaQuery";
-import { useClientSettings } from "./hooks/useSettings";
 
 const PanelAnimationSuppressionContext = createContext(false);
 
@@ -32,14 +31,17 @@ export function usePanelNavigationSuppression(navigationKey: string, animated: b
   return suppressed;
 }
 
+// Fork: panels always glide at Tutor's surface speed (--motion-slow); the saved panel
+// animation duration is ignored.
+export const PANEL_ANIMATION_DURATION_MS: PanelAnimationDurationMs = 280;
+
 export function usePanelAnimationSettings(): {
   active: boolean;
   durationMs: PanelAnimationDurationMs;
 } {
-  const durationMs = useClientSettings((settings) => settings.panelAnimationDurationMs);
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const suppressed = useContext(PanelAnimationSuppressionContext);
-  return { active: durationMs > 0 && !prefersReducedMotion && !suppressed, durationMs };
+  return { active: !prefersReducedMotion && !suppressed, durationMs: PANEL_ANIMATION_DURATION_MS };
 }
 
 export function usePanelPresence<T>(

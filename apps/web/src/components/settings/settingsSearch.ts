@@ -476,11 +476,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("latex tex katex equations formulas markdown")],
   },
   {
-    id: "panel-animations",
-    title: msg("Panel animations"),
-    to: "/settings/appearance",
-  },
-  {
     id: "environment-identification",
     title: msg("Environment identification"),
     to: "/settings/appearance",

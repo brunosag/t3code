@@ -20,7 +20,6 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useResizeDrag } from "~/hooks/useResizeDrag";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
-import { useClientSettings } from "~/hooks/useSettings";
 import {
   getLocalStorageItem,
   setLocalStorageItem,
@@ -373,11 +372,8 @@ function Sidebar({
   const { isMobile, state, openMobile, setOpenMobile, setMobileSheetMounted } = useSidebar();
   const gt = useGT();
   // Not usePanelAnimationSettings: its navigation suppression would snap the sheet shut mid-exit when an item navigates.
-  const panelAnimationDurationMs = useClientSettings(
-    (settings) => settings.panelAnimationDurationMs,
-  );
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const panelAnimationsActive = panelAnimationDurationMs > 0 && !prefersReducedMotion;
+  const panelAnimationsActive = !prefersReducedMotion;
   const offcanvasCollapsed = !isMobile && collapsible === "offcanvas" && state === "collapsed";
   const peek = useSidebarPeek(offcanvasCollapsed && side === "left");
 
@@ -415,10 +411,7 @@ function Sidebar({
           <SheetPopup
             keepMounted
             {...(panelAnimationsActive ? {} : { transitionDurationMs: 0 })}
-            className={cn(
-              "w-(--sidebar-width) max-w-none bg-sidebar surface-grain p-0 text-sidebar-foreground",
-              className,
-            )}
+            className={cn("w-(--sidebar-width) max-w-none p-0 text-sidebar-foreground", className)}
             data-mobile="true"
             data-sidebar="sidebar"
             data-slot="sidebar"
@@ -469,41 +462,44 @@ function Sidebar({
         <div
           className={cn(
             "relative w-(--sidebar-width) bg-transparent",
-            "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:[transition-duration:var(--panel-animation-duration)] [[data-panel-animations=true]_&]:ease-out",
+            "motion-surface [[data-panel-animations=true]_&]:transition-[width]",
             "group-data-[collapsible=offcanvas]:w-0",
             "group-data-[side=right]:rotate-180",
             variant === "floating" || variant === "inset"
               ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
               : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)",
           )}
+          data-active={state === "expanded"}
           data-slot="sidebar-gap"
         />
         <div
           className={cn(
             "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) md:flex",
-            "[[data-panel-animations=true]_&]:transition-[left,right,width] [[data-panel-animations=true]_&]:[transition-duration:var(--panel-animation-duration)] [[data-panel-animations=true]_&]:ease-out",
+            "motion-surface [[data-panel-animations=true]_&]:transition-[left,right,width,translate]",
             side === "left"
               ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
               : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
             variant === "floating" || variant === "inset"
               ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
               : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
-            // A collapsed sidebar floats as a card, so a peek slides in and out detached
-            // and above the page.
-            peek.enabled && "inset-y-2 z-40 h-auto group-data-[side=left]:border-r-0",
-            peek.peeking && "left-2!",
+            // A collapsed sidebar floats as a card a gap from the window's edges, so a peek
+            // slides it in and out detached, above the page. It moves by translate alone, which
+            // keeps its glass cheap; a restore drag positions it inline instead.
+            peek.enabled &&
+              "inset-y-2 z-40 h-auto transition-[translate] group-data-[side=left]:border-r-0 group-data-[collapsible=offcanvas]:group-data-[side=left]:left-2 [[data-sidebar-drag-state]_&]:translate-x-0",
+            peek.enabled && !peek.peeking && "-translate-x-[calc(100%+3rem)]",
             className,
           )}
+          data-active={state === "expanded" || peek.peeking}
           data-slot="sidebar-container"
           {...props}
         >
           <div
             className={cn(
-              "flex h-full w-full flex-col bg-sidebar surface-grain group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow-sm/5",
-              peek.enabled &&
-                "overflow-hidden rounded-xl border border-sidebar-border [[data-panel-animations=true]_&]:[transition:box-shadow_var(--panel-animation-duration)_ease-out]",
-              peek.peeking &&
-                "shadow-[0_16px_48px_-12px_rgb(0_0_0/0.22),0_2px_8px_rgb(0_0_0/0.06)] dark:shadow-[0_16px_48px_-12px_rgb(0_0_0/0.6),0_2px_8px_rgb(0_0_0/0.3)]",
+              "flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow-sm/5",
+              peek.enabled
+                ? "floating-glass overflow-hidden rounded-(--float-radius) shadow-(--float-shadow-lg)"
+                : "bg-sidebar surface-grain",
             )}
             data-sidebar="sidebar"
             data-slot="sidebar-inner"
