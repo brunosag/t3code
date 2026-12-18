@@ -112,7 +112,12 @@ it("advertises instanceId as a required string wherever an agent picks a model",
     [ProjectToolkit.tools.t3_project_create, "defaultModelSelection"],
     [ProjectToolkit.tools.t3_project_update, "defaultModelSelection"],
   ] as const) {
-    const selection = advertisedOptions(tool, [key]);
+    const advertised = advertisedOptions(tool, [key]) as { anyOf?: Array<unknown> };
+    // A clearable selection advertises its object beside `null`.
+    const selection =
+      advertised.anyOf?.find(
+        (branch) => branch !== null && typeof branch === "object" && "properties" in branch,
+      ) ?? advertised;
     expect(selection, tool.name).toMatchObject({
       properties: { instanceId: { type: "string" }, model: { type: "string" } },
       required: ["instanceId", "model"],
@@ -135,4 +140,20 @@ it("advertises null for t3_queue beforeRunId, which moves a queued message to th
   expect(schema.properties.beforeRunId).toEqual({
     anyOf: [{ type: "string" }, { type: "null" }],
   });
+});
+
+it("advertises null for the t3_project_update fields that null clears", () => {
+  const schema = advertisedJsonSchema(ProjectToolkit.tools.t3_project_update) as {
+    properties: Record<string, { anyOf?: Array<unknown> }>;
+  };
+  for (const name of [
+    "projectIcon",
+    "faviconPath",
+    "defaultModelSelection",
+    "defaultThreadEnvMode",
+  ])
+    expect(schema.properties[name]?.anyOf).toContainEqual({ type: "null" });
+  expect(schema.properties.title).toEqual(
+    expect.not.objectContaining({ anyOf: expect.anything() }),
+  );
 });
