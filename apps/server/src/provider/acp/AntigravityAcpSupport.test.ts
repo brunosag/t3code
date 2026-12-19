@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ChildProcessSpawner } from "effect/process";
 import { describe, expect, it } from "@effect/vitest";
+import { encodeSpeechWav } from "@t3tools/shared/speech";
 import { ANTIGRAVITY_DEFAULT_MODEL, type ChatAttachment } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -619,6 +620,88 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
         errorMessage: "Could not read attachment 'screen.png'.",
       });
     }),
+  );
+
+  it.effect(
+    "compresses and labels multiple large voice WAVs so both fit inline under Antigravity's 30 MiB budget",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeAttachmentFixture();
+        const clip1Bytes = encodeSpeechWav({ s16le: new Uint8Array(21 * 1024 * 1024) });
+        const clip2Bytes = encodeSpeechWav({ s16le: new Uint8Array(12 * 1024 * 1024) });
+        const clip1 = {
+          type: "file" as const,
+          id: "thread-00000000-0000-4000-8000-000000000201",
+          name: "recording-1797703587019.wav",
+          mimeType: "audio/wav",
+          sizeBytes: clip1Bytes.byteLength,
+        } satisfies ChatAttachment;
+        const clip2 = {
+          type: "file" as const,
+          id: "thread-00000000-0000-4000-8000-000000000202",
+          name: "recording-1797704205291.wav",
+          mimeType: "audio/wav",
+          sizeBytes: clip2Bytes.byteLength,
+        } satisfies ChatAttachment;
+        yield* fixture.write(clip1, clip1Bytes);
+        yield* fixture.write(clip2, clip2Bytes);
+
+        const prompt = yield* buildAntigravityPrompt({
+          input: "Listen to both voice notes.",
+          attachments: [clip1, clip2],
+          resolveAttachmentPath: fixture.resolve,
+          promptCapabilities: { image: true, audio: true, embeddedContext: true },
+        });
+
+        expect(prompt[0]).toEqual({ type: "text", text: "Listen to both voice notes." });
+        expect(prompt[1]).toEqual({
+          type: "text",
+          text: "[Audio from recording-1797703587019.wav]",
+        });
+        expect(prompt[2]).toMatchObject({ type: "audio", mimeType: "audio/mpeg" });
+        expect(prompt[3]).toEqual({
+          type: "text",
+          text: "[Audio from recording-1797704205291.wav]",
+        });
+        expect(prompt[4]).toMatchObject({ type: "audio", mimeType: "audio/mpeg" });
+        const inlineBytes = prompt.reduce(
+          (total, block) =>
+            block.type === "audio" ? total + Buffer.from(block.data, "base64").length : total,
+          0,
+        );
+        expect(inlineBytes).toBeLessThan(8 * 1024 * 1024);
+      }),
+  );
+
+  it.effect(
+    "explains when oversized audio cannot be attached inline instead of dropping it silently",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeAttachmentFixture();
+        const huge = {
+          type: "file" as const,
+          id: "thread-00000000-0000-4000-8000-000000000203",
+          name: "corrupt-long.wav",
+          mimeType: "audio/wav",
+          sizeBytes: 21 * 1024 * 1024,
+        } satisfies ChatAttachment;
+        const upload = yield* fixture.write(huge, "");
+        yield* fixture.fs.truncate(upload.filePath, huge.sizeBytes);
+
+        const prompt = yield* buildAntigravityPrompt({
+          input: "Check this audio.",
+          attachments: [huge],
+          resolveAttachmentPath: fixture.resolve,
+          promptCapabilities: { image: true, audio: true, embeddedContext: true },
+        });
+
+        expect(prompt).toHaveLength(2);
+        expect(prompt[1]).toMatchObject({ type: "text" });
+        if (prompt[1]?.type === "text") {
+          expect(prompt[1].text).toContain("corrupt-long.wav");
+          expect(prompt[1].text).toContain("was not attached inline");
+        }
+      }),
   );
 });
 

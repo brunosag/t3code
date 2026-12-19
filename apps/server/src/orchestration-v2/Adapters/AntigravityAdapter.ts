@@ -16,6 +16,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
@@ -161,6 +162,7 @@ interface AntigravityFlavorServices {
   readonly random: SecureRandom.SecureRandom["Service"];
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
+  readonly childProcessSpawner?: ChildProcessSpawner.ChildProcessSpawner["Service"];
   readonly host: ProviderHost.ProviderHost["Service"];
   /** Settings → T3 tools switched off, read as each runtime starts. */
   readonly disabledAgentFeatures?: Effect.Effect<DisabledAgentFeatures>;
@@ -403,6 +405,14 @@ export function makeAntigravityAcpAdapterFlavor(
         Effect.map((blocks) => (text.trim() ? blocks.slice(1) : blocks)),
         Effect.provideService(FileSystem.FileSystem, options.fileSystem),
         Effect.provideService(Path.Path, options.path),
+        (effect) =>
+          options.childProcessSpawner === undefined
+            ? effect
+            : Effect.provideService(
+                effect,
+                ChildProcessSpawner.ChildProcessSpawner,
+                options.childProcessSpawner,
+              ),
       ),
     // Loading history replays tool calls; resume avoids replay.
     preferResumeSession: true,
@@ -550,6 +560,7 @@ export const makeAntigravityAdapter = Effect.fn("makeAntigravityAdapter")(functi
     random: yield* SecureRandom.SecureRandom,
     fileSystem: yield* FileSystem.FileSystem,
     path: yield* Path.Path,
+    childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
     host: yield* ProviderHost.ProviderHost,
     disabledAgentFeatures:
       settings._tag === "None"

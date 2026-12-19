@@ -86,6 +86,7 @@ vp test run "${test_scope[@]}" \
   apps/server/src/speech/CloudSpeech.test.ts \
   apps/server/src/provider/antigravityUsageLimits.test.ts \
   apps/server/src/provider/AntigravityProvider.test.ts \
+  apps/server/src/provider/acp/AntigravityAcpSupport.test.ts \
   apps/server/src/provider/claudeResetCredits.test.ts \
   apps/server/src/usage/UsageLimitHistory.test.ts \
   apps/server/src/usage/ColabUsageService.test.ts \

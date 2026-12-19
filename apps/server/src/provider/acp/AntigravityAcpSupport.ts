@@ -20,6 +20,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpSchema from "effect-acp/compat";
@@ -35,6 +36,7 @@ import {
   type AcpRuntimePolicy,
 } from "@t3tools/provider-acp/server/clientPolicy";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
+import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
 import packageJson from "../../../package.json" with { type: "json" };
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
@@ -449,6 +451,77 @@ const ANTIGRAVITY_MAX_TEXT_ATTACHMENT_BYTES = 1024 * 1024;
 const MAX_TOTAL_ATTACHMENT_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
 // agy rejects a prompt whose decoded image and audio data exceeds 30 MiB (-32602).
 const ANTIGRAVITY_MAX_INLINE_MEDIA_BYTES = 30 * 1024 * 1024;
+// Raw 16 kHz mono PCM16 WAVs past ~2 minutes compress ~5x as 48 kbps mono MP3.
+const ANTIGRAVITY_TRANSCODE_VOICE_THRESHOLD_BYTES = 4 * 1024 * 1024;
+const ANTIGRAVITY_TRANSCODE_TIMEOUT = Duration.seconds(30);
+
+const formatMiB = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+
+const audioNotInlinedNote = (name: string, sizeBytes: number, budgetBytes: number) =>
+  `[Audio "${name}" (${formatMiB(sizeBytes)}) was not attached inline because it exceeds Antigravity's inline media limit (${formatMiB(Math.max(0, budgetBytes))} remaining). Compress or split it into smaller mono MP3 chunks before reading it.]`;
+
+const transcodeAudioForAntigravity = Effect.fn("transcodeAudioForAntigravity")(function* (
+  sourcePath: string,
+  maxBytes: number,
+) {
+  if (maxBytes <= 0)
+    return Option.none<{ readonly bytes: Uint8Array; readonly mimeType: string }>();
+  const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
+  if (Option.isNone(spawner)) {
+    return Option.none<{ readonly bytes: Uint8Array; readonly mimeType: string }>();
+  }
+  const fileSystem = yield* FileSystem.FileSystem;
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const outputPath = yield* fileSystem.makeTempFileScoped({
+        prefix: "t3-ag-audio-",
+        suffix: ".mp3",
+      });
+      const child = yield* spawner.value.spawn(
+        ChildProcess.make(
+          "ffmpeg",
+          [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            sourcePath,
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "48k",
+            outputPath,
+          ],
+          { stdin: "ignore", stdout: "ignore", stderr: "ignore" },
+        ),
+      );
+      const exitCode = yield* child.exitCode.pipe(
+        Effect.timeoutOption(ANTIGRAVITY_TRANSCODE_TIMEOUT),
+      );
+      if (Option.isNone(exitCode) || Number(exitCode.value) !== 0) return Option.none();
+      const info = yield* fileSystem.stat(outputPath);
+      const size = Number(info.size);
+      if (info.type !== "File" || size <= 0 || size > maxBytes) return Option.none();
+      const bytes = yield* fileSystem.stream(outputPath, { bytesToRead: maxBytes + 1 }).pipe(
+        Stream.runCollect,
+        Effect.map((chunks) => Buffer.concat(chunks)),
+      );
+      if (bytes.length === 0 || bytes.length > maxBytes) return Option.none();
+      return Option.some({ bytes, mimeType: "audio/mpeg" });
+    }),
+  ).pipe(
+    Effect.orElseSucceed(() =>
+      Option.none<{ readonly bytes: Uint8Array; readonly mimeType: string }>(),
+    ),
+  );
+});
 
 export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(function* (input: {
   readonly input: ProviderSendTurnInput["input"];
@@ -467,6 +540,14 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
   const blocks: Array<EffectAcpSchema.ContentBlock> = [];
   const text = input.input?.trim();
   if (text) blocks.push({ type: "text", text });
+  const audioCount = (input.attachments ?? []).filter((attachment) => {
+    const isPastedText =
+      attachment.type === "file" &&
+      "source" in attachment &&
+      attachment.source?._tag === "pasted-text";
+    const mimeType = attachment.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+    return attachment.type === "file" && !isPastedText && AUDIO_MIME_TYPES.has(mimeType);
+  }).length;
   let totalBytes = 0;
   let inlineMediaBytes = 0;
 
@@ -514,13 +595,65 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
     }
     if (isPathOnly) continue;
     const size = Number(info.size);
+    if (audio) {
+      const audioBudget = Math.min(
+        ANTIGRAVITY_MAX_AUDIO_ATTACHMENT_BYTES,
+        ANTIGRAVITY_MAX_INLINE_MEDIA_BYTES - inlineMediaBytes,
+        MAX_TOTAL_ATTACHMENT_BYTES - totalBytes,
+      );
+      const isLargeVoice =
+        voiceMessageDuration({ ...attachment, sizeBytes: size }) !== null &&
+        size > ANTIGRAVITY_TRANSCODE_VOICE_THRESHOLD_BYTES;
+      const exceedsBudget = size > audioBudget;
+      if (isLargeVoice || exceedsBudget) {
+        const transcoded = yield* transcodeAudioForAntigravity(attachmentPath, audioBudget);
+        if (Option.isSome(transcoded)) {
+          totalBytes += transcoded.value.bytes.length;
+          inlineMediaBytes += transcoded.value.bytes.length;
+          if (audioCount > 1)
+            blocks.push({ type: "text", text: `[Audio from ${attachment.name}]` });
+          blocks.push({
+            type: "audio",
+            data: Buffer.from(transcoded.value.bytes).toString("base64"),
+            mimeType: transcoded.value.mimeType,
+          });
+          continue;
+        }
+        if (exceedsBudget) {
+          blocks.push({
+            type: "text",
+            text: audioNotInlinedNote(attachment.name, size, audioBudget),
+          });
+          continue;
+        }
+      }
+      const bytes = yield* fileSystem.stream(attachmentPath, { bytesToRead: audioBudget + 1 }).pipe(
+        Stream.runCollect,
+        Effect.map((chunks) => Buffer.concat(chunks)),
+        Effect.mapError(() =>
+          EffectAcpErrors.AcpRequestError.invalidParams(
+            `Could not read attachment '${attachment.name}'.`,
+          ),
+        ),
+      );
+      if (bytes.length > audioBudget) {
+        blocks.push({
+          type: "text",
+          text: audioNotInlinedNote(attachment.name, bytes.length, audioBudget),
+        });
+        continue;
+      }
+      totalBytes += bytes.length;
+      inlineMediaBytes += bytes.length;
+      if (audioCount > 1) blocks.push({ type: "text", text: `[Audio from ${attachment.name}]` });
+      blocks.push({ type: "audio", data: Buffer.from(bytes).toString("base64"), mimeType });
+      continue;
+    }
     const limit = image
       ? PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
-      : audio
-        ? ANTIGRAVITY_MAX_AUDIO_ATTACHMENT_BYTES
-        : pdf
-          ? MAX_TOTAL_ATTACHMENT_BYTES
-          : ANTIGRAVITY_MAX_TEXT_ATTACHMENT_BYTES;
+      : pdf
+        ? MAX_TOTAL_ATTACHMENT_BYTES
+        : ANTIGRAVITY_MAX_TEXT_ATTACHMENT_BYTES;
     if (
       attachment.type === "file" &&
       (size > limit || totalBytes + size > MAX_TOTAL_ATTACHMENT_BYTES)
@@ -528,11 +661,7 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
       continue;
     }
     // The prompt text already lists the path, so media past agy's budget stays path-only.
-    if (
-      (image || audio) &&
-      size <= limit &&
-      inlineMediaBytes + size > ANTIGRAVITY_MAX_INLINE_MEDIA_BYTES
-    ) {
+    if (image && size <= limit && inlineMediaBytes + size > ANTIGRAVITY_MAX_INLINE_MEDIA_BYTES) {
       continue;
     }
     totalBytes += size;
@@ -561,7 +690,7 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
       ),
     );
     totalBytes += bytes.length - size;
-    if (image || audio) inlineMediaBytes += bytes.length;
+    if (image) inlineMediaBytes += bytes.length;
     if (
       bytes.length > limit ||
       totalBytes > MAX_TOTAL_ATTACHMENT_BYTES ||
@@ -577,8 +706,6 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
         data: Buffer.from(bytes).toString("base64"),
         mimeType: imageMimeTypeFromBytes(bytes) ?? mimeType,
       });
-    } else if (audio) {
-      blocks.push({ type: "audio", data: Buffer.from(bytes).toString("base64"), mimeType });
     } else {
       const encoding =
         bytes[0] === 0xff && bytes[1] === 0xfe
