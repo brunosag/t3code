@@ -532,8 +532,8 @@ const hasAccompanyingVoiceText = (text: string | undefined): boolean =>
 
 const voiceTranscriptNote = (voiceCount: number): string =>
   voiceCount > 1
-    ? "[Voice notes: the attached audio clips are the user's spoken recordings for this message; the text above includes their transcripts (with any typed edits or notes).]"
-    : "[Voice note: the attached audio is the user's spoken recording of this message; the text above is its transcript (with any typed edits or notes).]";
+    ? "[The attached audio clips are the spoken version of the message above.]"
+    : "[The attached audio is the spoken version of the message above.]";
 
 export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(function* (input: {
   readonly input: ProviderSendTurnInput["input"];

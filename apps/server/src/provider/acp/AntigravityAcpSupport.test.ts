@@ -656,7 +656,7 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
         expect(prompt[0]).toEqual({ type: "text", text: "Listen to both voice notes." });
         expect(prompt[1]).toEqual({
           type: "text",
-          text: "[Voice notes: the attached audio clips are the user's spoken recordings for this message; the text above includes their transcripts (with any typed edits or notes).]",
+          text: "[The attached audio clips are the spoken version of the message above.]",
         });
         expect(prompt[2]).toEqual({
           type: "text",
@@ -708,7 +708,7 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
         });
         expect(transcribed[1]).toEqual({
           type: "text",
-          text: "[Voice note: the attached audio is the user's spoken recording of this message; the text above is its transcript (with any typed edits or notes).]",
+          text: "[The attached audio is the spoken version of the message above.]",
         });
         expect(transcribed[2]).toMatchObject({ type: "audio", mimeType: "audio/wav" });
 
