@@ -12,8 +12,11 @@ import {
   createKeybindingShortcutMatcher,
   ctrlShiftPunctuationKey,
   duplicateSymbolLetterKey,
+  mouseButtonKeyFromEvent,
   parseKeybindingShortcut,
   parseKeybindingWhenExpression,
+  standaloneModifierFlagForKey,
+  standaloneModifierKeyFromEvent,
   US_SHIFTED_TO_UNSHIFTED_KEYS,
 } from "@t3tools/shared/keybindings";
 import { foldSearchText } from "@t3tools/shared/path";
@@ -763,6 +766,46 @@ export function keybindingFromKeyboardEvent(
   const keyToken = normalizeShortcutKeyToken(deadLetter ?? key);
   if (!keyToken) return null;
 
+  const parts: string[] = [];
+  if (isMacPlatform(platform)) {
+    if (event.metaKey) parts.push("mod");
+    if (event.ctrlKey) parts.push("ctrl");
+  } else {
+    if (event.ctrlKey) parts.push("mod");
+    if (event.metaKey) parts.push("meta");
+  }
+  if (event.altKey) parts.push("alt");
+  if (event.shiftKey) parts.push("shift");
+  parts.push(keyToken);
+  return parts.join("+");
+}
+
+export function standaloneModifierCandidate(
+  event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> &
+    Partial<Pick<KeyboardEvent, "getModifierState">>,
+  platform: string,
+): string | null {
+  const token = standaloneModifierKeyFromEvent(event);
+  if (!token) return null;
+  const ownModifier = standaloneModifierFlagForKey(token);
+  const altGraphCtrl =
+    token === "rightalt" &&
+    !isMacPlatform(platform) &&
+    Boolean(event.getModifierState?.("AltGraph"));
+  const otherModifierHeld =
+    (ownModifier !== "meta" && event.metaKey) ||
+    (ownModifier !== "ctrl" && !altGraphCtrl && event.ctrlKey) ||
+    (ownModifier !== "shift" && event.shiftKey) ||
+    (ownModifier !== "alt" && event.altKey);
+  return otherModifierHeld ? null : token;
+}
+
+export function keybindingFromMouseEvent(
+  event: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
+  platform: string,
+): string | null {
+  const keyToken = mouseButtonKeyFromEvent(event);
+  if (!keyToken) return null;
   const parts: string[] = [];
   if (isMacPlatform(platform)) {
     if (event.metaKey) parts.push("mod");

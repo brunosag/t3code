@@ -190,6 +190,81 @@ export function matchesKeybindingShortcutModifiers(
   );
 }
 
+export type StandaloneModifierFlag = "meta" | "ctrl" | "shift" | "alt";
+
+export const STANDALONE_MODIFIER_KEY_BY_CODE: Readonly<Record<string, string>> = {
+  ControlLeft: "leftctrl",
+  ControlRight: "rightctrl",
+  ShiftLeft: "leftshift",
+  ShiftRight: "rightshift",
+  AltLeft: "leftalt",
+  AltRight: "rightalt",
+  MetaLeft: "leftmeta",
+  MetaRight: "rightmeta",
+};
+
+const STANDALONE_MODIFIER_FLAG_BY_KEY: Readonly<Record<string, StandaloneModifierFlag>> = {
+  leftctrl: "ctrl",
+  rightctrl: "ctrl",
+  leftshift: "shift",
+  rightshift: "shift",
+  leftalt: "alt",
+  rightalt: "alt",
+  leftmeta: "meta",
+  rightmeta: "meta",
+};
+
+export function standaloneModifierKeyFromEvent(
+  event: Pick<ShortcutEventLike, "code">,
+): string | null {
+  return (event.code ? STANDALONE_MODIFIER_KEY_BY_CODE[event.code] : undefined) ?? null;
+}
+
+export function standaloneModifierFlagForKey(key: string): StandaloneModifierFlag | null {
+  return STANDALONE_MODIFIER_FLAG_BY_KEY[key] ?? null;
+}
+
+export function isStandaloneModifierKey(key: string): boolean {
+  return Object.hasOwn(STANDALONE_MODIFIER_FLAG_BY_KEY, key);
+}
+
+const MOUSE_BUTTON_KEYS: Readonly<Record<number, string>> = {
+  1: "mousemiddle",
+  3: "mouseback",
+  4: "mouseforward",
+};
+
+export function mouseButtonKeyFromEvent(event: { readonly button: number }): string | null {
+  const named = MOUSE_BUTTON_KEYS[event.button];
+  if (named) return named;
+  if (Number.isInteger(event.button) && event.button >= 5) return `mouse${event.button}`;
+  return null;
+}
+
+export function isMouseButtonKey(key: string): boolean {
+  return (
+    key === "mousemiddle" ||
+    key === "mouseback" ||
+    key === "mouseforward" ||
+    /^mouse(?:[5-9]|[1-9]\d+)$/.test(key)
+  );
+}
+
+export function shortcutEventFromMouseEvent(
+  event: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">,
+): ShortcutEventLike | null {
+  const key = mouseButtonKeyFromEvent(event);
+  if (!key) return null;
+  return {
+    key,
+    code: key,
+    metaKey: event.metaKey,
+    ctrlKey: event.ctrlKey,
+    shiftKey: event.shiftKey,
+    altKey: event.altKey,
+  };
+}
+
 export interface KeybindingShortcutMatcher {
   /** Every shortcut key this event can match; a shortcut with another key never matches. */
   readonly keys: ReadonlySet<string>;
@@ -204,6 +279,29 @@ export function createKeybindingShortcutMatcher(
   allowDottedIFallback = true,
 ): KeybindingShortcutMatcher {
   const isMac = isMacPlatform(platform);
+  // Match side-specific modifiers before the AltGraph guard so Right Alt (AltGraph) stays bindable.
+  const standaloneKey = standaloneModifierKeyFromEvent(event);
+  if (standaloneKey !== null) {
+    const ownModifier = STANDALONE_MODIFIER_FLAG_BY_KEY[standaloneKey];
+    const altGraphCtrl =
+      standaloneKey === "rightalt" && !isMac && Boolean(event.getModifierState?.("AltGraph"));
+    return {
+      keys: new Set([standaloneKey]),
+      matches: (shortcut) => {
+        if (shortcut.key !== standaloneKey) return false;
+        const expectedMeta = shortcut.metaKey || (shortcut.modKey && isMac);
+        const expectedCtrl = shortcut.ctrlKey || (shortcut.modKey && !isMac);
+        return (
+          (ownModifier === "meta" || event.metaKey === expectedMeta) &&
+          (ownModifier === "ctrl" ||
+            event.ctrlKey === expectedCtrl ||
+            (altGraphCtrl && !expectedCtrl)) &&
+          (ownModifier === "shift" || event.shiftKey === shortcut.shiftKey) &&
+          (ownModifier === "alt" || event.altKey === shortcut.altKey)
+        );
+      },
+    };
+  }
   const letterKey = duplicateSymbolLetterKey(event, keyboardLayoutMap);
   const keys =
     !isMac &&

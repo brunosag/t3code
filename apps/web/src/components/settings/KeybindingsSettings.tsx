@@ -17,6 +17,7 @@ import { useLocation } from "@tanstack/react-router";
 import {
   type KeyboardEvent,
   memo,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
   useDeferredValue,
@@ -46,7 +47,11 @@ import {
 
 import { isElectron } from "../../env";
 import { useOpenInPreferredEditor } from "../../editorPreferences";
-import { formatShortcutKeyParts, formatShortcutLabel } from "../../keybindings";
+import {
+  formatShortcutKeyParts,
+  formatShortcutLabel,
+  suppressMouseButtonNavigation,
+} from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -90,12 +95,14 @@ import {
   isKnownWhenVariable,
   keybindingConflictLabels,
   keybindingFromKeyboardEvent,
+  keybindingFromMouseEvent,
   parseWhenExpressionDraft,
   groupKeybindingRows,
   type KeybindingCommandOption,
   type KeybindingGroup,
   type KeybindingRow,
   type WhenVariableOption,
+  standaloneModifierCandidate,
   unknownWhenVariables,
   whenAstToExpression,
   whenNodeRemoveLabel,
@@ -760,6 +767,73 @@ function isBareEscape(event: KeyboardEvent<HTMLInputElement>) {
   );
 }
 
+function useShortcutCaptureHandlers({
+  isRecording,
+  onCapture,
+  onCancel,
+}: {
+  isRecording: boolean;
+  onCapture: (shortcut: string) => void;
+  onCancel: (field: HTMLInputElement) => void;
+}) {
+  const pendingModifierRef = useRef<{ code: string; token: string } | null>(null);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Tab" && !isRecording) return;
+    event.preventDefault();
+    // An unhandled Escape closes the settings page.
+    if (event.key === "Escape") event.stopPropagation();
+    if (isBareEscape(event)) {
+      pendingModifierRef.current = null;
+      onCancel(event.currentTarget);
+      return;
+    }
+    const modifierToken = standaloneModifierCandidate(event.nativeEvent, navigator.platform);
+    if (modifierToken !== null) {
+      if (!event.repeat) {
+        pendingModifierRef.current = { code: event.code, token: modifierToken };
+      }
+      return;
+    }
+    pendingModifierRef.current = null;
+    const next = keybindingFromKeyboardEvent(event.nativeEvent, navigator.platform, {
+      layoutCharacter: true,
+    });
+    if (!next) return;
+    onCapture(next);
+  };
+
+  const onKeyUp = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (!isRecording) return;
+    const pending = pendingModifierRef.current;
+    if (!pending || event.code !== pending.code) return;
+    pendingModifierRef.current = null;
+    event.preventDefault();
+    event.stopPropagation();
+    onCapture(pending.token);
+  };
+
+  const onMouseDown = (event: ReactMouseEvent<HTMLInputElement>) => {
+    if (!isRecording) return;
+    const next = keybindingFromMouseEvent(event.nativeEvent, navigator.platform);
+    if (!next) return;
+    pendingModifierRef.current = null;
+    event.preventDefault();
+    event.stopPropagation();
+    suppressMouseButtonNavigation(
+      event.currentTarget.ownerDocument.defaultView ?? window,
+      event.button,
+    );
+    onCapture(next);
+  };
+
+  const clearPending = () => {
+    pendingModifierRef.current = null;
+  };
+
+  return { onKeyDown, onKeyUp, onMouseDown, clearPending };
+}
+
 function useKeybindingRowEditor({
   row,
   allRows,
@@ -805,13 +879,10 @@ function useKeybindingRowEditor({
     });
   };
 
-  const captureKeybinding = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Tab" && !isRecording) return;
-    event.preventDefault();
-    // An unhandled Escape closes the settings page.
-    if (event.key === "Escape") event.stopPropagation();
-    if (isBareEscape(event)) {
-      const field = event.currentTarget;
+  const capture = useShortcutCaptureHandlers({
+    isRecording,
+    onCapture: (next) => setKeyDraft(next, { isRecording: false }),
+    onCancel: (field) => {
       flushSync(() =>
         setDraft({
           keyDraft: row.key,
@@ -824,14 +895,8 @@ function useKeybindingRowEditor({
       // The field may unmount for the pill; focus would otherwise drop to the page.
       if (pillRef.current) pillRef.current.focus();
       else field.blur();
-      return;
-    }
-    const next = keybindingFromKeyboardEvent(event.nativeEvent, navigator.platform, {
-      layoutCharacter: true,
-    });
-    if (!next) return;
-    setKeyDraft(next, { isRecording: false });
-  };
+    },
+  });
 
   return {
     keyDraft,
@@ -844,7 +909,7 @@ function useKeybindingRowEditor({
     setDraft,
     setKeyDraft,
     save,
-    captureKeybinding,
+    capture,
     pillRef,
   };
 }
@@ -885,7 +950,7 @@ function KeybindingKeyControl({
     setDraft,
     setKeyDraft,
     save,
-    captureKeybinding,
+    capture,
     pillRef,
   } = editor;
   const gt = useGT();
@@ -938,9 +1003,14 @@ function KeybindingKeyControl({
           font="mono"
           className="w-44"
           onFocus={() => setDraft({ isRecording: true })}
-          onBlur={() => setDraft({ isRecording: false })}
+          onBlur={() => {
+            capture.clearPending();
+            setDraft({ isRecording: false });
+          }}
           onChange={(event) => setKeyDraft(event.currentTarget.value)}
-          onKeyDown={captureKeybinding}
+          onKeyDown={capture.onKeyDown}
+          onKeyUp={capture.onKeyUp}
+          onMouseDown={capture.onMouseDown}
         />
       )}
     </>
@@ -1194,22 +1264,14 @@ function useNewKeybindingDraft({
     });
   };
 
-  const captureKeybinding = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Tab" && !isRecording) return;
-    event.preventDefault();
-    // An unhandled Escape closes the settings page.
-    if (event.key === "Escape") event.stopPropagation();
-    if (isBareEscape(event)) {
+  const capture = useShortcutCaptureHandlers({
+    isRecording,
+    onCapture: (next) => setDraft({ keyDraft: next, isRecording: false }),
+    onCancel: (field) => {
       setDraft({ keyDraft: "", isRecording: false });
-      event.currentTarget.blur();
-      return;
-    }
-    const next = keybindingFromKeyboardEvent(event.nativeEvent, navigator.platform, {
-      layoutCharacter: true,
-    });
-    if (!next) return;
-    setDraft({ keyDraft: next, isRecording: false });
-  };
+      field.blur();
+    },
+  });
 
   return {
     commandDraft,
@@ -1223,7 +1285,7 @@ function useNewKeybindingDraft({
     canSave,
     setDraft,
     save,
-    captureKeybinding,
+    capture,
   };
 }
 
@@ -1337,9 +1399,14 @@ function NewKeybindingKeyInput({
       font="mono"
       className={className}
       onFocus={() => draft.setDraft({ isRecording: true })}
-      onBlur={() => draft.setDraft({ isRecording: false })}
+      onBlur={() => {
+        draft.capture.clearPending();
+        draft.setDraft({ isRecording: false });
+      }}
       onChange={(event) => draft.setDraft({ keyDraft: event.currentTarget.value })}
-      onKeyDown={draft.captureKeybinding}
+      onKeyDown={draft.capture.onKeyDown}
+      onKeyUp={draft.capture.onKeyUp}
+      onMouseDown={draft.capture.onMouseDown}
     />
   );
 }

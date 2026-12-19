@@ -14,8 +14,10 @@ import {
   filterKeybindingRows,
   keybindingConflictLabels,
   keybindingFromKeyboardEvent,
+  keybindingFromMouseEvent,
   parseWhenExpressionDraft,
   shortcutToKeybindingInput,
+  standaloneModifierCandidate,
   unknownWhenVariables,
   whenAstToExpression,
 } from "./KeybindingsSettings.logic";
@@ -325,5 +327,52 @@ describe("KeybindingsSettings.logic", () => {
         when: "",
       }),
     ).toEqual(["Chat: New Local"]);
+  });
+
+  it("identifies standalone side modifiers and bindable mouse buttons", () => {
+    expect(
+      standaloneModifierCandidate(
+        {
+          key: "Control",
+          code: "ControlRight",
+          metaKey: false,
+          ctrlKey: true,
+          altKey: false,
+          shiftKey: false,
+        },
+        "Linux x86_64",
+      ),
+    ).toBe("rightctrl");
+    expect(
+      standaloneModifierCandidate(
+        {
+          key: "Control",
+          code: "ControlRight",
+          metaKey: false,
+          ctrlKey: true,
+          altKey: false,
+          shiftKey: true,
+        },
+        "Linux x86_64",
+      ),
+    ).toBeNull();
+    expect(
+      keybindingFromMouseEvent(
+        { button: 0, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false },
+        "Linux x86_64",
+      ),
+    ).toBeNull();
+    expect(
+      keybindingFromMouseEvent(
+        { button: 3, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false },
+        "Linux x86_64",
+      ),
+    ).toBe("mouseback");
+    expect(
+      keybindingFromMouseEvent(
+        { button: 4, metaKey: false, ctrlKey: true, altKey: false, shiftKey: false },
+        "Linux x86_64",
+      ),
+    ).toBe("mod+mouseforward");
   });
 });

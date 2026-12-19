@@ -1,3 +1,7 @@
+import {
+  shortcutEventFromMouseEvent,
+  standaloneModifierKeyFromEvent,
+} from "@t3tools/shared/keybindings";
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import { useEffect, useRef, type RefObject } from "react";
@@ -9,7 +13,11 @@ import {
 } from "../components/chat/composerFocusRedirect";
 import { stashDrawerTakesEscape } from "../components/chat/ComposerStashMenu";
 import { useClientSettings } from "../hooks/useSettings";
-import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
+import {
+  resolveShortcutCommand,
+  shortcutLabelForCommand,
+  suppressMouseButtonNavigation,
+} from "../keybindings";
 import { isElementOfAnyWindow, useOwnerWindow } from "../lib/ownerWindow";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
@@ -131,24 +139,28 @@ function openLayerOutside(
 type HoldPress = {
   view: Window;
   generation: number;
-  code: string;
-  modifiers: string[];
   startedAt: number;
   mode: "auto" | "hold" | "toggle";
   starting: Promise<void>;
   recording: ReturnType<SpeechActions["bindRecording"]>;
-};
+} & (
+  | {
+      source: "keyboard";
+      code: string;
+      modifiers: string[];
+      standaloneModifier: boolean;
+    }
+  | {
+      source: "mouse";
+      button: number;
+    }
+);
 
 // The held chord outlives the editor that started it: switching threads can unmount that editor.
 let held: HoldPress | null = null;
 let holdGeneration = 0;
 
-function releaseHold(event: KeyboardEvent | null) {
-  const press = held;
-  if (!press) return;
-  // macOS can omit the letter keyup while Command is held; releasing a chord modifier ends it too.
-  if (event && (event.code || event.key) !== press.code && !press.modifiers.includes(event.key))
-    return;
+function finishHold(press: HoldPress) {
   endHold();
   if (shouldFinishDictationOnRelease(press.mode, performance.now() - press.startedAt)) {
     void press.starting.then(() => {
@@ -156,10 +168,34 @@ function releaseHold(event: KeyboardEvent | null) {
     });
   }
 }
+
+function releaseHold(event: KeyboardEvent | null) {
+  const press = held;
+  if (!press) return;
+  if (event) {
+    if (press.source !== "keyboard") return;
+    // macOS can omit the letter keyup while Command is held; releasing a chord modifier ends it too.
+    if (
+      (event.code || event.key) !== press.code &&
+      (press.standaloneModifier || !press.modifiers.includes(event.key))
+    ) {
+      return;
+    }
+  }
+  finishHold(press);
+}
+
+function releaseHoldOnMouseUp(event: MouseEvent) {
+  const press = held;
+  if (!press || press.source !== "mouse" || event.button !== press.button) return;
+  finishHold(press);
+}
+
 const releaseHoldOnBlur = () => releaseHold(null);
 
 function endHold() {
   held?.view.removeEventListener("keyup", releaseHold, true);
+  held?.view.removeEventListener("mouseup", releaseHoldOnMouseUp, true);
   held?.view.removeEventListener("blur", releaseHoldOnBlur);
   held = null;
 }
@@ -176,7 +212,11 @@ function cancelHold() {
 function beginHold(press: HoldPress) {
   endHold();
   held = press;
-  press.view.addEventListener("keyup", releaseHold, true);
+  if (press.source === "mouse") {
+    press.view.addEventListener("mouseup", releaseHoldOnMouseUp, true);
+  } else {
+    press.view.addEventListener("keyup", releaseHold, true);
+  }
   press.view.addEventListener("blur", releaseHoldOnBlur);
 }
 
@@ -197,7 +237,29 @@ export function useDictationShortcut(input: ShortcutInput) {
     targetsByWindow.set(view, targets);
     targets.set(id.current, () => current.current);
 
+    const readShortcutContext = () => {
+      const previewFocus = current.current.previewFocus ?? false;
+      return {
+        terminalFocus: getTerminalFocusOwner(view.document) !== null,
+        terminalOpen: current.current.terminalOpen,
+        modelPickerOpen: current.current.modelPickerOpen,
+        previewFocus,
+        previewOpen: previewFocus,
+        ...(previewFocus ? { editableFocus: true } : {}),
+      };
+    };
+
     const onKeyDown = (event: KeyboardEvent) => {
+      // Pressing another key while a standalone modifier is held means a chord (e.g. RightCtrl+C).
+      if (
+        held?.source === "keyboard" &&
+        held.standaloneModifier &&
+        (event.code || event.key) !== held.code &&
+        !event.repeat &&
+        event.key !== "Escape"
+      ) {
+        cancelHold();
+      }
       if (!ownsShortcut(targets, id.current, view)) return;
       if (event.isComposing || event.keyCode === 229) return;
       const { speech } = current.current;
@@ -224,18 +286,10 @@ export function useDictationShortcut(input: ShortcutInput) {
         cancelHold();
         return;
       }
-      const { keybindings, terminalOpen, modelPickerOpen, disabled } = current.current;
-      const previewFocus = current.current.previewFocus ?? false;
+      const { keybindings, disabled } = current.current;
       const command = resolveShortcutCommand(event, keybindings, {
         matchCommand: (candidate) => candidate === "composer.dictation",
-        readContext: () => ({
-          terminalFocus: getTerminalFocusOwner(view.document) !== null,
-          terminalOpen,
-          modelPickerOpen,
-          previewFocus,
-          previewOpen: previewFocus,
-          ...(previewFocus ? { editableFocus: true } : {}),
-        }),
+        readContext: readShortcutContext,
       });
       if (command !== "composer.dictation") return;
       const canStart = speech.state.phase === "idle" || speech.state.phase === "error";
@@ -251,16 +305,59 @@ export function useDictationShortcut(input: ShortcutInput) {
         return;
       }
       beginHold({
+        source: "keyboard",
         view,
         generation: holdGeneration,
         code: event.code || event.key,
         modifiers: ["Alt", "Control", "Meta", "Shift"].filter((key) => event.getModifierState(key)),
+        standaloneModifier: standaloneModifierKeyFromEvent(event) !== null,
         startedAt: performance.now(),
         mode,
         starting: speech.start(),
         recording: speech.bindRecording(),
       });
     };
+
+    const onMouseDown = (event: MouseEvent) => {
+      const mouseEvent = shortcutEventFromMouseEvent(event);
+      if (!mouseEvent) return;
+      if (!ownsShortcut(targets, id.current, view)) return;
+      const { speech, keybindings, disabled } = current.current;
+      if (
+        event.defaultPrevented ||
+        isCommandPaletteOpen(view) ||
+        (isElementOfAnyWindow(event.target) && event.target.closest("[data-keybinding-capture]"))
+      )
+        return;
+      const command = resolveShortcutCommand(mouseEvent, keybindings, {
+        matchCommand: (candidate) => candidate === "composer.dictation",
+        readContext: readShortcutContext,
+      });
+      if (command !== "composer.dictation") return;
+      const canStart = speech.state.phase === "idle" || speech.state.phase === "error";
+      if (canStart && (!speech.available || disabled)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      suppressMouseButtonNavigation(view, event.button);
+      if (!canStart && speech.state.phase !== "recording") return;
+      endHold();
+      holdGeneration += 1;
+      if (speech.state.phase === "recording") {
+        void speech.stop();
+        return;
+      }
+      beginHold({
+        source: "mouse",
+        view,
+        generation: holdGeneration,
+        button: event.button,
+        startedAt: performance.now(),
+        mode,
+        starting: speech.start(),
+        recording: speech.bindRecording(),
+      });
+    };
+
     const relay = (event: KeyboardEvent) => {
       relayedFrom.set(event, id.current);
       view.dispatchEvent(event);
@@ -271,10 +368,12 @@ export function useDictationShortcut(input: ShortcutInput) {
       blur: releaseHoldOnBlur,
     });
     view.addEventListener("keydown", onKeyDown, true);
+    view.addEventListener("mousedown", onMouseDown, true);
     return () => {
       targets.delete(id.current);
       unsubscribe?.();
       view.removeEventListener("keydown", onKeyDown, true);
+      view.removeEventListener("mousedown", onMouseDown, true);
     };
   }, [mode, subscribeKeys, view]);
 

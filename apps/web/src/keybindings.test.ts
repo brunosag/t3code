@@ -3,6 +3,7 @@ import {
   compileResolvedKeybindingsConfig,
   DEFAULT_RESOLVED_KEYBINDINGS,
   mergeWithDefaultKeybindings,
+  shortcutEventFromMouseEvent,
 } from "@t3tools/shared/keybindings";
 
 import {
@@ -819,6 +820,100 @@ describe("isTerminalFindShortcut", () => {
         event({ key: "А", code: "KeyF", ctrlKey: true, shiftKey: true }),
         "Linux x86_64",
       ),
+    );
+  });
+});
+
+describe("standalone modifier and mouse button shortcuts", () => {
+  it("matches Right Control without matching Left Control or chords with other modifiers", () => {
+    const keybindings = compileResolvedKeybindingsConfig([
+      { command: "composer.dictation", key: "rightctrl" },
+    ]);
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({ key: "Control", code: "ControlRight", ctrlKey: true }),
+        keybindings,
+        { platform: "Linux x86_64" },
+      ),
+      "composer.dictation",
+    );
+    assert.isNull(
+      resolveShortcutCommand(
+        event({ key: "Control", code: "ControlLeft", ctrlKey: true }),
+        keybindings,
+        { platform: "Linux x86_64" },
+      ),
+    );
+    assert.isNull(
+      resolveShortcutCommand(
+        event({ key: "Control", code: "ControlRight", ctrlKey: true, shiftKey: true }),
+        keybindings,
+        { platform: "Linux x86_64" },
+      ),
+    );
+    assert.strictEqual(
+      shortcutLabelForCommand(keybindings, "composer.dictation", "Linux x86_64"),
+      "Right Ctrl",
+    );
+  });
+
+  it("matches Right Alt reported as AltGraph on non-Mac layouts", () => {
+    const keybindings = compileResolvedKeybindingsConfig([
+      { command: "composer.dictation", key: "rightalt" },
+    ]);
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({
+          key: "AltGraph",
+          code: "AltRight",
+          ctrlKey: true,
+          altKey: true,
+          getModifierState: (key) => key === "AltGraph",
+        }),
+        keybindings,
+        { platform: "Linux x86_64" },
+      ),
+      "composer.dictation",
+    );
+  });
+
+  it("matches side and middle mouse buttons while ignoring left and right clicks", () => {
+    const keybindings = compileResolvedKeybindingsConfig([
+      { command: "composer.dictation", key: "mouseback" },
+    ]);
+    assert.isNull(
+      shortcutEventFromMouseEvent({
+        button: 0,
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+      }),
+    );
+    assert.isNull(
+      shortcutEventFromMouseEvent({
+        button: 2,
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+      }),
+    );
+    const back = shortcutEventFromMouseEvent({
+      button: 3,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    });
+    assert.isNotNull(back);
+    assert.strictEqual(
+      resolveShortcutCommand(back!, keybindings, { platform: "Linux x86_64" }),
+      "composer.dictation",
+    );
+    assert.strictEqual(
+      shortcutLabelForCommand(keybindings, "composer.dictation", "Linux x86_64"),
+      "Mouse Back",
     );
   });
 });

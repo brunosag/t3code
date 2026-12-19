@@ -17,15 +17,23 @@ export {
   duplicateSymbolLetterKey,
   EVENT_CODE_SHORTCUT_KEYS,
   isMacPlatform,
+  isMouseButtonKey,
+  isStandaloneModifierKey,
   matchesKeybindingShortcut,
   matchesKeybindingShortcutModifiers,
+  mouseButtonKeyFromEvent,
   normalizeEventKey,
   resolveEventKeys,
   shiftedBracketKey,
+  shortcutEventFromMouseEvent,
   shortcutKeyFromEvent,
+  STANDALONE_MODIFIER_KEY_BY_CODE,
+  standaloneModifierFlagForKey,
+  standaloneModifierKeyFromEvent,
   type ShortcutEventLike,
   type ShortcutModifierStateLike,
   type ShortcutKeyboardLayoutMap,
+  type StandaloneModifierFlag,
 } from "./keybindingMatching.ts";
 
 export const US_SHIFTED_TO_UNSHIFTED_KEYS: ReadonlyMap<string, string> = new Map([

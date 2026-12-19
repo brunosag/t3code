@@ -353,7 +353,67 @@ export function resolveChatShortcutCommand(
   return shadow !== null && projectScriptIdFromCommand(shadow) === null ? shadow : activeCommand;
 }
 
-export function formatShortcutKeyLabel(key: string): string {
+const STANDALONE_MODIFIER_LABELS: Readonly<Record<string, readonly [string, string]>> = {
+  leftctrl: ["Left Ctrl", "Left Ctrl"],
+  rightctrl: ["Right Ctrl", "Right Ctrl"],
+  leftshift: ["Left Shift", "Left Shift"],
+  rightshift: ["Right Shift", "Right Shift"],
+  leftalt: ["Left Alt", "Left Option"],
+  rightalt: ["Right Alt", "Right Option"],
+  leftmeta: ["Left Meta", "Left Cmd"],
+  rightmeta: ["Right Meta", "Right Cmd"],
+};
+
+const MOUSE_BUTTON_LABELS: Readonly<Record<string, string>> = {
+  mousemiddle: "Mouse Middle",
+  mouseback: "Mouse Back",
+  mouseforward: "Mouse Forward",
+};
+
+const pendingMouseButtonSuppressors = new WeakMap<Window, Map<number, () => void>>();
+
+/** Cancels the matching `mouseup` and `auxclick` so Chromium never navigates on thumb buttons. */
+export function suppressMouseButtonNavigation(view: Window, button: number): void {
+  const byButton = pendingMouseButtonSuppressors.get(view) ?? new Map<number, () => void>();
+  pendingMouseButtonSuppressors.set(view, byButton);
+  byButton.get(button)?.();
+
+  let timer: number | undefined;
+  const cleanup = () => {
+    if (timer !== undefined) view.clearTimeout(timer);
+    view.removeEventListener("mouseup", onMouseUp, true);
+    view.removeEventListener("auxclick", onAuxClick, true);
+    view.removeEventListener("blur", cleanup);
+    if (byButton.get(button) === cleanup) byButton.delete(button);
+  };
+  const onMouseUp = (event: MouseEvent) => {
+    if (event.button !== button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // Some browsers skip auxclick; clean up on the next turn if it never arrives.
+    timer = view.setTimeout(cleanup, 0);
+  };
+  const onAuxClick = (event: MouseEvent) => {
+    if (event.button !== button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    cleanup();
+  };
+  byButton.set(button, cleanup);
+  view.addEventListener("mouseup", onMouseUp, true);
+  view.addEventListener("auxclick", onAuxClick, true);
+  view.addEventListener("blur", cleanup);
+}
+
+export function formatShortcutKeyLabel(key: string, platform?: string): string {
+  const modifierLabel = STANDALONE_MODIFIER_LABELS[key];
+  if (modifierLabel) {
+    return modifierLabel[platform && isMacPlatform(platform) ? 1 : 0];
+  }
+  const mouseLabel = MOUSE_BUTTON_LABELS[key];
+  if (mouseLabel) return mouseLabel;
+  const extraMouse = /^mouse([5-9]|[1-9]\d+)$/.exec(key);
+  if (extraMouse) return `Mouse ${extraMouse[1]}`;
   if (key === " ") return "Space";
   if (key.length === 1) return key.toUpperCase();
   if (key === "escape") return "Esc";
@@ -380,7 +440,7 @@ export function formatShortcutKeyParts(
   if (showAlt) parts.push(useMetaForMod ? "\u2325" : "Alt");
   if (showShift) parts.push(useMetaForMod ? "\u21e7" : "Shift");
   if (showMeta) parts.push(useMetaForMod ? "\u2318" : "Meta");
-  parts.push(formatShortcutKeyLabel(shortcut.key));
+  parts.push(formatShortcutKeyLabel(shortcut.key, platform));
   return parts;
 }
 

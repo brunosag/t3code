@@ -1,4 +1,7 @@
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import {
+  compileResolvedKeybindingsConfig,
+  DEFAULT_RESOLVED_KEYBINDINGS,
+} from "@t3tools/shared/keybindings";
 import { createRef, useRef, useState, type RefObject } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -15,11 +18,13 @@ type ShortcutInput = Parameters<typeof useDictationShortcut>[0];
 
 function Probe({
   speech,
+  keybindings = DEFAULT_RESOLVED_KEYBINDINGS,
   targetRef,
   subscribeKeys,
   onSubmitKey,
 }: {
   speech: ShortcutInput["speech"];
+  keybindings?: ShortcutInput["keybindings"];
   targetRef?: RefObject<HTMLElement | null>;
   subscribeKeys?: ShortcutInput["subscribeKeys"];
   onSubmitKey?: (event: KeyboardEvent) => void;
@@ -29,7 +34,7 @@ function Probe({
     onKeyDown: (event) => onSubmitKey?.(event),
   });
   useDictationShortcut({
-    keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
+    keybindings,
     speech,
     disabled: false,
     terminalOpen: false,
@@ -291,4 +296,67 @@ it("routes pop-out Escape to dictation and leaves Enter to the focused editor", 
   const cancel = new Key("keydown", { key: "Escape", bubbles: true, cancelable: true });
   expect(field.dispatchEvent(cancel)).toBe(false);
   expect(speech.cancel).toHaveBeenCalledOnce();
+});
+
+it("handles a standalone Right Control hold and cancels it when another key forms a chord", async () => {
+  const keybindings = compileResolvedKeybindingsConfig([
+    { command: "composer.dictation", key: "rightctrl" },
+  ]);
+  const speech = actions(true, "hold");
+  const bound = { stop: vi.fn(async () => {}), cancel: vi.fn() };
+  speech.bindRecording = () => bound;
+  await using _screen = await render(<Probe speech={speech} keybindings={keybindings} />);
+
+  const down = new KeyboardEvent("keydown", {
+    key: "Control",
+    code: "ControlRight",
+    ctrlKey: true,
+    cancelable: true,
+  });
+  expect(window.dispatchEvent(down)).toBe(false);
+  expect(speech.start).toHaveBeenCalledTimes(1);
+
+  const chord = new KeyboardEvent("keydown", {
+    key: "c",
+    code: "KeyC",
+    ctrlKey: true,
+    cancelable: true,
+  });
+  expect(window.dispatchEvent(chord)).toBe(true);
+  expect(bound.cancel).toHaveBeenCalledOnce();
+
+  window.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Control",
+      code: "ControlRight",
+      ctrlKey: true,
+      cancelable: true,
+    }),
+  );
+  window.dispatchEvent(new KeyboardEvent("keyup", { key: "Control", code: "ControlRight" }));
+  await speech.start.mock.results[1]?.value;
+  expect(bound.stop).toHaveBeenCalledOnce();
+});
+
+it("handles a mouse side button hold and cancels mouseup and auxclick navigation", async () => {
+  const keybindings = compileResolvedKeybindingsConfig([
+    { command: "composer.dictation", key: "mouseback" },
+  ]);
+  const speech = actions(true, "hold");
+  const bound = { stop: vi.fn(async () => {}), cancel: vi.fn() };
+  speech.bindRecording = () => bound;
+  await using _screen = await render(<Probe speech={speech} keybindings={keybindings} />);
+
+  expect(window.dispatchEvent(new MouseEvent("mousedown", { button: 3, cancelable: true }))).toBe(
+    false,
+  );
+  expect(speech.start).toHaveBeenCalledOnce();
+  expect(window.dispatchEvent(new MouseEvent("mouseup", { button: 3, cancelable: true }))).toBe(
+    false,
+  );
+  expect(window.dispatchEvent(new MouseEvent("auxclick", { button: 3, cancelable: true }))).toBe(
+    false,
+  );
+  await speech.start.mock.results[0]?.value;
+  expect(bound.stop).toHaveBeenCalledOnce();
 });
