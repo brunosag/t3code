@@ -1850,6 +1850,12 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 60_000,
       refreshIntervalMs: 5 * 60_000,
     }),
+    googleCloudCredits: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:google-cloud-credits",
+      tag: WS_METHODS.serverGetGoogleCloudCredits,
+      staleTimeMs: 5 * 60_000,
+      refreshIntervalMs: 15 * 60_000,
+    }),
     searchAcpRegistry: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:acp-registry:search",
       tag: WS_METHODS.serverSearchAcpRegistry,

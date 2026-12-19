@@ -113,6 +113,7 @@ import {
   ColabUsageSnapshot,
   ColabUsageUpdateConfigInput,
 } from "./colabUsage.ts";
+import { GoogleCloudCreditsSnapshot } from "./googleCloudCredits.ts";
 import {
   FilesystemGetMetadataInput,
   FilesystemGetMetadataResult,
@@ -732,6 +733,7 @@ export const WS_METHODS = {
   serverRefreshUsageRates: "server.refreshUsageRates",
   serverGetColabUsage: "server.getColabUsage",
   serverUpdateColabUsageConfig: "server.updateColabUsageConfig",
+  serverGetGoogleCloudCredits: "server.getGoogleCloudCredits",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -1433,6 +1435,12 @@ const WsServerGetColabUsageRpc = Rpc.make(WS_METHODS.serverGetColabUsage, {
 const WsServerUpdateColabUsageConfigRpc = Rpc.make(WS_METHODS.serverUpdateColabUsageConfig, {
   payload: ColabUsageUpdateConfigInput,
   success: ColabUsageSnapshot,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerGetGoogleCloudCreditsRpc = Rpc.make(WS_METHODS.serverGetGoogleCloudCredits, {
+  payload: Schema.Struct({}),
+  success: GoogleCloudCreditsSnapshot,
   error: EnvironmentAuthorizationError,
 });
 
@@ -2972,6 +2980,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRefreshUsageRatesRpc,
   WsServerGetColabUsageRpc,
   WsServerUpdateColabUsageConfigRpc,
+  WsServerGetGoogleCloudCreditsRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,

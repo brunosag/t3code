@@ -312,6 +312,9 @@ export function UsagePage() {
                   input: { limitsOnly: true, fresh: !automatic },
                 });
                 appAtomRegistry.refresh(serverEnvironment.colabUsage({ environmentId, input: {} }));
+                appAtomRegistry.refresh(
+                  serverEnvironment.googleCloudCredits({ environmentId, input: {} }),
+                );
                 return res;
               },
               automatic,

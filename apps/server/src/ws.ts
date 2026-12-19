@@ -360,6 +360,7 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as ColabUsage from "./usage/ColabUsageService.ts";
+import * as GoogleCloudCredits from "./usage/GoogleCloudCredits.ts";
 import * as MobilePush from "./mobilePush/MobilePush.ts";
 import { requestUrl } from "./requestUrl.ts";
 
@@ -3481,6 +3482,9 @@ const layerWsRpc = (
         // fork: optional so test harnesses that build this layer don't need it.
         const mobilePush = yield* Effect.serviceOption(MobilePush.MobilePush);
         const colabUsage = yield* Effect.serviceOption(ColabUsage.ColabUsage);
+        const googleCloudCredits = yield* Effect.serviceOption(
+          GoogleCloudCredits.GoogleCloudCredits,
+        );
         const emptyColabSnapshot = {
           available: false,
           hardware: {},
@@ -4430,6 +4434,10 @@ const layerWsRpc = (
             Option.isSome(colabUsage)
               ? colabUsage.value.updateConfig(input)
               : Effect.succeed(emptyColabSnapshot),
+          [WS_METHODS.serverGetGoogleCloudCredits]: (_input) =>
+            Option.isSome(googleCloudCredits)
+              ? googleCloudCredits.value.get
+              : Effect.succeed({ available: false, credits: [] }),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),

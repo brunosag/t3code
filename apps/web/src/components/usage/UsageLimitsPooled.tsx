@@ -93,6 +93,7 @@ import {
 import { AccountChip } from "./AccountChip";
 import { BankedResetButton } from "./BankedResets";
 import { ColabUsageSection, useColabUsage } from "./ColabUsageSection";
+import { GoogleCloudCreditsSection, useGoogleCloudCredits } from "./GoogleCloudCreditsSection";
 import { LimitBar } from "./LimitBar";
 import { barColor } from "./UsageLimits";
 import { UsageLimitsOverview } from "./UsageLimitsOverview";
@@ -778,9 +779,18 @@ export function UsageLimitsPooled({
     .filter(([, entry]) => entry.serverConfig !== null)
     .map(([environmentId]) => environmentId);
   const hasColab = useColabUsage(connectedIds) !== null;
+  const hasGoogleCloud = useGoogleCloudCredits(connectedIds) !== null;
   const colab =
     connectedIds.length > 0 ? (
-      <ColabUsageSection environmentIds={connectedIds} view={view} now={now} />
+      <>
+        <ColabUsageSection environmentIds={connectedIds} view={view} now={now} />
+        <GoogleCloudCreditsSection
+          environmentIds={connectedIds}
+          view={view}
+          now={now}
+          separate={!hasColab}
+        />
+      </>
     ) : null;
   return (
     <div className="flex flex-1 flex-col gap-8">
@@ -788,7 +798,8 @@ export function UsageLimitsPooled({
       notices.length === 0 &&
       externalLinks.length === 0 &&
       quotaSources.length === 0 &&
-      !hasColab ? (
+      !hasColab &&
+      !hasGoogleCloud ? (
         <p className="text-sm text-muted-foreground">
           No provider on the selected environments reports subscription limits.
         </p>
