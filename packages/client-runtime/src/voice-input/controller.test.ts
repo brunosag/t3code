@@ -119,6 +119,46 @@ describe("environment voice input", () => {
     });
   });
 
+  it("transcribes alongside attaching the recording when transcribeRecording is enabled", async () => {
+    const attach = vi.fn(async () => undefined);
+    const transcribe = vi.fn(async () => "hello world");
+    const harness = createHarness({
+      getRecordingHandler: () => attach,
+      transcribeRecording: true,
+      getTranscriber: () => ({ prepare: async () => preparedTranscription(transcribe) }),
+    });
+    await harness.controller.start();
+    await harness.controller.stop();
+    expect(attach).toHaveBeenCalledWith("file:///voice.m4a", { signal: expect.any(AbortSignal) });
+    expect(transcribe).toHaveBeenCalledWith("file:///voice.m4a", {
+      signal: expect.any(AbortSignal),
+    });
+    expect(harness.commits).toEqual([
+      { text: "hello hello world", selection: { start: 17, end: 17 } },
+    ]);
+    expect(harness.controller.currentState.phase).toBe("idle");
+  });
+
+  it("still attaches the recording when transcription fails with transcribeRecording enabled", async () => {
+    const attach = vi.fn(async () => undefined);
+    const onTranscriptError = vi.fn();
+    const prepare = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const harness = createHarness({
+      getRecordingHandler: () => attach,
+      transcribeRecording: true,
+      onTranscriptError,
+      getTranscriber: () => ({ prepare }),
+    });
+    await harness.controller.start();
+    await harness.controller.stop();
+    expect(attach).toHaveBeenCalledWith("file:///voice.m4a", { signal: expect.any(AbortSignal) });
+    expect(onTranscriptError).toHaveBeenCalledTimes(1);
+    expect(harness.commits).toEqual([]);
+    expect(harness.controller.currentState.phase).toBe("idle");
+  });
+
   it("retries failed batch audio without recording again, then deletes it", async () => {
     const transcribe = vi
       .fn<PreparedVoiceTranscription["transcribe"]>()

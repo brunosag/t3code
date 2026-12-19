@@ -266,6 +266,18 @@ export class VoiceInputSession {
         };
       },
       getTranscriber: () => (key.grantId ? platform.transcriber : null),
+      transcribeRecording: true,
+      onTranscriptError: async (error) => {
+        const m = await getMessages();
+        const detail = isEnvironmentInternalError(error) ? error.detail : undefined;
+        toastManager.add({
+          type: "warning",
+          title: m(msg("Transcript unavailable")),
+          description: detail
+            ? `${detail} ${m(msg("The recording was attached."))}`
+            : m(msg("The recording was attached without a transcript.")),
+        });
+      },
       requestPermission: async () => ({ granted: true, canAskAgain: true }),
       configureRecording: async () => undefined,
       releaseRecording: async () => platform.cancelRecording(),

@@ -118,6 +118,7 @@ vp test run "${test_scope[@]}" \
   scripts/lib/cli-external-packages.test.ts \
   packages/client-runtime/src/modelSearch.test.ts \
   packages/client-runtime/src/state/sharedProviderSettings.test.ts \
+  packages/client-runtime/src/voice-input/controller.test.ts \
   apps/web/src/versionSkew.test.ts \
   apps/web/src/components/settings/AddUsageLimitSourceDialog.logic.test.ts \
   apps/web/src/components/usage/usagePagePreferences.test.ts \

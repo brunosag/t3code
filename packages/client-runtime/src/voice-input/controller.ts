@@ -115,8 +115,11 @@ export type VoiceRecordingHandler = (
 
 export type VoiceInputControllerDependencies = {
   readonly recorder: VoiceRecorder;
-  /** Chosen once per recording. A file attachment bypasses all transcription services. */
+  /** Chosen once per recording. A file attachment bypasses transcription unless `transcribeRecording` is true. */
   readonly getRecordingHandler?: () => VoiceRecordingHandler | null;
+  /** When true and `getRecordingHandler` is set, transcribe alongside attaching the recording (best-effort). */
+  readonly transcribeRecording?: boolean;
+  readonly onTranscriptError?: (error: unknown) => void;
   readonly canStart?: () => boolean;
   readonly getTranscriber: () => VoiceTranscriber | null;
   readonly requestPermission: () => Promise<{
@@ -455,7 +458,10 @@ export class VoiceInputController {
         await this.finishRecording(true, this.recordingUri);
         return;
       }
-      const transcriber = this.recordingHandler ? null : this.dependencies.getTranscriber();
+      const transcriber =
+        this.recordingHandler && !this.dependencies.transcribeRecording
+          ? null
+          : this.dependencies.getTranscriber();
       if (!transcriber && !this.recordingHandler) {
         this.setError(msg("Voice transcription is not available."), null, "unavailable");
         return;
@@ -479,8 +485,14 @@ export class VoiceInputController {
             transcriber.prepare({ signal: abortController.signal }),
           );
       } catch (error) {
-        if (this.isCurrent(operationToken)) this.setFailure(preparationFailure(error), "retry");
-        return;
+        if (!this.isCurrent(operationToken)) return;
+        if (this.recordingHandler) {
+          this.transcription = null;
+          this.dependencies.onTranscriptError?.(error);
+        } else {
+          this.setFailure(preparationFailure(error), "retry");
+          return;
+        }
       }
       if (!this.isCurrent(operationToken)) return;
 
@@ -507,7 +519,11 @@ export class VoiceInputController {
         ).then(
           (text) => ({ text }),
           (error: unknown) => {
-            if (this.isCurrent(operationToken) && this.state.phase === "recording") {
+            if (
+              !this.recordingHandler &&
+              this.isCurrent(operationToken) &&
+              this.state.phase === "recording"
+            ) {
               void this.discardRecording(transcriptionFailure(error));
             }
             return { error };
@@ -660,10 +676,87 @@ export class VoiceInputController {
           this.setError(msg("This draft is no longer available."), "retry", "draft-unavailable");
           return;
         }
-        const result = await this.recordingHandler(recordingUri, {
-          signal: this.transcriptionAbortController.signal,
-        });
+        const signal = this.transcriptionAbortController.signal;
+        const capturedDraft = this.capturedDraft;
+        const transcriptTask =
+          transcription && capturedDraft
+            ? (async (): Promise<
+                { readonly text: string } | { readonly error: unknown } | null
+              > => {
+                try {
+                  const live = this.liveTranscription ? await this.liveTranscription : null;
+                  if (live && "error" in live) throw live.error;
+                  let text =
+                    live?.text ??
+                    (await runTranscriptionOperation(() =>
+                      transcription.streaming
+                        ? transcription.streaming.finish({ signal })
+                        : transcription.transcribe(recordingUri, { signal }),
+                    ));
+                  if (!this.isCurrent(operationToken)) return null;
+                  const postProcessingAbortController = new AbortController();
+                  const cleanup =
+                    text.trim().length > 0
+                      ? this.dependencies.postProcess?.(text, {
+                          signal: postProcessingAbortController.signal,
+                          draft: capturedDraft,
+                        })
+                      : null;
+                  if (cleanup) {
+                    const rawText = text;
+                    this.postProcessingAbortController = postProcessingAbortController;
+                    this.skipPostProcessingRequested = false;
+                    try {
+                      text = await Promise.race([
+                        cleanup,
+                        new Promise<string>((resolve) =>
+                          postProcessingAbortController.signal.addEventListener(
+                            "abort",
+                            () => resolve(rawText),
+                            { once: true },
+                          ),
+                        ),
+                      ]);
+                    } catch (error) {
+                      if (!this.skipPostProcessingRequested) {
+                        this.dependencies.onPostProcessingError?.(error);
+                      }
+                    }
+                  }
+                  return { text };
+                } catch (error) {
+                  return { error };
+                }
+              })()
+            : null;
+        const result = await this.recordingHandler(recordingUri, { signal });
         if (!this.isCurrent(operationToken)) return;
+        if (result !== "cancelled" && transcriptTask && transcription && capturedDraft) {
+          const outcome = await transcriptTask;
+          if (!this.isCurrent(operationToken)) return;
+          if (outcome && "error" in outcome) {
+            this.dependencies.onTranscriptError?.(outcome.error);
+          } else if (outcome && outcome.text.trim().length > 0) {
+            const pendingInput = this.dependencies.waitForDraft?.(signal);
+            if (pendingInput) {
+              await pendingInput;
+              if (!this.isCurrent(operationToken)) return;
+            }
+            const committed = resolveTranscriptCommit(
+              capturedDraft,
+              this.dependencies.readDraft(),
+              outcome.text,
+              transcription.locale,
+            );
+            if (committed.kind === "commit") {
+              const { locale } = transcription;
+              const rawText = outcome.text;
+              this.dependencies.commitDraft(committed.text, committed.selection, (draft, edit) =>
+                resolveTranscriptCommit(capturedDraft, draft, rawText, locale, edit),
+              );
+            }
+          }
+        }
         if (result !== "cancelled") this.dependencies.onDraftCommitted?.();
         this.setState(IDLE_STATE);
         return;
