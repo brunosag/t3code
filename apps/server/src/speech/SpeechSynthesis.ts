@@ -1,4 +1,5 @@
 import {
+  DEFAULT_READ_ALOUD_MODEL,
   isGeminiVoice,
   SpeechSynthesisError,
   type SpeechSynthesisEvent,
@@ -83,7 +84,12 @@ const make = Effect.gen(function* () {
     return parts;
   });
 
-  const synthesize: SpeechSynthesis["Service"]["synthesize"] = ({ text, markdown, voice }) =>
+  const synthesize: SpeechSynthesis["Service"]["synthesize"] = ({
+    text,
+    markdown,
+    voice,
+    model = DEFAULT_READ_ALOUD_MODEL,
+  }) =>
     Stream.callback<SpeechSynthesisEvent, SpeechSynthesisFailure>(
       (queue: Queue.Queue<SpeechSynthesisEvent, SpeechSynthesisFailure | Cause.Done>) => {
         const emit = (event: SpeechSynthesisEvent) => Queue.offer(queue, event).pipe(Effect.asVoid);
@@ -114,7 +120,7 @@ const make = Effect.gen(function* () {
           const unavailable = (error: VoiceService.VoiceServiceError) =>
             new SpeechSynthesisError({ reason: "engine", message: error.message });
           const shared = yield* voiceService.voice.pipe(Effect.mapError(unavailable));
-          const key = ["audio", "voice-service", shared, parts];
+          const key = ["audio", "voice-service", shared, model, parts];
           yield* emit({
             type: "progress",
             stage: "generating",
@@ -131,7 +137,7 @@ const make = Effect.gen(function* () {
             return;
           }
           const said: Uint8Array[] = [];
-          const outcome = yield* voiceService.speak(parts, shared).pipe(
+          const outcome = yield* voiceService.speak(parts, shared, model).pipe(
             Stream.runForEach((pcm) =>
               Effect.gen(function* () {
                 said.push(pcm);

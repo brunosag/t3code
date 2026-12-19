@@ -1,4 +1,4 @@
-import type { EnvironmentId, ReadAloudVoice } from "@t3tools/contracts";
+import type { EnvironmentId, ReadAloudModel, ReadAloudVoice } from "@t3tools/contracts";
 
 export interface SpeechRequest {
   /** The environment whose host generates the speech, normally the thread's own. */
@@ -7,6 +7,7 @@ export interface SpeechRequest {
   /** The reply itself, for a host whose read aloud model rewrites it in place of `text`. */
   readonly markdown?: string;
   readonly voice: ReadAloudVoice;
+  readonly model?: ReadAloudModel;
 }
 
 export const READ_ALOUD_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;

@@ -7,6 +7,7 @@ import {
   isGeminiVoice,
   PHONON_VOICES,
   type PhononVoice,
+  type ReadAloudModel,
   type ReadAloudVoice,
   type SharedVoice,
 } from "@t3tools/contracts";
@@ -267,6 +268,18 @@ export function readAloudVoiceLabel(option: ReadAloudVoiceOption): string {
 export function readAloudVoicePreviewText(option: ReadAloudVoiceOption): string {
   const greeting = option.voice === "default" ? "" : `Hi, I'm ${option.name}. `;
   return `${greeting}This is how responses will sound when read aloud.`;
+}
+
+export const READ_ALOUD_MODEL_OPTIONS: ReadonlyArray<{
+  readonly model: ReadAloudModel;
+  readonly name: string;
+}> = [
+  { model: "lite", name: "Gemini Flash-Lite" },
+  { model: "flash", name: "Gemini Flash" },
+];
+
+export function readAloudModelLabel(model: ReadAloudModel): string {
+  return READ_ALOUD_MODEL_OPTIONS.find((option) => option.model === model)?.name ?? model;
 }
 
 const COUNTRY_ORDER = ["American", "British"];

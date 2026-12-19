@@ -309,6 +309,9 @@ const LegacyKokoroVoice = Schema.String.check(Schema.isPattern(/^[ab][fm]_[a-z]+
   ),
 );
 export const ReadAloudVoiceSetting = Schema.Union([ReadAloudVoice, LegacyKokoroVoice]);
+export const ReadAloudModel = Schema.Literals(["lite", "flash"]);
+export type ReadAloudModel = typeof ReadAloudModel.Type;
+export const DEFAULT_READ_ALOUD_MODEL: ReadAloudModel = "lite";
 
 export type SnapShotModifierPairShortcut = Extract<SnapShotShortcut, { readonly kind: string }>;
 
@@ -626,6 +629,9 @@ export const ClientSettingsSchema = Schema.Struct({
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   readAloudVoice: ReadAloudVoiceSetting.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_READ_ALOUD_VOICE)),
+  ),
+  readAloudModel: ReadAloudModel.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_READ_ALOUD_MODEL)),
   ),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),

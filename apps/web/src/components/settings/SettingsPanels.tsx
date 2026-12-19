@@ -1,5 +1,9 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { ReadAloudGeminiSettings, ReadAloudVoiceSettings } from "./ReadAloudVoiceSettings";
+import {
+  ReadAloudGeminiSettings,
+  ReadAloudModelSettings,
+  ReadAloudVoiceSettings,
+} from "./ReadAloudVoiceSettings";
 import { TextGenerationFallbackRow } from "./TextGenerationFallbackRow";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
@@ -598,6 +602,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.readAloudVoice !== DEFAULT_UNIFIED_SETTINGS.readAloudVoice
       ? ["Read aloud voice"]
       : []),
+    ...(settings.readAloudModel !== DEFAULT_UNIFIED_SETTINGS.readAloudModel
+      ? ["Read aloud model"]
+      : []),
     ...(settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget
       ? [gt`Open subagents and side chats in`]
       : []),
@@ -745,6 +752,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
       sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut,
       readAloudVoice: DEFAULT_UNIFIED_SETTINGS.readAloudVoice,
+      readAloudModel: DEFAULT_UNIFIED_SETTINGS.readAloudModel,
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
       sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
@@ -1487,6 +1495,7 @@ export function ChatSettingsPanel() {
 
       <SettingsSection id="read-aloud" title={gt`Read aloud`}>
         <ReadAloudVoiceSettings />
+        <ReadAloudModelSettings />
         <ReadAloudGeminiSettings />
       </SettingsSection>
 

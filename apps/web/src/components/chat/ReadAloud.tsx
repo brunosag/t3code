@@ -32,6 +32,7 @@ export function startReadAloud(threadKey: string, messageId: string, text: strin
       environmentId,
       ...speechInputFromMarkdown(text),
       voice: getClientSettings().readAloudVoice,
+      model: getClientSettings().readAloudModel,
     }),
   );
   return true;

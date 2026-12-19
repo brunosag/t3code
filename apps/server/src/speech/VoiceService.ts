@@ -2,7 +2,9 @@ import * as NodeOS from "node:os";
 
 import {
   CloudSpeechApiKey,
+  DEFAULT_READ_ALOUD_MODEL,
   isSecretReference,
+  type ReadAloudModel,
   SharedVoice,
   type SpeechCustomWords,
   VoiceDictionaryEntry,
@@ -43,8 +45,6 @@ const SCRIPT_ABOUT = "a reply from the user's coding agent";
 const SPEAK_IDLE_TIMEOUT = Duration.minutes(3);
 /** T3 dictates with Gemini 4 Helium at low thinking, not the service's Neon: the user's choice on 2026-12-18. */
 const TRANSCRIBE_MODEL = "helium";
-/** T3 reads aloud with Flash-Lite alone, the user's choice on 2026-12-18 to spend less Google Cloud credit. */
-const SPEAK_MODEL = "lite";
 
 export class VoiceServiceError extends Schema.TaggedError<VoiceServiceError>()(
   "VoiceServiceError",
@@ -119,10 +119,11 @@ export class VoiceService extends Context.Service<
     readonly transcribe: (input: TranscribeInput) => Effect.Effect<string, VoiceServiceError>;
     /** A reply in Markdown as the paragraphs a voice reads. */
     readonly script: (markdown: string) => Effect.Effect<ReadonlyArray<string>, VoiceServiceError>;
-    /** 24 kHz mono 16-bit little-endian PCM saying `parts` in `voice`, as it is spoken. */
+    /** 24 kHz mono 16-bit little-endian PCM saying `parts` in `voice` with `model` alone, as it is spoken. */
     readonly speak: (
       parts: ReadonlyArray<string>,
       voice: string,
+      model?: ReadAloudModel,
     ) => Stream.Stream<Uint8Array, VoiceServiceError>;
     /**
      * `words` with the shared dictionary's terms after them, for the transcription paths the
@@ -295,14 +296,18 @@ export const layer = Layer.effect(
       return parts;
     });
 
-    const speak: VoiceService["Service"]["speak"] = (parts, chosen) =>
+    const speak: VoiceService["Service"]["speak"] = (
+      parts,
+      chosen,
+      model = DEFAULT_READ_ALOUD_MODEL,
+    ) =>
       Stream.unwrap(
         Effect.gen(function* () {
           const key = yield* geminiKey();
           const response = yield* execute(
             HttpClientRequest.post(`${baseUrl}/speak`).pipe(
               HttpClientRequest.setHeader("x-goog-api-key", key),
-              HttpClientRequest.bodyJsonUnsafe({ parts, voice: chosen, model: SPEAK_MODEL }),
+              HttpClientRequest.bodyJsonUnsafe({ parts, voice: chosen, model }),
             ),
           );
           if (response.status < 200 || response.status >= 300) return yield* refusal(response);

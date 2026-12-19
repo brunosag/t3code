@@ -191,6 +191,13 @@ describe("ClientSettings read aloud voice", () => {
     expect(encodeClientSettings(settings).readAloudVoice).toBe("default");
     expect(decodeClientSettings({ readAloudVoice: "everly" }).readAloudVoice).toBe("everly");
   });
+
+  it("defaults the read aloud model to Flash-Lite and accepts Flash", () => {
+    expect(decodeClientSettings({}).readAloudModel).toBe("lite");
+    const flash = decodeClientSettings({ readAloudModel: "flash" });
+    expect(flash.readAloudModel).toBe("flash");
+    expect(encodeClientSettings(flash).readAloudModel).toBe("flash");
+  });
 });
 
 describe("provider enabled defaults", () => {

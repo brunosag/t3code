@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { NonNegativeInt } from "./baseSchemas.ts";
-import { GeminiVoice, ReadAloudVoiceSetting } from "./settings.ts";
+import { GeminiVoice, ReadAloudModel, ReadAloudVoiceSetting } from "./settings.ts";
 
 /** Upper bound on one request; a long agent response is a few tens of thousands of characters. */
 const SPEECH_SYNTHESIS_MAX_TEXT_LENGTH = 200_000;
@@ -14,6 +14,8 @@ export const SpeechSynthesisInput = Schema.Struct({
     Schema.String.check(Schema.isMaxLength(SPEECH_SYNTHESIS_MAX_TEXT_LENGTH)),
   ),
   voice: ReadAloudVoiceSetting,
+  /** Gemini speech model for Gemini voices; defaults to Flash-Lite when omitted. */
+  model: Schema.optionalKey(ReadAloudModel),
 });
 export type SpeechSynthesisInput = typeof SpeechSynthesisInput.Type;
 

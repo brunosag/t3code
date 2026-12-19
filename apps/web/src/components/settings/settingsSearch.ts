@@ -973,6 +973,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("speech text to speech tts voice listen narrate phonon preview accent")],
   },
   {
+    id: "read-aloud-model",
+    title: msg("Read aloud model"),
+    to: "/settings/chat",
+    searchTerms: [msg("speech text to speech tts gemini flash lite model read aloud narrate")],
+  },
+  {
     id: "read-aloud-gemini",
     title: msg("Gemini voices"),
     to: "/settings/chat",

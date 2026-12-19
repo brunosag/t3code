@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import type { ReadAloudVoice, SpeechSynthesisEvent } from "@t3tools/contracts";
+import type { ReadAloudModel, ReadAloudVoice, SpeechSynthesisEvent } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -26,7 +26,11 @@ interface FakeOptions {
   /** The voice service's script of a reply; null refuses it. */
   readonly script?: (markdown: string) => ReadonlyArray<string> | null;
   /** The voice service's reading: its NDJSON lines. Without it, the key's limit is reached. */
-  readonly speak?: (parts: ReadonlyArray<string>, voice: string) => ReadonlyArray<object>;
+  readonly speak?: (
+    parts: ReadonlyArray<string>,
+    voice: string,
+    model: string,
+  ) => ReadonlyArray<object>;
   /** The shared voice. */
   readonly voice?: () => string;
 }
@@ -47,9 +51,8 @@ const fakeVoiceService =
       return parts ? Response.json({ parts, usage: [] }) : refused("unavailable");
     }
     if (path === "/speak") {
-      // T3 reads with Flash-Lite alone; every reading in these tests checks it asks for it.
-      if (body.model !== "lite") return refused("bad-request");
-      const lines = options.speak?.(body.parts, body.voice) ?? [
+      if (body.model !== "lite" && body.model !== "flash") return refused("bad-request");
+      const lines = options.speak?.(body.parts, body.voice, body.model) ?? [
         { audio: Buffer.from(new Uint8Array(2400)).toString("base64") },
         { done: "limit", error: "Limit reached.", usage: [] },
       ];
@@ -104,18 +107,28 @@ function layerFakes(options: FakeOptions = {}) {
 /** Says 16-bit samples, 200 per letter or sentence mark, so Gemini audio stands apart. */
 const fakeSpeak =
   (spoken: string[] = []) =>
-  (parts: ReadonlyArray<string>, voice: string) => {
+  (parts: ReadonlyArray<string>, voice: string, model: string) => {
     const text = parts.join(" ");
-    spoken.push(`${voice}: ${text}`);
+    spoken.push(`${voice}/${model}: ${text}`);
     const audio = new Uint8Array((text.match(/[\p{L}.!?]/gu)?.length ?? 0) * 400);
     return [{ audio: Buffer.from(audio).toString("base64") }, { done: "ok", usage: [] }];
   };
 
-const synthesize = (text: string, markdown?: string, voice: ReadAloudVoice = "default") =>
+const synthesize = (
+  text: string,
+  markdown?: string,
+  voice: ReadAloudVoice = "default",
+  model?: ReadAloudModel,
+) =>
   Effect.gen(function* () {
     const speech = yield* SpeechSynthesis.SpeechSynthesis;
     return yield* speech
-      .synthesize({ text, ...(markdown === undefined ? {} : { markdown }), voice })
+      .synthesize({
+        text,
+        ...(markdown === undefined ? {} : { markdown }),
+        voice,
+        ...(model === undefined ? {} : { model }),
+      })
       .pipe(Stream.runCollect);
   });
 
@@ -352,7 +365,7 @@ describe("SpeechSynthesis", () => {
       return Effect.gen(function* () {
         const events = yield* synthesize("Hi you. Bye!", undefined, "gemini-kore");
         expect(summarize(events)).toEqual(["generating 0/null", "chunk 2000"]);
-        expect(spoken).toEqual(["iapetus: Hi you. Bye!"]);
+        expect(spoken).toEqual(["iapetus/lite: Hi you. Bye!"]);
       }).pipe(
         Effect.provide(
           SpeechSynthesis.layer.pipe(
@@ -403,16 +416,17 @@ describe("SpeechSynthesis", () => {
       ),
     );
 
-    it.effect("replays a reading from the cache, apart for each shared voice", () => {
+    it.effect("replays a reading from the cache, apart for each shared voice and model", () => {
       const spoken: string[] = [];
       let shared = "iapetus";
       return Effect.gen(function* () {
         const first = yield* synthesize("Hi.", undefined, "gemini-kore");
         const again = yield* synthesize("Hi.", undefined, "gemini-puck");
         expect(again).toEqual(first);
+        yield* synthesize("Hi.", undefined, "gemini-kore", "flash");
         shared = "charon";
         yield* synthesize("Hi.", undefined, "gemini-kore");
-        expect(spoken).toEqual(["iapetus: Hi.", "charon: Hi."]);
+        expect(spoken).toEqual(["iapetus/lite: Hi.", "iapetus/flash: Hi.", "charon/lite: Hi."]);
       }).pipe(
         Effect.provide(
           SpeechSynthesis.layer.pipe(

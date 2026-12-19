@@ -54,6 +54,7 @@ export function environmentSpeechGenerator(
               text: request.text,
               ...(request.markdown === undefined ? {} : { markdown: request.markdown }),
               voice: request.voice,
+              ...(request.model === undefined ? {} : { model: request.model }),
             }),
           )
           .pipe(
