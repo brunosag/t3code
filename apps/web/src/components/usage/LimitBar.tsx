@@ -212,3 +212,6 @@ export function PaceBar({
     <div {...root}>{content}</div>
   );
 }
+
+/** The tone variables `paceBarColors` reads, for a bar drawn outside `PaceBar`. */
+export const PACE_BAR_TONES = cn(LIMIT_BAR_TONE, PACE_BAR_TONE);

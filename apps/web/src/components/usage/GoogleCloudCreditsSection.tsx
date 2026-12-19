@@ -16,10 +16,11 @@ import {
   googleCloudCreditsView,
   latestGoogleCloudCredits,
 } from "./googleCloudCredits";
-import { PaceBar } from "./LimitBar";
+import { PACE_BAR_TONES, PaceBar, paceBarColors } from "./LimitBar";
 import type { LimitsView } from "./usagePagePreferences";
 
 const GOOGLE_BLUE = "#4285F4";
+const GOOGLE_RED = "#EA4335";
 const HOUR = 3_600_000;
 /** The laptop reads the console every 3 hours; past this the reading is old news. */
 const STALE_MS = 12 * HOUR;
@@ -148,13 +149,14 @@ function ChargedBar({ snapshot }: { readonly snapshot: GoogleCloudCreditsSnapsho
     .filter(Boolean)
     .join(", ");
   const note = off ? "Gemini off" : charged;
+  const chargedColor = paceBarColors(GOOGLE_RED, { brandInLight: true }).base;
   return (
     <SharedTooltipTrigger
       render={
         <div
           role="img"
           aria-label={`Google Cloud: ${text}`}
-          className="flex min-w-0 flex-col gap-1.5"
+          className={cn("flex min-w-0 flex-col gap-1.5", PACE_BAR_TONES)}
         />
       }
       label={text}
@@ -162,14 +164,15 @@ function ChargedBar({ snapshot }: { readonly snapshot: GoogleCloudCreditsSnapsho
       <div aria-hidden className="relative h-4 text-xs whitespace-nowrap tabular-nums">
         {note ? (
           <span
-            className="absolute bottom-0 text-warning"
-            style={
-              share < 12
+            className="absolute bottom-0"
+            style={{
+              color: chargedColor,
+              ...(share < 12
                 ? { left: 0 }
                 : share > 88
                   ? { right: 0 }
-                  : { left: `${share}%`, transform: "translateX(-50%)" }
-            }
+                  : { left: `${share}%`, transform: "translateX(-50%)" }),
+            }}
           >
             {note}
           </span>
@@ -183,8 +186,8 @@ function ChargedBar({ snapshot }: { readonly snapshot: GoogleCloudCreditsSnapsho
       <div className="relative h-3 rounded-full bg-foreground/5 dark:bg-foreground/10">
         {share > 0 ? (
           <div
-            className="absolute inset-y-0 left-0 rounded-full bg-warning"
-            style={{ width: `max(0.75rem, ${share}%)` }}
+            className="absolute inset-y-0 left-0 rounded-full"
+            style={{ width: `max(0.75rem, ${share}%)`, backgroundColor: chargedColor }}
           />
         ) : null}
       </div>
@@ -212,7 +215,7 @@ function Header({
             <span className="text-2xs text-muted-foreground">left</span>
           </>
         ) : charged !== null ? (
-          <span className="text-warning">{money(charged)} charged</span>
+          <span className="text-destructive">{money(charged)} charged</span>
         ) : (
           <span className="text-muted-foreground">No credit</span>
         )}
@@ -237,7 +240,7 @@ function Fact({
         className={cn(
           "text-end tabular-nums",
           tone === "warning"
-            ? "text-warning"
+            ? "text-destructive"
             : tone === "muted"
               ? "text-muted-foreground"
               : "text-foreground",
