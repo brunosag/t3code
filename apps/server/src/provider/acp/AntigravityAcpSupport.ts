@@ -525,6 +525,16 @@ const transcodeAudioForAntigravity = Effect.fn("transcodeAudioForAntigravity")(f
   );
 });
 
+const VOICE_FILE_LINK_PATTERN = /\[[^\]]*\]\(t3-context:\/\/v1\/file\/[^)]+\)/g;
+
+const hasAccompanyingVoiceText = (text: string | undefined): boolean =>
+  text !== undefined && text.replace(VOICE_FILE_LINK_PATTERN, "").trim().length > 0;
+
+const voiceTranscriptNote = (voiceCount: number): string =>
+  voiceCount > 1
+    ? "[Voice notes: the attached audio clips are the user's spoken recordings for this message; the text above includes their transcripts (with any typed edits or notes).]"
+    : "[Voice note: the attached audio is the user's spoken recording of this message; the text above is its transcript (with any typed edits or notes).]";
+
 export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(function* (input: {
   readonly input: ProviderSendTurnInput["input"];
   readonly attachments: ProviderSendTurnInput["attachments"];
@@ -587,6 +597,8 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
   }
   let totalBytes = 0;
   let inlineMediaBytes = 0;
+  let inlinedVoiceCount = 0;
+  let firstVoiceBlockIndex: number | null = null;
 
   for (const [index, attachment] of attachments.entries()) {
     const isPastedText =
@@ -638,9 +650,8 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
         ANTIGRAVITY_MAX_INLINE_MEDIA_BYTES - inlineMediaBytes,
         MAX_TOTAL_ATTACHMENT_BYTES - totalBytes,
       );
-      const isLargeVoice =
-        voiceMessageDuration({ ...attachment, sizeBytes: size }) !== null &&
-        size > ANTIGRAVITY_TRANSCODE_VOICE_THRESHOLD_BYTES;
+      const isVoice = voiceMessageDuration({ ...attachment, sizeBytes: size }) !== null;
+      const isLargeVoice = isVoice && size > ANTIGRAVITY_TRANSCODE_VOICE_THRESHOLD_BYTES;
       const exceedsBudget = size > audioBudget;
       if (isLargeVoice || exceedsBudget) {
         const cached = pretranscoded.get(index);
@@ -651,6 +662,10 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
         if (Option.isSome(transcoded)) {
           totalBytes += transcoded.value.bytes.length;
           inlineMediaBytes += transcoded.value.bytes.length;
+          if (isVoice) {
+            if (firstVoiceBlockIndex === null) firstVoiceBlockIndex = blocks.length;
+            inlinedVoiceCount += 1;
+          }
           if (audioCount > 1)
             blocks.push({ type: "text", text: `[Audio from ${attachment.name}]` });
           blocks.push({
@@ -686,6 +701,10 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
       }
       totalBytes += bytes.length;
       inlineMediaBytes += bytes.length;
+      if (isVoice) {
+        if (firstVoiceBlockIndex === null) firstVoiceBlockIndex = blocks.length;
+        inlinedVoiceCount += 1;
+      }
       if (audioCount > 1) blocks.push({ type: "text", text: `[Audio from ${attachment.name}]` });
       blocks.push({ type: "audio", data: Buffer.from(bytes).toString("base64"), mimeType });
       continue;
@@ -764,6 +783,12 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
       }
       blocks.push({ type: "resource", resource: { uri, mimeType, text: decoded.value } });
     }
+  }
+  if (inlinedVoiceCount > 0 && firstVoiceBlockIndex !== null && hasAccompanyingVoiceText(text)) {
+    blocks.splice(firstVoiceBlockIndex, 0, {
+      type: "text",
+      text: voiceTranscriptNote(inlinedVoiceCount),
+    });
   }
   if (blocks.length === 0) {
     return yield* EffectAcpErrors.AcpRequestError.invalidParams(

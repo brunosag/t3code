@@ -656,20 +656,79 @@ it.layer(NodeServices.layer)("buildAntigravityPrompt", (it) => {
         expect(prompt[0]).toEqual({ type: "text", text: "Listen to both voice notes." });
         expect(prompt[1]).toEqual({
           type: "text",
+          text: "[Voice notes: the attached audio clips are the user's spoken recordings for this message; the text above includes their transcripts (with any typed edits or notes).]",
+        });
+        expect(prompt[2]).toEqual({
+          type: "text",
           text: "[Audio from recording-1797703587019.wav]",
         });
-        expect(prompt[2]).toMatchObject({ type: "audio", mimeType: "audio/mpeg" });
-        expect(prompt[3]).toEqual({
+        expect(prompt[3]).toMatchObject({ type: "audio", mimeType: "audio/mpeg" });
+        expect(prompt[4]).toEqual({
           type: "text",
           text: "[Audio from recording-1797704205291.wav]",
         });
-        expect(prompt[4]).toMatchObject({ type: "audio", mimeType: "audio/mpeg" });
+        expect(prompt[5]).toMatchObject({ type: "audio", mimeType: "audio/mpeg" });
         const inlineBytes = prompt.reduce(
           (total, block) =>
             block.type === "audio" ? total + Buffer.from(block.data, "base64").length : total,
           0,
         );
         expect(inlineBytes).toBeLessThan(8 * 1024 * 1024);
+      }),
+  );
+
+  it.effect(
+    "clarifies the text-audio relationship for a transcribed voice note, but skips it for voice-only or non-voice audio",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeAttachmentFixture();
+        const wavBytes = encodeSpeechWav({ s16le: new Uint8Array(32_000) });
+        const voice = {
+          type: "file" as const,
+          id: "thread-00000000-0000-4000-8000-000000000204",
+          name: "recording-1797703587020.wav",
+          mimeType: "audio/wav",
+          sizeBytes: wavBytes.byteLength,
+        } satisfies ChatAttachment;
+        const sfx = {
+          type: "file" as const,
+          id: "thread-00000000-0000-4000-8000-000000000205",
+          name: "button-click.wav",
+          mimeType: "audio/wav",
+          sizeBytes: wavBytes.byteLength,
+        } satisfies ChatAttachment;
+        yield* fixture.write(voice, wavBytes);
+        yield* fixture.write(sfx, wavBytes);
+
+        const transcribed = yield* buildAntigravityPrompt({
+          input: "[Voice](t3-context://v1/file/file_1) Fix the login redirect.",
+          attachments: [voice],
+          resolveAttachmentPath: fixture.resolve,
+          promptCapabilities: { image: true, audio: true, embeddedContext: true },
+        });
+        expect(transcribed[1]).toEqual({
+          type: "text",
+          text: "[Voice note: the attached audio is the user's spoken recording of this message; the text above is its transcript (with any typed edits or notes).]",
+        });
+        expect(transcribed[2]).toMatchObject({ type: "audio", mimeType: "audio/wav" });
+
+        const voiceOnly = yield* buildAntigravityPrompt({
+          input: "[Voice](t3-context://v1/file/file_1)",
+          attachments: [voice],
+          resolveAttachmentPath: fixture.resolve,
+          promptCapabilities: { image: true, audio: true, embeddedContext: true },
+        });
+        expect(voiceOnly).toHaveLength(2);
+        expect(voiceOnly[1]).toMatchObject({ type: "audio", mimeType: "audio/wav" });
+
+        const regularAudio = yield* buildAntigravityPrompt({
+          input: "Does this click sound too loud?",
+          attachments: [sfx],
+          resolveAttachmentPath: fixture.resolve,
+          promptCapabilities: { image: true, audio: true, embeddedContext: true },
+        });
+        expect(regularAudio).toHaveLength(2);
+        expect(regularAudio[1]).toMatchObject({ type: "audio", mimeType: "audio/wav" });
       }),
   );
 
