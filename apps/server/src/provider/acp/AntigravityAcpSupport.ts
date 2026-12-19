@@ -451,7 +451,7 @@ const ANTIGRAVITY_MAX_TEXT_ATTACHMENT_BYTES = 1024 * 1024;
 const MAX_TOTAL_ATTACHMENT_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
 // agy rejects a prompt whose decoded image and audio data exceeds 30 MiB (-32602).
 const ANTIGRAVITY_MAX_INLINE_MEDIA_BYTES = 30 * 1024 * 1024;
-// Raw 16 kHz mono PCM16 WAVs past ~2 minutes compress ~5x as 48 kbps mono MP3.
+// Raw 16 kHz mono PCM16 WAVs past ~2 minutes compress ~9x as 32 kbps mono MP3 (fast preset).
 const ANTIGRAVITY_TRANSCODE_VOICE_THRESHOLD_BYTES = 4 * 1024 * 1024;
 const ANTIGRAVITY_TRANSCODE_TIMEOUT = Duration.seconds(30);
 
@@ -496,7 +496,9 @@ const transcodeAudioForAntigravity = Effect.fn("transcodeAudioForAntigravity")(f
             "-c:a",
             "libmp3lame",
             "-b:a",
-            "48k",
+            "32k",
+            "-compression_level",
+            "7",
             outputPath,
           ],
           { stdin: "ignore", stdout: "ignore", stderr: "ignore" },
@@ -540,18 +542,53 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
   const blocks: Array<EffectAcpSchema.ContentBlock> = [];
   const text = input.input?.trim();
   if (text) blocks.push({ type: "text", text });
-  const audioCount = (input.attachments ?? []).filter((attachment) => {
+  const attachments = input.attachments ?? [];
+  const isAudioAttachment = (
+    attachment: NonNullable<ProviderSendTurnInput["attachments"]>[number],
+  ) => {
     const isPastedText =
       attachment.type === "file" &&
       "source" in attachment &&
       attachment.source?._tag === "pasted-text";
     const mimeType = attachment.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
     return attachment.type === "file" && !isPastedText && AUDIO_MIME_TYPES.has(mimeType);
-  }).length;
+  };
+  const audioCount = attachments.filter(isAudioAttachment).length;
+  const pretranscoded = new Map<
+    number,
+    Option.Option<{ readonly bytes: Uint8Array; readonly mimeType: string }>
+  >();
+  if (input.promptCapabilities?.audio === true && audioCount > 1) {
+    const jobs = yield* Effect.forEach(
+      attachments.map((attachment, index) => ({ attachment, index })),
+      ({ attachment, index }) =>
+        Effect.gen(function* () {
+          if (!isAudioAttachment(attachment)) return undefined;
+          const attachmentPath = input.resolveAttachmentPath(attachment);
+          if (!attachmentPath) return undefined;
+          const info = yield* fileSystem.stat(attachmentPath).pipe(Effect.option);
+          if (Option.isNone(info) || info.value.type !== "File") return undefined;
+          const size = Number(info.value.size);
+          const isLargeVoice =
+            voiceMessageDuration({ ...attachment, sizeBytes: size }) !== null &&
+            size > ANTIGRAVITY_TRANSCODE_VOICE_THRESHOLD_BYTES;
+          if (!isLargeVoice && size <= ANTIGRAVITY_MAX_AUDIO_ATTACHMENT_BYTES) return undefined;
+          const result = yield* transcodeAudioForAntigravity(
+            attachmentPath,
+            ANTIGRAVITY_MAX_AUDIO_ATTACHMENT_BYTES,
+          );
+          return [index, result] as const;
+        }),
+      { concurrency: 4 },
+    );
+    for (const entry of jobs) {
+      if (entry !== undefined) pretranscoded.set(entry[0], entry[1]);
+    }
+  }
   let totalBytes = 0;
   let inlineMediaBytes = 0;
 
-  for (const attachment of input.attachments ?? []) {
+  for (const [index, attachment] of attachments.entries()) {
     const isPastedText =
       attachment.type === "file" &&
       "source" in attachment &&
@@ -606,7 +643,11 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
         size > ANTIGRAVITY_TRANSCODE_VOICE_THRESHOLD_BYTES;
       const exceedsBudget = size > audioBudget;
       if (isLargeVoice || exceedsBudget) {
-        const transcoded = yield* transcodeAudioForAntigravity(attachmentPath, audioBudget);
+        const cached = pretranscoded.get(index);
+        const transcoded =
+          cached !== undefined
+            ? Option.filter(cached, (result) => result.bytes.length <= audioBudget)
+            : yield* transcodeAudioForAntigravity(attachmentPath, audioBudget);
         if (Option.isSome(transcoded)) {
           totalBytes += transcoded.value.bytes.length;
           inlineMediaBytes += transcoded.value.bytes.length;
