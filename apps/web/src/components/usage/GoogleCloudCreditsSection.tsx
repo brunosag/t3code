@@ -85,7 +85,7 @@ export function GoogleCloudCreditsSection({
   ) : (
     <section className="@container/pool flex flex-col gap-4 border-t border-border/45 pt-5">
       <Header snapshot={snapshot} credits={credits} />
-      <CreditBar snapshot={snapshot} credits={credits} now={now} />
+      {credits.active ? <CreditBar snapshot={snapshot} credits={credits} now={now} /> : null}
       <Details snapshot={snapshot} credits={credits} now={now} />
     </section>
   );
