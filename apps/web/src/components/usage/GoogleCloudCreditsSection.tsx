@@ -3,10 +3,10 @@ import type { EnvironmentId, GoogleCloudCreditsSnapshot } from "@t3tools/contrac
 import { paceStandingLabel, paceStretchLabel } from "@t3tools/client-runtime/usage-limit-controls";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { CloudIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/utils";
+import { GoogleCloudIcon } from "../Icons";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { serverEnvironment } from "../../state/server";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -54,14 +54,7 @@ function moneyFormatter(snapshot: GoogleCloudCreditsSnapshot) {
 }
 
 function GoogleCloudLogo({ className }: { readonly className?: string }) {
-  return (
-    <CloudIcon
-      aria-hidden
-      strokeWidth={2.1}
-      className={cn("size-4 shrink-0", className)}
-      style={{ color: GOOGLE_BLUE }}
-    />
-  );
+  return <GoogleCloudIcon aria-hidden className={cn("size-4 shrink-0", className)} />;
 }
 
 /** Google Cloud's credit in Usage -> Limits: a row of the Overview grid, a section in Runway. */

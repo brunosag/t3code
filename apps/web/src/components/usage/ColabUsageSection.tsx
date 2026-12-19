@@ -17,6 +17,7 @@ import { SlidersHorizontalIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 
 import { cn } from "../../lib/utils";
+import { ColabIcon as ColabIconMark } from "../Icons";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { serverEnvironment } from "../../state/server";
@@ -67,22 +68,7 @@ function formatHardwareSummary(hardware: Readonly<Record<string, number>>): stri
 }
 
 function ColabIcon({ className }: { readonly className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      className={cn("size-4 shrink-0", className)}
-    >
-      <path
-        d="M7.5 16.5a4.5 4.5 0 1 1 3.18-7.68L12 10.14l1.32-1.32a4.5 4.5 0 1 1 0 6.36L12 13.86l-1.32 1.32A4.48 4.48 0 0 1 7.5 16.5Z"
-        stroke={COLAB_COLOR}
-        strokeWidth="2.1"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+  return <ColabIconMark aria-hidden className={cn("size-4 shrink-0", className)} />;
 }
 
 const VERDICT_TONE: Record<ColabAnalysis["verdict"]["kind"], string> = {
