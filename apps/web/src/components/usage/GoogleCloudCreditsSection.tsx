@@ -10,6 +10,7 @@ import { GoogleCloudIcon } from "../Icons";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { serverEnvironment } from "../../state/server";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   type GoogleCloudCreditsView,
   googleCloudCreditsView,
@@ -78,17 +79,23 @@ export function GoogleCloudCreditsSection({
   ) : (
     <section className="@container/pool flex flex-col gap-4 border-t border-border/45 pt-5">
       <Header snapshot={snapshot} credits={credits} />
-      {credits.active ? <CreditBar snapshot={snapshot} credits={credits} now={now} /> : null}
+      <CreditBar snapshot={snapshot} credits={credits} now={now} />
       <Details snapshot={snapshot} credits={credits} now={now} />
     </section>
   );
 }
 
+/** This month's spend past the credits, or null when nothing was charged. */
+function chargedThisMonth(snapshot: GoogleCloudCreditsSnapshot): number | null {
+  const net = snapshot.month?.net ?? 0;
+  return net >= 0.005 ? net : null;
+}
+
 function summary(snapshot: GoogleCloudCreditsSnapshot, credits: GoogleCloudCreditsView) {
   const money = moneyFormatter(snapshot);
-  return credits.active
-    ? `${money(credits.active.credit.remaining)} credit left`
-    : "No credit in force";
+  if (credits.active) return `${money(credits.active.credit.remaining)} credit left`;
+  const charged = chargedThisMonth(snapshot);
+  return charged === null ? "No credit in force" : `No credit in force, ${money(charged)} charged`;
 }
 
 function CreditBar({
@@ -103,24 +110,85 @@ function CreditBar({
   readonly size?: "lead" | "slim";
 }) {
   const active = credits.active;
-  const ends = active ? `ends in ${formatDuration(active.endsAt - now)}` : null;
+  if (!active) return <ChargedBar snapshot={snapshot} />;
+  const ends = `ends in ${formatDuration(active.endsAt - now)}`;
   const text = [summary(snapshot, credits), ends].filter(Boolean).join(", ");
   return (
     <PaceBar
       color={GOOGLE_BLUE}
-      remaining={active?.remainingPercent ?? 0}
-      pace={active?.pacePercent ?? null}
-      standing={active?.standing?.pace ?? null}
-      note={active?.standing ? paceStretchLabel(active.standing) : null}
+      remaining={active.remainingPercent}
+      pace={active.pacePercent}
+      standing={active.standing?.pace ?? null}
+      note={active.standing ? paceStretchLabel(active.standing) : null}
       size={size}
       label={[
         `Google Cloud: ${text}`,
-        active?.standing ? paceStandingLabel(active.standing).toLowerCase() : null,
+        active.standing ? paceStandingLabel(active.standing).toLowerCase() : null,
       ]
         .filter(Boolean)
         .join(", ")}
       title={text}
     />
+  );
+}
+
+/** Between credits: what this month's usage has charged to the card, against the cap that stops Gemini. */
+function ChargedBar({ snapshot }: { readonly snapshot: GoogleCloudCreditsSnapshot }) {
+  const money = moneyFormatter(snapshot);
+  const net = chargedThisMonth(snapshot) ?? 0;
+  const cap = snapshot.cap;
+  const off = cap?.geminiOn === false;
+  const share = off ? 100 : cap && cap.amount > 0 ? Math.min(100, (net / cap.amount) * 100) : 0;
+  const charged = net > 0 ? `${money(net)} charged` : null;
+  const text = [
+    "No credit in force",
+    charged ? `${charged} this month` : "nothing charged this month",
+    cap ? (off ? "Gemini is off at the cap" : `Gemini stops at ${money(cap.amount)}`) : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const note = off ? "Gemini off" : charged;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <div
+          role="img"
+          aria-label={`Google Cloud: ${text}`}
+          className="flex min-w-0 flex-col gap-1.5"
+        />
+      }
+      label={text}
+    >
+      <div aria-hidden className="relative h-4 text-xs whitespace-nowrap tabular-nums">
+        {note ? (
+          <span
+            className="absolute bottom-0 text-warning"
+            style={
+              share < 12
+                ? { left: 0 }
+                : share > 88
+                  ? { right: 0 }
+                  : { left: `${share}%`, transform: "translateX(-50%)" }
+            }
+          >
+            {note}
+          </span>
+        ) : null}
+        {cap && !off && share <= 60 ? (
+          <span className="absolute right-0 bottom-0 text-muted-foreground">
+            {money(cap.amount)} cap
+          </span>
+        ) : null}
+      </div>
+      <div className="relative h-3 rounded-full bg-foreground/5 dark:bg-foreground/10">
+        {share > 0 ? (
+          <div
+            className="absolute inset-y-0 left-0 rounded-full bg-warning"
+            style={{ width: `max(0.75rem, ${share}%)` }}
+          />
+        ) : null}
+      </div>
+    </SharedTooltipTrigger>
   );
 }
 
@@ -132,6 +200,7 @@ function Header({
   readonly credits: GoogleCloudCreditsView;
 }) {
   const money = moneyFormatter(snapshot);
+  const charged = chargedThisMonth(snapshot);
   return (
     <header className="flex min-h-7 items-center gap-2.5">
       <GoogleCloudLogo />
@@ -142,6 +211,8 @@ function Header({
             {money(credits.active.credit.remaining)}{" "}
             <span className="text-2xs text-muted-foreground">left</span>
           </>
+        ) : charged !== null ? (
+          <span className="text-warning">{money(charged)} charged</span>
         ) : (
           <span className="text-muted-foreground">No credit</span>
         )}
