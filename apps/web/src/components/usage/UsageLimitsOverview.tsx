@@ -1,31 +1,34 @@
-import { AuthProvidersManageScope, type EnvironmentId } from "@t3tools/contracts";
 import {
-  bankedSummary,
-  limitLayout,
-  type PaceStanding,
-  paceStanding,
-  paceStandingLabel,
-  paceStretchLabel,
-  poolWindowResets,
-  sessionShownInline,
-} from "@t3tools/client-runtime/usage-limit-controls";
-import {
-  type BankedReset,
-  formatExpiresIn,
-  type LimitAccount,
-  type LimitPace,
-  type LimitPool,
-  type LimitPoolWindow,
-  remainingPercent,
-} from "@t3tools/shared/usageLimits";
+  AuthProvidersManageScope,
+  type ColabUsageSnapshot,
+  EnvironmentId,
+  type ProviderConsumeResetCreditInput,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type UsageBankDaySpend,
+  type UsageBankDetail,
+  type UsageDetailAccount,
+  type UsageDetailBankedOption,
+  type UsageFactsDetail,
+  type UsageFactTone,
+  type UsagePaceBar,
+  type UsagePageRow,
+  type UsagePageSnapshot,
+  type UsageProviderDetail,
+  UsageLimitSourceId,
+} from "@t3tools/contracts";
+import { formatExpiresIn } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
-import { TicketIcon } from "lucide-react";
+import { useMessages } from "gt-react";
+import { RotateCwIcon, SlidersHorizontalIcon, TicketIcon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { useEnvironmentScope } from "../../state/session";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { providerClients } from "../settings/providerDriverMeta";
+import { ColabIcon, GoogleCloudIcon } from "../Icons";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -37,63 +40,108 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Switch } from "../ui/switch";
+import { toastManager } from "../ui/toast";
 import { AccountChip } from "./AccountChip";
-import { BankedTicket, expiresSoon, useRedeemBankedReset } from "./BankedResets";
-import { LimitBar, PaceBar } from "./LimitBar";
-import { barColor } from "./UsageLimits";
+import { expiresSoon } from "./BankedResets";
+import { ColabPlanForm } from "./ColabUsageSection";
+import { RESET_OUTCOME_TEXT } from "./UsageLimits";
 
 type Redeeming = {
-  readonly reset: BankedReset;
-  readonly environmentId: EnvironmentId;
-  readonly accountName: string;
+  readonly account: UsageDetailAccount;
+  readonly option: UsageDetailBankedOption;
 };
 
-export type OverviewPool = {
-  readonly pool: LimitPool;
-  /** The pool's windows that aren't hidden, in display order. */
-  readonly windows: readonly LimitPoolWindow[];
-  readonly labelOf: (window: LimitPoolWindow) => string;
-  readonly accountName: (account: LimitAccount) => string;
-  readonly showAccounts: boolean;
-  readonly actions: ReactNode;
-  readonly notes: ReactNode;
-};
+const dayFormatter = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+});
+const shortDateFormatter = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
+const timeFormatter = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
 
-const nextRefill = (window: LimitPoolWindow, now: number) =>
-  window.resets.find((reset) => reset.at > now && reset.restoresPercent > 0)?.at;
+function colorVar(light: string, dark: string): string {
+  return light === dark ? light : `light-dark(${light}, ${dark})`;
+}
 
-/** Each provider's lead limit as a bar, a session that's about to run out under it, and everything else a click away. */
-export function UsageLimitsOverview({
-  pools,
-  now,
-  children,
+function RowIcon({
+  icon,
+  displayName,
+  className,
 }: {
-  readonly pools: readonly OverviewPool[];
+  readonly icon: string;
+  readonly displayName: string;
+  readonly className?: string;
+}) {
+  if (icon === "colab") {
+    return <ColabIcon aria-hidden className={cn("size-6.5 shrink-0", className)} />;
+  }
+  if (icon === "googleCloud") {
+    return <GoogleCloudIcon aria-hidden className={cn("size-6.5 shrink-0", className)} />;
+  }
+  return (
+    <ProviderInstanceIcon
+      driverKind={ProviderDriverKind.make(icon)}
+      displayName={displayName}
+      indicatorBackground="var(--card)"
+      className={cn("size-6.5 shrink-0", className)}
+      iconClassName="size-6 text-foreground/85"
+    />
+  );
+}
+
+/**
+ * Shared Usage page renderer for desktop/web. Mirrors T3 One's polished card-per-row layout
+ * while using desktop's native cards, floating-glass popovers, switches, tooltips, and dialogs.
+ */
+export function UsageLimitsOverview({
+  snapshot,
+  now,
+  actionsFor,
+  showAccountsFor,
+  colabConfig,
+}: {
+  readonly snapshot: UsagePageSnapshot;
   readonly now: number;
-  /** Rows for anything that isn't a provider pool; they share the grid's columns. */
-  readonly children?: ReactNode;
+  readonly actionsFor?: (driver: string) => ReactNode;
+  readonly showAccountsFor?: (driver: string) => boolean;
+  readonly colabConfig?: {
+    readonly snapshot: ColabUsageSnapshot;
+    readonly canEdit: boolean;
+    readonly onSave: (next: {
+      readonly monthlyGrant: number | null;
+      readonly billingDay: number | null;
+    }) => Promise<void>;
+  } | null;
 }) {
   const [redeeming, setRedeeming] = useState<Redeeming | null>(null);
   const [confirming, setConfirming] = useState(false);
+
   return (
-    <div className="@container/limits flex flex-col">
-      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-4">
-        <div className="col-span-full grid grid-cols-subgrid items-center">
-          {pools.map((entry) => (
-            <OverviewProvider
-              key={entry.pool.driver}
-              entry={entry}
-              now={now}
-              onRedeem={(next) => {
-                setRedeeming(next);
-                setConfirming(true);
-              }}
-            />
-          ))}
-        </div>
-        {children}
-      </div>
-      {/* Mounted outside the popovers, which stack above dialogs and unmount on close. */}
+    <div className="flex flex-col gap-2.5">
+      {snapshot.rows.map((row) => (
+        <UsageRowCard
+          key={row.id}
+          row={row}
+          reserveTickets={snapshot.reserveTicketsColumn}
+          now={now}
+          actions={row.detail.kind === "provider" ? actionsFor?.(row.detail.driver) : null}
+          showAccounts={
+            row.detail.kind === "provider" ? (showAccountsFor?.(row.detail.driver) ?? true) : true
+          }
+          colabConfig={row.detail.kind === "bank" ? (colabConfig ?? null) : null}
+          onRedeem={(next) => {
+            setRedeeming(next);
+            setConfirming(true);
+          }}
+        />
+      ))}
       {redeeming ? (
         <RedeemConfirm redeeming={redeeming} open={confirming} onOpenChange={setConfirming} />
       ) : null}
@@ -101,335 +149,1008 @@ export function UsageLimitsOverview({
   );
 }
 
-function OverviewProvider({
-  entry,
+function UsageRowCard({
+  row,
+  reserveTickets,
   now,
+  actions,
+  showAccounts,
+  colabConfig,
   onRedeem,
 }: {
-  readonly entry: OverviewPool;
+  readonly row: UsagePageRow;
+  readonly reserveTickets: boolean;
   readonly now: number;
+  readonly actions: ReactNode;
+  readonly showAccounts: boolean;
+  readonly colabConfig: {
+    readonly snapshot: ColabUsageSnapshot;
+    readonly canEdit: boolean;
+    readonly onSave: (next: {
+      readonly monthlyGrant: number | null;
+      readonly billingDay: number | null;
+    }) => Promise<void>;
+  } | null;
   readonly onRedeem: (redeeming: Redeeming) => void;
 }) {
-  const { pool, windows, labelOf } = entry;
   const [open, setOpen] = useState(false);
-  const color = barColor(pool.driver);
-  // The contrast color reads dim at the shared bar brightness.
-  const lighter = pool.driver === "codex";
-  const providerLabel = providerClients.get(pool.driver)?.label ?? String(pool.driver);
-  const layout = limitLayout(windows);
-  const icon = (
-    <ProviderInstanceIcon
-      driverKind={pool.driver}
-      displayName={providerLabel}
-      indicatorBackground="var(--background)"
-      className="size-7"
-      iconClassName="size-6 text-foreground/80"
-    />
-  );
-  if (layout === null) {
-    return (
-      <div className="col-span-full grid grid-cols-subgrid items-center py-2.5">
-        {icon}
-        <span className="col-span-full col-start-2 text-xs text-muted-foreground">
-          {pool.windows.length === 0 ? "Every hub account is off." : "Every limit is hidden."}
-        </span>
-      </div>
-    );
-  }
-  const { lead } = layout;
-  const leadReset = nextRefill(lead, now);
-  const leadStanding = paceStanding(lead);
-  const rows = layout.sessions.filter((session) => sessionShownInline(session, lead));
-  return (
-    <>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          render={
-            <button
-              type="button"
-              className="col-span-full -mx-2 grid cursor-pointer grid-cols-subgrid items-end gap-y-2 rounded-lg px-2 pt-1.5 pb-3.5 text-start outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/40"
-            />
-          }
-          aria-label={`${[
-            `${providerLabel}: ${lead.remainingPercent}% left`,
-            leadStanding ? paceStandingLabel(leadStanding).toLowerCase() : null,
-            leadReset ? `resets in ${formatDuration(leadReset - now)}` : null,
-          ]
-            .filter(Boolean)
-            .join(", ")}. Show details`}
-        >
-          <Row
-            label={icon}
-            window={lead}
-            color={color}
-            lighter={lighter}
-            now={now}
-            size="lead"
-            text={`${providerLabel} ${labelOf(lead)}`}
-          />
-          {rows.map((window) => (
-            <Row
-              key={`${window.kind}:${window.id}`}
-              label={
-                <span className="max-w-24 truncate text-2xs text-muted-foreground">
-                  {labelOf(window)}
-                </span>
-              }
-              window={window}
-              color={color}
-              lighter={lighter}
-              now={now}
-              size="slim"
-              text={labelOf(window)}
-            />
-          ))}
-        </PopoverTrigger>
-        <PopoverPopup side="bottom" width="md" className="max-w-[calc(100vw-2rem)]">
-          <div className="flex items-center gap-2">
-            {icon}
-            <span className="text-sm font-medium text-foreground">{providerLabel}</span>
-            <span className="ms-auto">{entry.actions}</span>
+  const [editingPlan, setEditingPlan] = useState(false);
+  const baseColor = colorVar(row.colorLight, row.colorDark);
+
+  const cardBody = (
+    <div className="flex flex-col gap-1.5">
+      {row.message !== null || row.lead === null ? (
+        <div className="flex items-center gap-3.5 py-1">
+          <span className="flex w-8 shrink-0 items-center">
+            <RowIcon icon={row.icon} displayName={row.displayName} />
+          </span>
+          <span className="text-xs text-muted-foreground">{row.message}</span>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-end gap-3.5">
+            <span className="flex h-7 w-8 shrink-0 items-center">
+              <RowIcon icon={row.icon} displayName={row.displayName} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <SharedPaceBar bar={row.lead} color={baseColor} lead now={now} />
+            </div>
+            {reserveTickets ? (
+              <span className="mb-3 flex h-7 w-11 shrink-0 items-center justify-end">
+                {row.leadBanked ? (
+                  <QuietTicket
+                    count={row.leadBanked.count}
+                    expiresAtMs={row.leadBanked.soonestExpiryMs}
+                    now={now}
+                  />
+                ) : null}
+              </span>
+            ) : null}
           </div>
-          {[lead, ...layout.others, ...layout.sessions].map((window) => (
-            <WindowDetails
-              key={`${window.kind}:${window.id}`}
-              entry={entry}
-              window={window}
-              color={color}
-              now={now}
-              onRedeem={(redeeming) => {
-                setOpen(false);
-                onRedeem(redeeming);
+          {row.inlineSessions.map((session) => (
+            <div key={session.key} className="flex items-end gap-3.5">
+              <span className="w-8 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <SharedPaceBar bar={session.bar} color={baseColor} lead={false} now={now} />
+              </div>
+              {reserveTickets ? (
+                <span className="mb-3 flex h-4 w-11 shrink-0 items-center justify-end">
+                  {session.banked ? (
+                    <QuietTicket
+                      count={session.banked.count}
+                      expiresAtMs={session.banked.soonestExpiryMs}
+                      now={now}
+                    />
+                  ) : null}
+                </span>
+              ) : null}
+            </div>
+          ))}
+        </>
+      )}
+      {row.staleNotes.map((note) => (
+        <p
+          key={`${note.accountLabel}:${note.checkedAtMs}`}
+          className="pt-1 text-xs text-muted-foreground"
+        >
+          <span className="font-semibold text-foreground">{note.accountLabel}</span> couldn't be
+          read just now; showing its reading from{" "}
+          {formatDuration(Math.max(0, now - note.checkedAtMs))} ago.
+        </p>
+      ))}
+    </div>
+  );
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setEditingPlan(false);
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            aria-label={row.accessibilityLabel}
+            className="w-full cursor-pointer rounded-2xl border border-border/50 bg-card px-5 pt-2.5 pb-3.5 text-start transition-colors outline-none hover:bg-accent/35 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/35"
+          />
+        }
+      >
+        {cardBody}
+      </PopoverTrigger>
+      <PopoverPopup
+        side="bottom"
+        width="md"
+        className="max-h-[80vh] max-w-[calc(100vw-2rem)] overflow-y-auto"
+      >
+        {row.detail.kind === "provider" ? (
+          <ProviderDetailView
+            row={row}
+            detail={row.detail}
+            color={baseColor}
+            now={now}
+            actions={actions}
+            showAccounts={showAccounts}
+            onRedeem={(next) => {
+              setOpen(false);
+              onRedeem(next);
+            }}
+          />
+        ) : row.detail.kind === "bank" ? (
+          <BankDetailView
+            row={row}
+            detail={row.detail}
+            color={baseColor}
+            editingPlan={editingPlan}
+            setEditingPlan={setEditingPlan}
+            colabConfig={colabConfig}
+          />
+        ) : (
+          <FactsDetailView row={row} detail={row.detail} color={baseColor} now={now} />
+        )}
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+/**
+ * T3 One's PaceBar rendered in React: spare share keeps the fill color (not brighter),
+ * ahead-of-pace stretch is faded with its note above it, inline session bars keep the
+ * same height but dimmer with no note, and the refresh countdown centers under the pace tick.
+ */
+function SharedPaceBar({
+  bar,
+  color,
+  lead,
+  now,
+}: {
+  readonly bar: UsagePaceBar;
+  readonly color: string;
+  readonly lead: boolean;
+  readonly now: number;
+}) {
+  const effectiveColor =
+    bar.colorLight && bar.colorDark ? colorVar(bar.colorLight, bar.colorDark) : color;
+  const barColor = lead
+    ? effectiveColor
+    : `color-mix(in oklab, ${effectiveColor} 50%, var(--card))`;
+  const faintColor = `color-mix(in oklab, ${effectiveColor} 32%, var(--card))`;
+  const left = Math.max(0, Math.min(1, bar.remaining));
+  const even = bar.pace !== null ? Math.max(0, Math.min(1, bar.pace)) : null;
+  const ahead = even !== null && bar.standing === "ahead" && even > left;
+  const mid = even !== null ? (left + even) * 50 : left * 50;
+
+  let countdownAt = even !== null ? even * 100 : 100;
+  let cellsContent: ReactNode = null;
+  let firstCellFillPct = left * 100;
+
+  if (bar.cells && bar.cells.length > 0) {
+    const totalWeight = Math.max(
+      0.0001,
+      bar.cells.reduce((acc, c) => acc + c.weight, 0),
+    );
+    let offsetPct = 0;
+    const parts: ReactNode[] = [];
+    bar.cells.forEach((cell, i) => {
+      const sharePct = (cell.weight / totalWeight) * 100;
+      const cellLeft = Math.max(0, Math.min(1, cell.left));
+      const cellPace = cell.pace !== undefined ? Math.max(0, Math.min(1, cell.pace)) : null;
+      if (i === 0) firstCellFillPct = sharePct * cellLeft;
+      if (cellPace !== null) countdownAt = offsetPct + sharePct * cellPace;
+      parts.push(
+        <div
+          key={`${cell.weight}:${cell.left}:${cell.pace ?? "none"}:${offsetPct}`}
+          className="relative h-2 min-w-3 overflow-visible rounded-full bg-foreground/10"
+          style={{ flexGrow: cell.weight, flexBasis: 0 }}
+        >
+          {cellLeft > 0 ? (
+            <div
+              className="absolute inset-y-0 left-0 rounded-full"
+              style={{
+                width: `${cellLeft * 100}%`,
+                backgroundColor: barColor,
               }}
             />
-          ))}
-        </PopoverPopup>
-      </Popover>
-      {entry.notes ? <div className="col-span-full pb-2">{entry.notes}</div> : null}
-    </>
-  );
-}
+          ) : null}
+          {cellPace !== null && cellLeft > cellPace ? (
+            <div
+              className="absolute inset-y-0 rounded-e-full"
+              style={{
+                left: `${cellPace * 100}%`,
+                width: `${(cellLeft - cellPace) * 100}%`,
+                backgroundColor: "color-mix(in oklab, #EA4335 55%, var(--card))",
+              }}
+            />
+          ) : null}
+          {cellPace !== null ? (
+            <span
+              aria-hidden
+              className="absolute top-1/2 h-3.5 w-[2px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/70"
+              style={{ left: `clamp(1px, ${cellPace * 100}%, calc(100% - 1px))` }}
+            />
+          ) : null}
+        </div>,
+      );
+      offsetPct += sharePct;
+    });
+    cellsContent = <div className="flex items-center gap-0.75">{parts}</div>;
+  }
 
-function Row({
-  label,
-  window,
-  color,
-  lighter,
-  now,
-  size,
-  text,
-}: {
-  readonly label: ReactNode;
-  readonly window: LimitPoolWindow;
-  readonly color: string;
-  readonly lighter: boolean;
-  readonly now: number;
-  readonly size: "lead" | "slim";
-  readonly text: string;
-}) {
-  const reset = nextRefill(window, now);
-  const banked = bankedSummary(poolWindowResets(window));
-  const standing = paceStanding(window);
-  const left = `${window.remainingPercent}% left`;
-  const resets = reset !== undefined ? `resets in ${formatDuration(reset - now)}` : null;
+  const noteCenter = bar.cells ? firstCellFillPct : mid;
+  const noteColor =
+    bar.noteTone === "muted"
+      ? "var(--color-muted-foreground)"
+      : bar.noteTone === "danger"
+        ? "#EA4335"
+        : bar.noteTone === "spent"
+          ? `color-mix(in oklab, ${effectiveColor} 72%, var(--card))`
+          : effectiveColor;
+
+  const countdownText =
+    bar.resetsAtMs !== null
+      ? bar.resetsAtMs > now
+        ? formatDuration(bar.resetsAtMs - now)
+        : "now"
+      : null;
+
+  const notePosStyle =
+    noteCenter < 8
+      ? { left: 0 }
+      : noteCenter > 92
+        ? { right: 0 }
+        : { left: `${noteCenter}%`, transform: "translateX(-50%)" };
+
+  const countdownPosStyle =
+    countdownAt < 10
+      ? { left: 0 }
+      : countdownAt > 90
+        ? { right: 0 }
+        : { left: `${countdownAt}%`, transform: "translateX(-50%)" };
+
   return (
-    <span className="col-span-full grid grid-cols-subgrid items-end">
-      {/* Each side cell is the bar's height, so what's in it centers on the bar. */}
-      <span className={cn("flex items-center", size === "lead" ? "h-3" : "h-1.5")}>{label}</span>
-      <PaceBar
-        color={color}
-        lighter={lighter}
-        remaining={window.remainingPercent}
-        pace={window.paceRemainingPercent}
-        standing={standing && !standing.out ? standing.pace : null}
-        note={standing ? paceStretchLabel(standing) : null}
-        size={size}
-        label={[
-          `${text}: ${left}`,
-          standing ? paceStandingLabel(standing).toLowerCase() : null,
-          resets,
-        ]
-          .filter(Boolean)
-          .join(", ")}
-        title={[left, resets].filter(Boolean).join(", ")}
-      />
-      <span className={cn("flex items-center gap-1.5", size === "lead" ? "h-3" : "h-1.5")}>
-        {banked ? (
-          <BankedTicket
-            count={banked.count}
-            expiresAt={banked.soonest}
-            now={now}
-            quiet
-            expiryClassName="ms-1"
-          />
-        ) : null}
-      </span>
-    </span>
+    <SharedTooltipTrigger
+      render={
+        <div role="img" aria-label={bar.accessibilityLabel} className="flex min-w-0 flex-col" />
+      }
+      label={bar.accessibilityLabel}
+    >
+      {lead ? (
+        <div aria-hidden className="relative h-4 text-xs whitespace-nowrap tabular-nums">
+          {bar.note ? (
+            <span className="absolute bottom-0.5" style={{ ...notePosStyle, color: noteColor }}>
+              {bar.note}
+            </span>
+          ) : null}
+          {bar.capNote && noteCenter <= 60 ? (
+            <span className="absolute right-0 bottom-0.5 text-muted-foreground">{bar.capNote}</span>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="relative py-1">
+        {cellsContent ?? (
+          <div className="relative h-2 rounded-full bg-foreground/10">
+            {ahead && even !== null ? (
+              <div
+                className="absolute inset-y-0 left-0 rounded-full"
+                style={{ width: `${even * 100}%`, backgroundColor: faintColor }}
+              />
+            ) : null}
+            {left > 0 ? (
+              <div
+                className="absolute inset-y-0 left-0 rounded-full"
+                style={{ width: `${left * 100}%`, backgroundColor: barColor }}
+              />
+            ) : null}
+            {/* Spare share past the tick keeps the fill color per T3 One (under is already inside left). */}
+            {even !== null ? (
+              <span
+                aria-hidden
+                className={cn(
+                  "absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/70",
+                  lead ? "h-3.5 w-[2px]" : "h-3 w-[1.5px]",
+                )}
+                style={{ left: `clamp(1px, ${even * 100}%, calc(100% - 1px))` }}
+              />
+            ) : null}
+          </div>
+        )}
+      </div>
+      {countdownText ? (
+        <div
+          aria-hidden
+          className="relative h-4 text-2xs whitespace-nowrap text-muted-foreground tabular-nums"
+        >
+          <span className="absolute top-0 inline-flex items-center gap-1" style={countdownPosStyle}>
+            <RotateCwIcon className="size-2.5 shrink-0" />
+            {countdownText}
+          </span>
+        </div>
+      ) : null}
+    </SharedTooltipTrigger>
   );
 }
 
-const PACE_TONE: Record<LimitPace | "out", { readonly text: string; readonly dot: string }> = {
-  ahead: { text: "text-warning", dot: "bg-warning" },
-  out: { text: "text-warning", dot: "bg-warning" },
-  on: { text: "text-muted-foreground", dot: "bg-muted-foreground/70" },
-  under: { text: "text-success", dot: "bg-success" },
-};
-
-/** Whether a limit is being spent faster or slower than its clock runs down; just the dot in narrow grids. */
-function PaceTag({
-  standing,
-  short = false,
-  size,
+function QuietTicket({
+  count,
+  expiresAtMs,
+  now,
 }: {
-  readonly standing: PaceStanding;
-  readonly short?: boolean;
-  readonly size: "lead" | "limit";
+  readonly count: number;
+  readonly expiresAtMs: number | null;
+  readonly now: number;
 }) {
-  const tone = PACE_TONE[standing.out ? "out" : standing.pace];
-  const label = paceStandingLabel(standing, short);
+  const urgent = expiresSoon(expiresAtMs ?? undefined, now);
   return (
     <span
       className={cn(
-        "flex items-center gap-1.5 whitespace-nowrap tabular-nums",
-        size === "lead" ? "text-xs" : "text-2xs",
-        tone.text,
-        size === "lead" && standing.pace !== "on" && "font-medium",
+        "inline-flex items-center gap-1 text-xs tabular-nums",
+        urgent ? "font-semibold text-foreground" : "text-muted-foreground/55",
       )}
     >
-      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", tone.dot)} />
-      <span className={short ? "sr-only @md/limits:not-sr-only" : undefined}>{label}</span>
+      <TicketIcon
+        aria-hidden
+        className={cn("size-3.5 shrink-0", urgent ? "text-warning-foreground" : "opacity-55")}
+      />
+      {count}
     </span>
   );
 }
 
-function WindowDetails({
-  entry,
-  window,
+function ProviderDetailView({
+  row,
+  detail,
   color,
   now,
+  actions,
+  showAccounts,
   onRedeem,
 }: {
-  readonly entry: OverviewPool;
-  readonly window: LimitPoolWindow;
+  readonly row: UsagePageRow;
+  readonly detail: UsageProviderDetail;
   readonly color: string;
   readonly now: number;
-  readonly onRedeem: (redeeming: Redeeming) => void;
+  readonly actions: ReactNode;
+  readonly showAccounts: boolean;
+  readonly onRedeem: (next: Redeeming) => void;
 }) {
-  const reset = nextRefill(window, now);
-  const standing = paceStanding(window);
-  const label = entry.labelOf(window);
-  const accounts = [...window.members, ...window.offMembers];
-  const several = entry.pool.accounts.length > 1;
   return (
-    <section className="mt-3 flex flex-col gap-2 border-t border-border/45 pt-3 text-xs">
-      <div className="flex items-baseline justify-between gap-3 text-sm">
-        <span className="min-w-0 truncate font-medium text-foreground">{label}</span>
-        <span className="shrink-0 text-foreground tabular-nums">
-          {window.remainingPercent}% left
-        </span>
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-2">
+        <RowIcon icon={row.icon} displayName={row.displayName} className="size-5" />
+        <span className="text-sm font-medium text-foreground">{row.displayName}</span>
+        <span className="ms-auto">{actions}</span>
       </div>
-      <LimitBar
-        color={color}
-        remaining={window.remainingPercent}
-        pace={window.paceRemainingPercent}
-        size="limit"
-        label={`${label}: ${window.remainingPercent}% left`}
-      />
-      <div className="flex justify-between gap-3 text-muted-foreground tabular-nums">
-        {standing ? <PaceTag standing={standing} size="lead" /> : <span />}
-        <span>{reset !== undefined ? `resets in ${formatDuration(reset - now)}` : "unused"}</span>
-      </div>
-      {entry.showAccounts && accounts.length > 1 ? (
-        <div className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 pt-1">
-          {accounts.map((member) => {
-            const name = entry.accountName(member.account);
-            const left = remainingPercent(member.window);
-            return (
-              <span
-                key={member.account.key}
-                className={cn(
-                  "col-span-full grid grid-cols-subgrid items-center",
-                  member.account.disabled && "opacity-45",
-                )}
-              >
-                <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-                  <AccountChip email={member.account.email} image={member.account.image} />
-                  <span className="truncate">{name}</span>
+
+      <section className="flex flex-col gap-2.5 border-t border-border/45 pt-3">
+        {detail.windows.map((w) => {
+          const reset =
+            w.resetsAtMs !== null
+              ? w.resetsAtMs > now
+                ? formatDuration(w.resetsAtMs - now)
+                : "now"
+              : null;
+          return (
+            <div key={w.id} className="flex flex-col gap-1.5">
+              <div className="flex items-baseline gap-2 text-xs tabular-nums">
+                <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                  {w.label}
                 </span>
-                <LimitBar
-                  color={color}
-                  remaining={left}
-                  pace={null}
-                  size="slim"
-                  label={`${name}: ${left}% left`}
-                />
-                <span className="text-end text-muted-foreground tabular-nums">{left}%</span>
-              </span>
-            );
-          })}
-        </div>
+                <span className="text-foreground">{w.remainingPercent}%</span>
+                {reset ? <span className="text-muted-foreground">{reset}</span> : null}
+              </div>
+              <ThinBar
+                remaining={w.remainingPercent / 100}
+                pace={w.paceRemainingPercent !== null ? w.paceRemainingPercent / 100 : null}
+                color={color}
+              />
+            </div>
+          );
+        })}
+      </section>
+
+      {showAccounts && detail.accounts.length > 0 ? (
+        <section className="flex flex-col gap-3 border-t border-border/45 pt-3">
+          {detail.accounts.map((acc) => (
+            <AccountDetailRow
+              key={acc.key}
+              account={acc}
+              color={color}
+              showWindowBars={detail.accounts.length > 1}
+              now={now}
+              onRedeem={onRedeem}
+            />
+          ))}
+        </section>
       ) : null}
-      {poolWindowResets(window).map(({ account, reset: banked }) =>
-        account.redeem ? (
-          <BankedResetRow
-            key={`${account.key}:${banked.key}`}
-            reset={banked}
-            environmentId={account.redeem.environmentId}
-            accountName={entry.accountName(account)}
-            showAccount={several}
-            now={now}
-            onRedeem={onRedeem}
-          />
-        ) : null,
-      )}
-    </section>
+    </div>
   );
 }
 
-function BankedResetRow({
-  reset,
-  environmentId,
-  accountName,
-  showAccount,
+function AccountDetailRow({
+  account,
+  color,
+  showWindowBars,
   now,
   onRedeem,
 }: {
-  readonly reset: BankedReset;
-  readonly environmentId: EnvironmentId;
-  readonly accountName: string;
-  readonly showAccount: boolean;
+  readonly account: UsageDetailAccount;
+  readonly color: string;
+  readonly showWindowBars: boolean;
   readonly now: number;
-  readonly onRedeem: (redeeming: Redeeming) => void;
+  readonly onRedeem: (next: Redeeming) => void;
 }) {
-  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const next = reset.expiries[0];
-  const urgent = expiresSoon(next, now);
+  const envId = account.envKey ? EnvironmentId.make(account.envKey) : null;
+  const canManage = useEnvironmentScope(
+    envId ?? EnvironmentId.make("local"),
+    AuthProvidersManageScope,
+  );
+  const setDisabled = useAtomCommand(serverEnvironment.setUsageLimitSourceAccountDisabled);
+  const canToggle =
+    envId !== null && account.sourceId !== null && account.accountId !== null && canManage;
+
   return (
-    <div className="flex items-center gap-2 rounded-lg bg-muted/60 py-1.5 ps-2.5 pe-1.5">
-      <TicketIcon
-        aria-hidden
-        className={cn("size-3.5 shrink-0", urgent ? "text-warning" : "text-muted-foreground")}
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <AccountChip email={account.email} image={account.image} />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-xs font-medium text-foreground">{account.label}</div>
+          {account.disabled ? <div className="text-2xs text-muted-foreground">Paused</div> : null}
+        </div>
+        {canToggle ? (
+          <Switch
+            checked={!account.disabled}
+            aria-label={`Enable ${account.label}`}
+            onCheckedChange={(checked) => {
+              void setDisabled({
+                environmentId: envId!,
+                input: {
+                  sourceId: UsageLimitSourceId.make(account.sourceId!),
+                  accountId: account.accountId!,
+                  disabled: !checked,
+                },
+              });
+            }}
+          />
+        ) : null}
+      </div>
+      {showWindowBars ? (
+        <div className={cn("flex flex-col gap-1.5", account.disabled && "opacity-50")}>
+          {account.windows.map((w) => (
+            <div key={w.label} className="flex flex-col gap-1">
+              <div className="flex items-baseline justify-between gap-2 text-2xs text-muted-foreground tabular-nums">
+                <span className="truncate">{w.label}</span>
+                <span>{w.remainingPercent}%</span>
+              </div>
+              <ThinBar remaining={w.remainingPercent / 100} pace={null} color={color} slim />
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {account.bankedOptions.map((opt, idx) => {
+        const exp = opt.expiresAtMs !== null ? formatExpiresIn(opt.expiresAtMs - now) : null;
+        return (
+          <div
+            key={`${opt.creditId ?? idx}:${opt.label}`}
+            className="flex items-center gap-2 rounded-lg bg-muted/60 py-1.5 ps-2.5 pe-1.5 text-xs"
+          >
+            <TicketIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-foreground">
+                {opt.availableCount > 1 ? `${opt.label} ×${opt.availableCount}` : opt.label}
+              </div>
+              {exp ? (
+                <div className="text-2xs text-muted-foreground tabular-nums">Expires in {exp}</div>
+              ) : null}
+            </div>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!canManage || envId === null}
+              onClick={() => onRedeem({ account, option: opt })}
+            >
+              Use
+            </Button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ThinBar({
+  remaining,
+  pace,
+  color,
+  slim = false,
+}: {
+  readonly remaining: number;
+  readonly pace: number | null;
+  readonly color: string;
+  readonly slim?: boolean;
+}) {
+  const pct = Math.max(0, Math.min(100, remaining * 100));
+  return (
+    <div className={cn("relative rounded-full bg-foreground/10", slim ? "h-1" : "h-1.5")}>
+      {pct > 0 ? (
+        <div
+          className="absolute inset-y-0 left-0 rounded-full"
+          style={{ width: `${pct}%`, backgroundColor: color }}
+        />
+      ) : null}
+      {pace !== null ? (
+        <span
+          aria-hidden
+          className="absolute top-1/2 h-3 w-[1.5px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/65"
+          style={{ left: `clamp(1px, ${pace * 100}%, calc(100% - 1px))` }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function BankDetailView({
+  row,
+  detail,
+  color,
+  editingPlan,
+  setEditingPlan,
+  colabConfig,
+}: {
+  readonly row: UsagePageRow;
+  readonly detail: UsageBankDetail;
+  readonly color: string;
+  readonly editingPlan: boolean;
+  readonly setEditingPlan: (next: boolean) => void;
+  readonly colabConfig: {
+    readonly snapshot: ColabUsageSnapshot;
+    readonly canEdit: boolean;
+    readonly onSave: (next: {
+      readonly monthlyGrant: number | null;
+      readonly billingDay: number | null;
+    }) => Promise<void>;
+  } | null;
+}) {
+  const [pickedDay, setPickedDay] = useState<UsageBankDaySpend | null>(null);
+  const shownMachines = pickedDay ? pickedDay.machines : detail.spend.totals;
+  const shownTotal = pickedDay ? pickedDay.spentText : detail.spend.totalText;
+  const shownTitle = pickedDay
+    ? dayFormatter.format(pickedDay.startMs)
+    : `Last ${detail.spend.daysCount} days`;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-2">
+        <RowIcon icon={row.icon} displayName={row.displayName} className="size-5" />
+        <span className="text-sm font-medium text-foreground">{row.displayName}</span>
+        {colabConfig?.canEdit ? (
+          <Button
+            variant="ghost-muted"
+            size="icon-xs"
+            className="ms-auto"
+            aria-label="Configure Colab plan schedule"
+            onClick={() => setEditingPlan(!editingPlan)}
+          >
+            <SlidersHorizontalIcon className="size-3.5" aria-hidden />
+          </Button>
+        ) : null}
+      </div>
+
+      {editingPlan && colabConfig ? (
+        <ColabPlanForm
+          snapshot={colabConfig.snapshot}
+          onSave={colabConfig.onSave}
+          onDone={() => setEditingPlan(false)}
+        />
+      ) : (
+        <>
+          <div className="flex items-baseline gap-1 tabular-nums">
+            <span className="text-3xl font-semibold text-foreground">{detail.balanceText}</span>
+            <span className="text-sm text-muted-foreground">{detail.unit}</span>
+          </div>
+
+          <BankStepChart chart={detail.chart} color={color} />
+
+          {detail.running ? (
+            <div className="flex items-center justify-between gap-2 border-t border-border/45 pt-3 text-xs tabular-nums">
+              <div>
+                <div className="font-medium text-foreground">{detail.running.label}</div>
+                <div className="text-muted-foreground">{detail.running.rateText}</div>
+              </div>
+              <span className="text-muted-foreground">{detail.running.leftText}</span>
+            </div>
+          ) : null}
+
+          <section className="flex flex-col gap-2 border-t border-border/45 pt-3">
+            <h3 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+              GPUs
+            </h3>
+            {detail.gpus.map((g) => (
+              <div key={g.name} className="flex items-start gap-3">
+                <div className="w-14 shrink-0">
+                  <div className="text-sm font-semibold text-foreground">{g.name}</div>
+                  <div className="text-2xs text-muted-foreground">{g.memoryLabel}</div>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className="h-2 min-w-1 rounded-full"
+                      style={{
+                        width: `${Math.max(2, g.share * 65)}%`,
+                        backgroundColor: color,
+                      }}
+                    />
+                    <span className="text-sm text-foreground tabular-nums">{g.hoursText}</span>
+                  </div>
+                  <div className="text-2xs text-muted-foreground tabular-nums">{g.rateText}</div>
+                </div>
+              </div>
+            ))}
+          </section>
+
+          <section className="flex flex-col gap-2 border-t border-border/45 pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={!pickedDay}
+                onClick={() => setPickedDay(null)}
+                className={cn(
+                  "inline-flex items-center gap-1 text-xs",
+                  pickedDay
+                    ? "cursor-pointer font-medium text-foreground"
+                    : "cursor-default text-muted-foreground",
+                )}
+              >
+                {shownTitle}
+                {pickedDay ? <XIcon className="size-3.5 text-muted-foreground" /> : null}
+              </button>
+              <span className="text-xs font-medium text-foreground tabular-nums">{shownTotal}</span>
+            </div>
+            <BankSpendBars
+              days={detail.spend.days}
+              color={color}
+              pickedStartMs={pickedDay?.startMs ?? null}
+              onPick={setPickedDay}
+            />
+            <div className="flex flex-col gap-1.5 pt-1">
+              {shownMachines.map((m) => (
+                <div key={m.name} className="flex items-center gap-2 text-xs tabular-nums">
+                  <span className="w-16 shrink-0 truncate text-foreground">{m.name}</span>
+                  <div
+                    className="h-1.5 min-w-1 rounded-full"
+                    style={{ width: `${Math.max(2, m.share * 55)}%`, backgroundColor: color }}
+                  />
+                  <span className="text-muted-foreground">{m.amountText}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
+
+function BankStepChart({
+  chart,
+  color,
+}: {
+  readonly chart: UsageBankDetail["chart"];
+  readonly color: string;
+}) {
+  const w = 360;
+  const h = 152;
+  const padLeft = 38;
+  const padTop = 18;
+  const padBottom = 20;
+  const plotW = w - padLeft;
+  const plotH = h - padTop - padBottom;
+  const span = Math.max(1, chart.toMs - chart.fromMs);
+  const x = (t: number) => padLeft + ((t - chart.fromMs) / span) * plotW;
+  const y = (v: number) => padTop + plotH - (v / Math.max(1, chart.maxY)) * plotH;
+
+  const pathOf = (pts: ReadonlyArray<{ readonly atMs: number; readonly balance: number }>) =>
+    pts
+      .map((p, i) => `${i === 0 ? "M" : "L"}${x(p.atMs).toFixed(1)},${y(p.balance).toFixed(1)}`)
+      .join(" ");
+  const areaOf = (pts: ReadonlyArray<{ readonly atMs: number; readonly balance: number }>) =>
+    pts.length > 1
+      ? `${pathOf(pts)} L${x(pts[pts.length - 1]!.atMs).toFixed(1)},${(padTop + plotH).toFixed(1)} L${x(pts[0]!.atMs).toFixed(1)},${(padTop + plotH).toFixed(1)} Z`
+      : "";
+  const nowX = x(chart.nowMs);
+
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      className="w-full select-none"
+      role="img"
+      aria-label="Balance chart"
+    >
+      <line
+        x1={padLeft}
+        y1={padTop + plotH}
+        x2={w}
+        y2={padTop + plotH}
+        stroke="var(--color-border)"
+        strokeWidth={1}
       />
-      <span className="min-w-0 truncate text-foreground">
-        {reset.availableCount > 1 ? `${reset.label} ×${reset.availableCount}` : reset.label}
-        {showAccount ? <span className="text-muted-foreground"> {accountName}</span> : null}
-      </span>
-      <span
-        className={cn(
-          "ms-auto shrink-0 tabular-nums",
-          urgent ? "font-medium text-foreground" : "text-muted-foreground",
-        )}
+      <line
+        x1={padLeft}
+        y1={y(chart.maxY / 2)}
+        x2={w}
+        y2={y(chart.maxY / 2)}
+        stroke="var(--color-border)"
+        strokeWidth={1}
+      />
+      <line
+        x1={padLeft}
+        y1={y(chart.maxY)}
+        x2={w}
+        y2={y(chart.maxY)}
+        stroke="var(--color-border)"
+        strokeWidth={1}
+      />
+      <text
+        x={padLeft - 6}
+        y={y(chart.maxY / 2) + 3}
+        textAnchor="end"
+        fontSize={10}
+        fill="var(--color-muted-foreground)"
       >
-        {next === undefined ? "" : `expires in ${formatExpiresIn(next - now)}`}
-      </span>
-      <Button
-        size="xs"
-        variant="outline"
-        disabled={!canManage}
-        onClick={() => onRedeem({ reset, environmentId, accountName })}
+        {chart.halfYText}
+      </text>
+      <text
+        x={padLeft - 6}
+        y={y(chart.maxY) + 3}
+        textAnchor="end"
+        fontSize={10}
+        fill="var(--color-muted-foreground)"
       >
-        Use
-      </Button>
+        {chart.maxYText}
+      </text>
+
+      {chart.months.map((m, i) => {
+        const mx = x(m.startMs);
+        const mid = (x(m.startMs) + x(m.endMs)) / 2;
+        return (
+          <g key={m.startMs}>
+            {i > 0 ? (
+              <line
+                x1={mx}
+                y1={padTop}
+                x2={mx}
+                y2={padTop + plotH}
+                stroke="var(--color-border)"
+                strokeWidth={1}
+              />
+            ) : null}
+            <text
+              x={mid}
+              y={h - 4}
+              textAnchor="middle"
+              fontSize={10}
+              fill={m.current ? "var(--color-foreground)" : "var(--color-muted-foreground)"}
+            >
+              {m.label}
+            </text>
+          </g>
+        );
+      })}
+
+      {chart.future.length > 1 ? (
+        <>
+          <path d={areaOf(chart.future)} fill={color} fillOpacity={0.09} />
+          <path
+            d={pathOf(chart.future)}
+            fill="none"
+            stroke={color}
+            strokeWidth={1.5}
+            strokeDasharray="4 3"
+          />
+        </>
+      ) : null}
+      {chart.history.length > 1 ? (
+        <>
+          <path d={areaOf(chart.history)} fill={color} fillOpacity={0.22} />
+          <path
+            d={pathOf(chart.history)}
+            fill="none"
+            stroke={color}
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      ) : null}
+
+      {chart.steps.map((s) => {
+        const sx = x(s.atMs);
+        const down = s.to < s.from;
+        const tx = sx + 48 <= w ? sx + 4 : sx - 4;
+        const anchor = sx + 48 <= w ? "start" : "end";
+        const ty = down ? (y(s.from) + y(s.to)) / 2 + 3 : y(s.to) - 4;
+        return (
+          <g key={`${s.atMs}:${s.from}:${s.to}`}>
+            {down ? (
+              <line
+                x1={sx}
+                y1={y(s.from)}
+                x2={sx}
+                y2={y(s.to)}
+                stroke="var(--color-destructive)"
+                strokeWidth={2}
+                strokeLinecap="round"
+              />
+            ) : null}
+            {!s.joined ? (
+              <text
+                x={tx}
+                y={ty}
+                textAnchor={anchor}
+                fontSize={10}
+                fill={down ? "var(--color-destructive)" : color}
+              >
+                {s.label}
+              </text>
+            ) : null}
+          </g>
+        );
+      })}
+
+      <line
+        x1={nowX}
+        y1={padTop}
+        x2={nowX}
+        y2={padTop + plotH}
+        stroke="var(--color-muted-foreground)"
+        strokeOpacity={0.5}
+        strokeWidth={1}
+      />
+      <circle cx={nowX} cy={y(chart.future[0]?.balance ?? 0)} r={5} fill="var(--color-card)" />
+      <circle cx={nowX} cy={y(chart.future[0]?.balance ?? 0)} r={3.5} fill={color} />
+      <text
+        x={Math.max(padLeft, Math.min(w - 28, nowX))}
+        y={padTop - 5}
+        textAnchor="middle"
+        fontSize={10}
+        fill="var(--color-muted-foreground)"
+      >
+        Today
+      </text>
+    </svg>
+  );
+}
+
+function BankSpendBars({
+  days,
+  color,
+  pickedStartMs,
+  onPick,
+}: {
+  readonly days: ReadonlyArray<UsageBankDaySpend>;
+  readonly color: string;
+  readonly pickedStartMs: number | null;
+  readonly onPick: (day: UsageBankDaySpend | null) => void;
+}) {
+  if (days.length === 0) return null;
+  const max = Math.max(1, ...days.map((d) => d.spent));
+  const tallestIdx = days.reduce((best, d, i) => (d.spent > days[best]!.spent ? i : best), 0);
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex h-20 items-end gap-0.5 border-b border-border/60 pb-px">
+        {days.map((d, i) => {
+          const shown = d.spent >= 0.5;
+          const pct = shown ? Math.max(4, (d.spent / max) * 100) : 0;
+          const selected = pickedStartMs === d.startMs;
+          const dimmed = pickedStartMs !== null && !selected;
+          return (
+            <button
+              key={d.startMs}
+              type="button"
+              disabled={!shown}
+              aria-label={
+                shown ? `${shortDateFormatter.format(d.startMs)}: ${d.spentText}` : undefined
+              }
+              onClick={() => onPick(selected ? null : d)}
+              className={cn(
+                "relative flex h-full flex-1 items-end justify-center",
+                shown ? "cursor-pointer" : "cursor-default",
+              )}
+            >
+              {shown ? (
+                <>
+                  {pickedStartMs === null && i === tallestIdx ? (
+                    <span className="pointer-events-none absolute bottom-full mb-0.5 text-2xs whitespace-nowrap text-muted-foreground tabular-nums">
+                      {d.spentText.replace(/ CU$/, "")}
+                    </span>
+                  ) : null}
+                  <span
+                    className="w-full rounded-t-xs transition-opacity"
+                    style={{
+                      height: `${pct}%`,
+                      backgroundColor: color,
+                      opacity: dimmed ? 0.35 : 1,
+                    }}
+                  />
+                </>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex justify-between text-2xs text-muted-foreground tabular-nums">
+        <span>{shortDateFormatter.format(days[0]!.startMs)}</span>
+        <span>Today</span>
+      </div>
+    </div>
+  );
+}
+
+const FACT_TONE_CLASS: Record<UsageFactTone, string> = {
+  normal: "text-foreground",
+  warning: "text-warning",
+  danger: "text-destructive",
+  muted: "text-muted-foreground",
+};
+
+function FactsDetailView({
+  row,
+  detail,
+  color,
+  now,
+}: {
+  readonly row: UsagePageRow;
+  readonly detail: UsageFactsDetail;
+  readonly color: string;
+  readonly now: number;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-2">
+        <RowIcon icon={row.icon} displayName={row.displayName} className="size-5" />
+        <span className="text-sm font-medium text-foreground">{row.displayName}</span>
+        {detail.headline ? (
+          <span
+            className={cn(
+              "ms-auto text-sm font-medium tabular-nums",
+              FACT_TONE_CLASS[detail.headlineTone ?? "normal"],
+            )}
+          >
+            {detail.headline}
+          </span>
+        ) : null}
+      </div>
+      {detail.bar ? <SharedPaceBar bar={detail.bar} color={color} lead now={now} /> : null}
+      <div className="flex flex-col gap-3 border-t border-border/45 pt-3">
+        {detail.groups.map((group) => (
+          <div key={group.title} className="flex flex-col gap-1.5">
+            <h3 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+              {group.title}
+            </h3>
+            <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-xs">
+              {group.items.map((item) => (
+                <div key={item.label} className="contents">
+                  <dt className="text-muted-foreground">{item.label}</dt>
+                  <dd
+                    className={cn("text-end tabular-nums", FACT_TONE_CLASS[item.tone ?? "normal"])}
+                  >
+                    {item.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))}
+      </div>
+      {detail.footnote ? (
+        <p className={cn("text-2xs", FACT_TONE_CLASS[detail.footnote.tone ?? "muted"])}>
+          {detail.footnote.checkedAtMs !== undefined
+            ? `${detail.footnote.text} ${timeFormatter.format(detail.footnote.checkedAtMs)}`
+            : detail.footnote.text}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -443,22 +1164,57 @@ function RedeemConfirm({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const { canManage, busy, redeem } = useRedeemBankedReset(redeeming.environmentId);
+  const { account, option } = redeeming;
+  const envId = account.envKey ? EnvironmentId.make(account.envKey) : EnvironmentId.make("local");
+  const canManage = useEnvironmentScope(envId, AuthProvidersManageScope);
+  const consume = useAtomCommand(serverEnvironment.consumeResetCredit, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const m = useMessages();
+
+  const handleConfirm = async () => {
+    setBusy(true);
+    const input: ProviderConsumeResetCreditInput =
+      account.sourceId !== null && account.accountId !== null && option.creditId !== null
+        ? {
+            sourceId: UsageLimitSourceId.make(account.sourceId),
+            accountId: account.accountId,
+            creditId: option.creditId,
+          }
+        : {
+            instanceId: ProviderInstanceId.make(account.instanceId ?? ""),
+            ...(option.creditId ? { creditId: option.creditId } : {}),
+          };
+    const result = await consume({ environmentId: envId, input });
+    setBusy(false);
+    onOpenChange(false);
+    if (result._tag === "Success") {
+      toastManager.add({
+        type: result.value.outcome === "reset" ? "success" : "info",
+        title: result.value.warning ?? m(RESET_OUTCOME_TEXT[result.value.outcome]),
+      });
+    } else {
+      toastManager.add({
+        type: "error",
+        title:
+          "error" in result.cause && result.cause.error instanceof Error
+            ? result.cause.error.message
+            : "Could not use the reset credit.",
+      });
+    }
+  };
+
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>Use a {redeeming.reset.label.toLowerCase()}?</AlertDialogTitle>
+          <AlertDialogTitle>Use a {option.label.toLowerCase()}?</AlertDialogTitle>
           <AlertDialogDescription>
-            This spends one banked reset on {redeeming.accountName}. It can't be undone.
+            This spends one banked reset on {account.label}. It can't be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
-          <Button
-            disabled={busy || !canManage}
-            onClick={() => void redeem(redeeming.reset).then(() => onOpenChange(false))}
-          >
+          <Button disabled={busy || !canManage} onClick={() => void handleConfirm()}>
             {busy ? "Using…" : "Use reset"}
           </Button>
         </AlertDialogFooter>

@@ -99,6 +99,7 @@ vp test run "${test_scope[@]}" \
   packages/shared/src/usageLimitRunway.test.ts \
   packages/shared/src/usageLimits.test.ts \
   packages/shared/src/colabUsage.test.ts \
+  packages/shared/src/usagePage.test.ts \
   apps/web/src/components/usage/googleCloudCredits.test.ts \
   apps/web/src/components/GitActionsControl.logic.test.ts \
   apps/web/src/pendingUserInput.test.ts \

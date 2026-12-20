@@ -358,6 +358,7 @@ import {
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
 } from "@t3tools/shared/usageLimits";
+import { buildUsagePage, toUsagePageProviderInput } from "@t3tools/shared/usagePage";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
@@ -4451,6 +4452,32 @@ const layerWsRpc = (
             Option.isSome(googleCloudCredits)
               ? googleCloudCredits.value.get
               : Effect.succeed({ available: false, credits: [] }),
+          [WS_METHODS.serverGetUsagePage]: Effect.fn("UsagePage.get")(function* (input) {
+            const localProviders = yield* providerRegistry.getProviders;
+            const localSources = yield* usageLimitSources.current;
+            const localColab = Option.isSome(colabUsage)
+              ? yield* colabUsage.value.get({})
+              : emptyColabSnapshot;
+            const localGcp = Option.isSome(googleCloudCredits)
+              ? yield* googleCloudCredits.value.get
+              : undefined;
+            const localEnv = {
+              envKey: input.localEnvKey ?? "local",
+              providers: localProviders.map(toUsagePageProviderInput),
+              usageLimitSources: localSources.map((src) => ({
+                id: src.id,
+                checkedAt: src.checkedAt,
+                accounts: [...src.accounts],
+              })),
+              colabUsage: localColab,
+              ...(localGcp !== undefined ? { googleCloudCredits: localGcp } : {}),
+            };
+            return buildUsagePage({
+              environments: [localEnv, ...(input.extraEnvironments ?? [])],
+              ...(input.timeZone !== undefined ? { timeZone: input.timeZone } : {}),
+              ...(input.locale !== undefined ? { locale: input.locale } : {}),
+            });
+          }),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),

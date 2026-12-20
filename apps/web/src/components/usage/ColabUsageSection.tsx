@@ -254,7 +254,7 @@ function ColabPaceBar({
   );
 }
 
-function ColabPlanForm({
+export function ColabPlanForm({
   snapshot,
   onSave,
   onDone,

@@ -537,6 +537,10 @@
       "types": "./src/colabUsage.ts",
       "import": "./src/colabUsage.ts"
     },
+    "./usagePage": {
+      "types": "./src/usagePage.ts",
+      "import": "./src/usagePage.ts"
+    },
     "./desktopAppControl": {
       "types": "./src/desktopAppControl.ts",
       "import": "./src/desktopAppControl.ts"

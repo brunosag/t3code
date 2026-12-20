@@ -53,7 +53,8 @@ import {
   formatResetsIn,
 } from "@t3tools/shared/usageLimitsCopy";
 import { limitRunway } from "@t3tools/shared/usageLimitRunway";
-import type { UsageProviderKind } from "@t3tools/contracts";
+import { buildUsagePage, toUsagePageProviderInput } from "@t3tools/shared/usagePage";
+import { ProviderDriverKind, type UsageProviderKind } from "@t3tools/contracts";
 import {
   AlertTriangleIcon,
   ArrowDownIcon,
@@ -69,6 +70,7 @@ import { type ReactNode, useState } from "react";
 
 import { ensureLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -778,10 +780,73 @@ export function UsageLimitsPooled({
   const connectedIds = [...presentations]
     .filter(([, entry]) => entry.serverConfig !== null)
     .map(([environmentId]) => environmentId);
-  const hasColab = useColabUsage(connectedIds) !== null;
-  const hasGoogleCloud = useGoogleCloudCredits(connectedIds) !== null;
-  const colab =
-    connectedIds.length > 0 ? (
+  const colabMerged = useColabUsage(connectedIds);
+  const hasColab = colabMerged !== null;
+  const gcpSnapshot = useGoogleCloudCredits(connectedIds);
+  const hasGoogleCloud = gcpSnapshot !== null;
+  const updateColabConfig = useAtomCommand(
+    serverEnvironment.updateColabUsageConfig,
+    "Save Colab plan settings",
+  );
+  const colabConfig = colabMerged
+    ? {
+        snapshot: colabMerged.snapshot,
+        canEdit: colabMerged.canEdit,
+        onSave: async (next: {
+          readonly monthlyGrant: number | null;
+          readonly billingDay: number | null;
+        }) => {
+          const result = await updateColabConfig({
+            environmentId: colabMerged.environmentId,
+            input: next,
+          });
+          if (result._tag === "Success") {
+            for (const envId of connectedIds) {
+              appAtomRegistry.refresh(
+                serverEnvironment.colabUsage({ environmentId: envId, input: {} }),
+              );
+            }
+          }
+        },
+      }
+    : null;
+  const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const overviewSnapshot =
+    view === "overview"
+      ? buildUsagePage({
+          nowMs: now,
+          timeZone: browserTimeZone(),
+          ...(typeof navigator !== "undefined" ? { locale: navigator.language } : {}),
+          providerOrder: providerOrder.flatMap((p) => {
+            const driver = pools
+              .map((pool) => pool.driver)
+              .find((d) => usageProviderForDriver(d) === p);
+            return driver ? [driver] : [];
+          }),
+          hiddenLimits,
+          environments: [...presentations].flatMap(([environmentId, presentation]) => {
+            const config = presentation.serverConfig;
+            if (!config) return [];
+            return [
+              {
+                envKey: environmentId,
+                providers: config.providers.map(toUsagePageProviderInput),
+                usageLimitSources: (config.usageLimitSources ?? []).map((src) => ({
+                  id: src.id,
+                  checkedAt: src.checkedAt,
+                  accounts: [...src.accounts],
+                })),
+                ...(colabMerged?.environmentId === environmentId
+                  ? { colabUsage: colabMerged.snapshot }
+                  : {}),
+                ...(gcpSnapshot ? { googleCloudCredits: gcpSnapshot } : {}),
+              },
+            ];
+          }),
+        })
+      : null;
+  const colabRunway =
+    connectedIds.length > 0 && view !== "overview" ? (
       <>
         <ColabUsageSection environmentIds={connectedIds} view={view} now={now} />
         <GoogleCloudCreditsSection
@@ -804,21 +869,22 @@ export function UsageLimitsPooled({
           No provider on the selected environments reports subscription limits.
         </p>
       ) : null}
-      {view === "overview" ? (
+      {view === "overview" && overviewSnapshot ? (
         <UsageLimitsOverview
+          snapshot={overviewSnapshot}
           now={now}
-          pools={pools.map((pool) => ({
-            pool,
-            windows: shownWindows(pool, hiddenLimits),
-            labelOf: (window) => windowLabel(pool, window),
-            accountName,
-            showAccounts: accountRowsShown(usageProviderForDriver(pool.driver), hiddenAccountRows),
-            actions: poolActions(pool),
-            notes: staleNotes(pool, now),
-          }))}
-        >
-          {colab}
-        </UsageLimitsOverview>
+          actionsFor={(driver) => {
+            const pool = pools.find((p) => p.driver === driver);
+            return pool ? poolActions(pool) : null;
+          }}
+          showAccountsFor={(driver) =>
+            accountRowsShown(
+              usageProviderForDriver(ProviderDriverKind.make(driver)),
+              hiddenAccountRows,
+            )
+          }
+          colabConfig={colabConfig}
+        />
       ) : (
         <div className="flex flex-col gap-6">
           {pools.map((pool) => (
@@ -838,7 +904,7 @@ export function UsageLimitsPooled({
           ))}
         </div>
       )}
-      {view === "overview" ? null : colab}
+      {colabRunway}
       {quotaSources.map((source) => (
         <section key={source.key} className="space-y-3 rounded-xl border p-4">
           <h2 className="text-sm font-medium">{source.label}</h2>
