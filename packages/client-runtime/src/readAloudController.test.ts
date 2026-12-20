@@ -220,6 +220,8 @@ describe("ReadAloudController", () => {
     await player.start("first", { environmentId, text: "First.", voice: "everly" });
     player.setSpeed(1.5);
     expect(audios[0]!.playbackRate).toBe(1.5);
+    player.setSpeed(0.75);
+    player.setSpeed(0.5);
     player.setSpeed(9);
     player.setSpeed(Number.NaN);
     expect(audios[0]!.playbackRate).toBe(1.5);
@@ -247,6 +249,8 @@ describe("ReadAloudController", () => {
     player.stepSpeed(1);
     expect(audios[0]!.playbackRate).toBe(1.25);
     player.setSpeed(1.1);
+    player.stepSpeed(-1);
+    expect(player.getSnapshot()?.speed).toBe(1);
     player.stepSpeed(-1);
     expect(player.getSnapshot()?.speed).toBe(1);
     player.setSpeed(2);

@@ -10,7 +10,7 @@ export interface SpeechRequest {
   readonly model?: ReadAloudModel;
 }
 
-export const READ_ALOUD_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+export const READ_ALOUD_SPEEDS = [1, 1.25, 1.5, 1.75, 2] as const;
 
 export interface SpeechGenerationProgress {
   readonly label: string;
@@ -362,7 +362,7 @@ export class ReadAloudController {
   }
 
   setSpeed(speed: number): void {
-    if (!Number.isFinite(speed) || speed < 0.5 || speed > 2) return;
+    if (!Number.isFinite(speed) || speed < 1 || speed > 2) return;
     this.speed = speed;
     for (const segment of this.segments) segment.playback.audio.playbackRate = speed;
     this.update({ speed });
