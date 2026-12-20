@@ -916,4 +916,80 @@ describe("standalone modifier and mouse button shortcuts", () => {
       "Mouse Back",
     );
   });
+
+  it("defaults composer.discardRecording to Escape only while recording", () => {
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({ key: "Escape", code: "Escape" }),
+        DEFAULT_RESOLVED_KEYBINDINGS,
+        { platform: "Linux x86_64", context: { recording: true } },
+      ),
+      "composer.discardRecording",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({ key: "Escape", code: "Escape" }),
+        DEFAULT_RESOLVED_KEYBINDINGS,
+        { platform: "Linux x86_64", context: { recording: false } },
+      ),
+      "thread.stop",
+    );
+    assert.strictEqual(
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "composer.discardRecording", {
+        platform: "Linux x86_64",
+        context: { terminalFocus: false, recording: true },
+      }),
+      "Esc",
+    );
+  });
+
+  it("supports rebinding and unassigning composer.discardRecording", () => {
+    const rebound = compileResolvedKeybindingsConfig([
+      { command: "composer.discardRecording", key: "mouseforward", when: "recording" },
+    ]);
+    const forward = shortcutEventFromMouseEvent({
+      button: 4,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    });
+    assert.isNotNull(forward);
+    assert.strictEqual(
+      resolveShortcutCommand(forward!, rebound, {
+        platform: "Linux x86_64",
+        context: { recording: true },
+      }),
+      "composer.discardRecording",
+    );
+    assert.isNull(
+      resolveShortcutCommand(forward!, rebound, {
+        platform: "Linux x86_64",
+        context: { recording: false },
+      }),
+    );
+    assert.strictEqual(
+      shortcutLabelForCommand(rebound, "composer.discardRecording", {
+        platform: "Linux x86_64",
+        context: { recording: true },
+      }),
+      "Mouse Forward",
+    );
+
+    const unassigned = compileResolvedKeybindingsConfig([
+      { command: "composer.discardRecording", key: "escape", when: "false" },
+    ]);
+    assert.isNull(
+      resolveShortcutCommand(event({ key: "Escape", code: "Escape" }), unassigned, {
+        platform: "Linux x86_64",
+        context: { recording: true },
+      }),
+    );
+    assert.isNull(
+      shortcutLabelForCommand(unassigned, "composer.discardRecording", {
+        platform: "Linux x86_64",
+        context: { recording: true },
+      }),
+    );
+  });
 });

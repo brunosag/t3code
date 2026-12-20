@@ -10,7 +10,7 @@ import {
 import { VoiceInputSetup } from "~/components/chat/VoiceInputSetup";
 import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
-import { useDictationShortcut } from "./useDictationShortcut";
+import { discardRecordingShortcutLabel, useDictationShortcut } from "./useDictationShortcut";
 import {
   useEnvironmentSpeechInput,
   type VoiceInputPersistentDraft,
@@ -69,7 +69,8 @@ export function useTextFieldSpeech(input: {
     modelPickerOpen: false,
     targetRef: input.textareaRef,
   });
-  return { ...speech, ownerKey: input.ownerKey, shortcutLabel };
+  const discardShortcutLabel = discardRecordingShortcutLabel(keybindings);
+  return { ...speech, ownerKey: input.ownerKey, shortcutLabel, discardShortcutLabel };
 }
 
 export type TextFieldSpeech = ReturnType<typeof useTextFieldSpeech>;
@@ -88,6 +89,7 @@ export function TextFieldSpeechControls({
           size="compact"
           state={speech.state}
           shortcutLabel={speech.shortcutLabel}
+          discardShortcutLabel={speech.discardShortcutLabel}
           disabled={disabled}
           onStart={() => void speech.start()}
           onPrewarm={speech.prewarm}

@@ -190,7 +190,10 @@ import {
   useAttachmentUploadStore,
 } from "../../lib/attachmentUploadQueue";
 import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
-import { useDictationShortcut } from "../../speech/useDictationShortcut";
+import {
+  discardRecordingShortcutLabel,
+  useDictationShortcut,
+} from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import {
   useEnvironmentSpeechInput,
@@ -2470,6 +2473,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     modelPickerOpen: isComposerModelPickerOpen,
     ...(backgroundThread ? { targetRef: composerFormRef } : {}),
   });
+  const discardDictationShortcutLabel = discardRecordingShortcutLabel(keybindings, terminalOpen);
   // The level row stands in for an empty draft from the first sound until the transcript lands, so
   // stopping never flashes the placeholder. Typing while dictating, or a draft that already had
   // text, keeps the text readable, and the level floats above the composer instead.
@@ -2533,6 +2537,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             download={speechDownload}
             state={speechInput.state}
             shortcutLabel={dictationShortcutLabel}
+            discardShortcutLabel={discardDictationShortcutLabel}
             rawAudio={speechInput.rawAudio}
             disabled={dictationDisabled || speechInput.busyElsewhere}
             onStart={() => void speechInput.start()}
@@ -4825,7 +4830,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Dictation's discard button takes the attach button's place at the left end.
   const composerLeadingAction =
     speechInput.state.phase === "recording" ? (
-      <ComposerDiscardDictationButton onDiscard={() => speechInput.cancel()} />
+      <ComposerDiscardDictationButton
+        shortcutLabel={discardDictationShortcutLabel}
+        onDiscard={() => speechInput.cancel()}
+      />
     ) : (
       composerAttachButton
     );

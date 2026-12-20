@@ -803,6 +803,9 @@ export function PreviewView({
       shortcuts: effectiveShortcutsForCommand(keybindings, "composer.dictation", {
         context: { previewFocus: true, previewOpen: true, editableFocus: true },
       }),
+      discardShortcuts: effectiveShortcutsForCommand(keybindings, "composer.discardRecording", {
+        context: { previewFocus: true, previewOpen: true, editableFocus: true, recording: true },
+      }),
     };
     setAnnotationVoice(voice);
     const finishPick = () => {

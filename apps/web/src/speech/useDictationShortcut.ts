@@ -17,6 +17,7 @@ import {
   resolveShortcutCommand,
   shortcutLabelForCommand,
   suppressMouseButtonNavigation,
+  type ShortcutMatchContext,
 } from "../keybindings";
 import { isElementOfAnyWindow, useOwnerWindow } from "../lib/ownerWindow";
 import { isPreviewFocused } from "../lib/previewFocus";
@@ -220,6 +221,16 @@ function beginHold(press: HoldPress) {
   press.view.addEventListener("blur", releaseHoldOnBlur);
 }
 
+export function discardRecordingShortcutLabel(
+  keybindings: ResolvedKeybindingsConfig,
+  terminalOpen = false,
+  context?: Partial<ShortcutMatchContext>,
+) {
+  return shortcutLabelForCommand(keybindings, "composer.discardRecording", {
+    context: { terminalFocus: false, terminalOpen, recording: true, ...context },
+  });
+}
+
 export function useDictationShortcut(input: ShortcutInput) {
   const view = useOwnerWindow();
   const id = useRef(Symbol("dictation-target"));
@@ -250,6 +261,38 @@ export function useDictationShortcut(input: ShortcutInput) {
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
+      const { speech, keybindings, disabled } = current.current;
+      const isCapture =
+        event.defaultPrevented ||
+        isCommandPaletteOpen(view) ||
+        (isElementOfAnyWindow(event.target) && event.target.closest("[data-keybinding-capture]"));
+      // Switching routes can unmount the composer while its recording stays in the global pill.
+      const activeRecording =
+        held !== null || (speech.state.phase !== "idle" && speech.state.phase !== "error")
+          ? speech
+          : backgroundVoiceInput();
+      const owns = ownsShortcut(targets, id.current, view);
+      const matchesDiscard =
+        owns &&
+        !event.isComposing &&
+        event.keyCode !== 229 &&
+        !isCapture &&
+        activeRecording !== null &&
+        resolveShortcutCommand(event, keybindings, {
+          matchCommand: (candidate) => candidate === "composer.discardRecording",
+          readContext: () => ({ ...readShortcutContext(), recording: true }),
+        }) === "composer.discardRecording";
+      if (
+        matchesDiscard &&
+        (event.key !== "Escape" ||
+          (!current.current.menuOpen && !inOtherShortcutTarget(targets, id.current, event)))
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        activeRecording.cancel();
+        cancelHold();
+        return;
+      }
       // Pressing another key while a standalone modifier is held means a chord (e.g. RightCtrl+C).
       if (
         held?.source === "keyboard" &&
@@ -260,33 +303,7 @@ export function useDictationShortcut(input: ShortcutInput) {
       ) {
         cancelHold();
       }
-      if (!ownsShortcut(targets, id.current, view)) return;
-      if (event.isComposing || event.keyCode === 229) return;
-      const { speech } = current.current;
-      if (
-        event.defaultPrevented ||
-        isCommandPaletteOpen(view) ||
-        (isElementOfAnyWindow(event.target) && event.target.closest("[data-keybinding-capture]"))
-      )
-        return;
-      if (
-        event.key === "Escape" &&
-        !current.current.menuOpen &&
-        !inOtherShortcutTarget(targets, id.current, event)
-      ) {
-        // Switching routes can unmount the composer while its recording stays in the global pill.
-        const recording =
-          held !== null || (speech.state.phase !== "idle" && speech.state.phase !== "error")
-            ? speech
-            : backgroundVoiceInput();
-        if (!recording) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        recording.cancel();
-        cancelHold();
-        return;
-      }
-      const { keybindings, disabled } = current.current;
+      if (!owns || event.isComposing || event.keyCode === 229 || isCapture) return;
       const command = resolveShortcutCommand(event, keybindings, {
         matchCommand: (candidate) => candidate === "composer.dictation",
         readContext: readShortcutContext,
@@ -330,9 +347,29 @@ export function useDictationShortcut(input: ShortcutInput) {
       )
         return;
       const command = resolveShortcutCommand(mouseEvent, keybindings, {
-        matchCommand: (candidate) => candidate === "composer.dictation",
-        readContext: readShortcutContext,
+        matchCommand: (candidate) =>
+          candidate === "composer.dictation" || candidate === "composer.discardRecording",
+        readContext: () => ({
+          ...readShortcutContext(),
+          recording:
+            held !== null ||
+            (speech.state.phase !== "idle" && speech.state.phase !== "error") ||
+            backgroundVoiceInput() !== null,
+        }),
       });
+      if (command === "composer.discardRecording") {
+        const activeRecording =
+          held !== null || (speech.state.phase !== "idle" && speech.state.phase !== "error")
+            ? speech
+            : backgroundVoiceInput();
+        if (!activeRecording) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        suppressMouseButtonNavigation(view, event.button);
+        activeRecording.cancel();
+        cancelHold();
+        return;
+      }
       if (command !== "composer.dictation") return;
       const canStart = speech.state.phase === "idle" || speech.state.phase === "error";
       if (canStart && (!speech.available || disabled)) return;

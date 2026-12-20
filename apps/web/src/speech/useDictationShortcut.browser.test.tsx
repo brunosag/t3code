@@ -360,3 +360,49 @@ it("handles a mouse side button hold and cancels mouseup and auxclick navigation
   await speech.start.mock.results[0]?.value;
   expect(bound.stop).toHaveBeenCalledOnce();
 });
+
+it("discards recording with a rebound shortcut while leaving Escape unhandled", async () => {
+  const keybindings = compileResolvedKeybindingsConfig([
+    { command: "composer.dictation", key: "mod+shift+d", when: "!terminalFocus" },
+    { command: "composer.discardRecording", key: "f9", when: "recording" },
+  ]);
+  const speech = recording();
+  await using _screen = await render(<Probe speech={speech} keybindings={keybindings} />);
+  expect(window.dispatchEvent(escape())).toBe(true);
+  expect(speech.cancel).not.toHaveBeenCalled();
+  expect(
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "F9", code: "F9", bubbles: true, cancelable: true }),
+    ),
+  ).toBe(false);
+  expect(speech.cancel).toHaveBeenCalledOnce();
+});
+
+it("discards recording with a mouse side button only while recording", async () => {
+  const keybindings = compileResolvedKeybindingsConfig([
+    { command: "composer.discardRecording", key: "mouseforward", when: "recording" },
+  ]);
+  const idle = actions(true);
+  await using screen = await render(<Probe speech={idle} keybindings={keybindings} />);
+  expect(window.dispatchEvent(new MouseEvent("mousedown", { button: 4, cancelable: true }))).toBe(
+    true,
+  );
+  expect(idle.cancel).not.toHaveBeenCalled();
+
+  const active = recording();
+  await screen.rerender(<Probe speech={active} keybindings={keybindings} />);
+  expect(window.dispatchEvent(new MouseEvent("mousedown", { button: 4, cancelable: true }))).toBe(
+    false,
+  );
+  expect(active.cancel).toHaveBeenCalledOnce();
+});
+
+it("does not discard on Escape when composer.discardRecording is unassigned", async () => {
+  const keybindings = compileResolvedKeybindingsConfig([
+    { command: "composer.discardRecording", key: "escape", when: "false" },
+  ]);
+  const speech = recording();
+  await using _screen = await render(<Probe speech={speech} keybindings={keybindings} />);
+  expect(window.dispatchEvent(escape())).toBe(true);
+  expect(speech.cancel).not.toHaveBeenCalled();
+});

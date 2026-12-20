@@ -81,6 +81,7 @@ type SpeechControlsProps = {
   state: VoiceInputState;
   rawAudio?: boolean | undefined;
   shortcutLabel?: string | null | undefined;
+  discardShortcutLabel?: string | null | undefined;
   disabled?: boolean | undefined;
   /** Compact matches the `xs` buttons beside text-field editors. */
   size?: "default" | "compact" | undefined;
@@ -158,7 +159,9 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
             {label}
             {showsShortcut ? ` (${props.shortcutLabel})` : ""}
           </div>
-          {recording ? <div>{gt`Esc discards the recording`}</div> : null}
+          {recording && props.discardShortcutLabel ? (
+            <div>{`${props.discardShortcutLabel} discards the recording`}</div>
+          ) : null}
         </>
       }
     >
@@ -174,8 +177,11 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
   );
 }
 
-/** Throws the recording away, as Esc does; it sits at the composer's left edge while recording. */
-export function ComposerDiscardDictationButton(props: { onDiscard(): void }) {
+/** Throws the recording away, as the discard shortcut does; it sits at the composer's left edge while recording. */
+export function ComposerDiscardDictationButton(props: {
+  onDiscard(): void;
+  shortcutLabel?: string | null | undefined;
+}) {
   const gt = useGT();
   const label = gt`Discard recording`;
   return (
@@ -191,7 +197,7 @@ export function ComposerDiscardDictationButton(props: { onDiscard(): void }) {
           className="shrink-0"
         />
       }
-      label={`${label} (Esc)`}
+      label={props.shortcutLabel ? `${label} (${props.shortcutLabel})` : label}
     >
       <XIcon className="size-5" />
     </SharedTooltipTrigger>

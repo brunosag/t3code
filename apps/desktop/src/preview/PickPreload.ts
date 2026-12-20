@@ -837,6 +837,13 @@ function startAnnotation(
     voice.shortcuts.some((shortcut) =>
       matchesKeybindingShortcut(event, shortcut, navigator.platform),
     );
+  const isDiscardChord = (event: KeyboardEvent) =>
+    voice !== undefined &&
+    (voice.discardShortcuts !== undefined
+      ? voice.discardShortcuts.some((shortcut) =>
+          matchesKeybindingShortcut(event, shortcut, navigator.platform),
+        )
+      : event.key === "Escape");
   for (const button of [voiceButton, voiceCancel, voiceSkip]) {
     button.addEventListener("pointerdown", (event) => event.preventDefault());
   }
@@ -1868,7 +1875,7 @@ function startAnnotation(
   const onKeyDown = (event: KeyboardEvent): void => {
     // Only the keyboard drives dictation; a page cannot synthesize the chord or Escape.
     if (voice && event.isTrusted && !event.isComposing && event.keyCode !== 229) {
-      if (event.key === "Escape" && voiceBusy) {
+      if (voiceBusy && isDiscardChord(event)) {
         event.preventDefault();
         event.stopImmediatePropagation();
         voiceKeyCode = null;
