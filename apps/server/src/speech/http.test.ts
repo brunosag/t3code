@@ -15,14 +15,18 @@ import {
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
+  EnvironmentInternalError,
   type EnvironmentSpeechModel,
   EnvironmentVoiceHttpApi,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpApi from "effect/http-api/HttpApi";
@@ -30,6 +34,8 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import type * as NetAddress from "effect/net/NetAddress";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as ServerConfig from "../config.ts";
+import * as SpeechCleanupTagger from "./cleanup/CleanupTagger.ts";
+import * as SpeechModelStore from "./SpeechModelStore.ts";
 import * as SpeechService from "./SpeechService.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -43,6 +49,7 @@ import * as VcsProcess from "../vcs/VcsProcess.ts";
 import { speechHttpApiLayer } from "./http.ts";
 
 const decodeSessionId = Schema.decodeUnknownSync(AuthSessionId);
+const decodeInternalError = Schema.decodeUnknownEffect(EnvironmentInternalError);
 
 const principalWith = (scopes: ReadonlySet<AuthEnvironmentScope>) =>
   Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
@@ -126,11 +133,12 @@ const makeVoiceRoutes = (options: {
   readonly auth: Layer.Layer<EnvironmentAuthenticatedAuth>;
   readonly cloud?: Partial<CloudSpeech.CloudSpeech["Service"]>;
   readonly speech?: Partial<SpeechService.SpeechService["Service"]>;
+  readonly speechLayer?: Layer.Layer<SpeechService.SpeechService>;
 }) => {
   return HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentVoiceHttpApi)).pipe(
     Layer.provide(speechHttpApiLayer),
     Layer.provide(makeCloudSpeech(options.cloud)),
-    Layer.provide(makeSpeechService(options.speech)),
+    Layer.provide(options.speechLayer ?? makeSpeechService(options.speech)),
     Layer.provide(options.auth),
     Layer.provide(baseDependencies),
   );
@@ -408,4 +416,101 @@ effectIt.effect.each([
       reason,
     });
   }),
+);
+
+effectIt.effect(
+  "surfaces safe download failure detail on /api/voice/models/download and omits raw defects",
+  () =>
+    Effect.gen(function* () {
+      const tlsCause = new HttpClientError.HttpClientError({
+        reason: new HttpClientError.TransportError({
+          request: HttpClientRequest.get("https://huggingface.co/secret-org/model?token=secret"),
+          cause: new TypeError("fetch failed", {
+            cause: Object.assign(new Error("self signed certificate in certificate chain"), {
+              code: "SELF_SIGNED_CERT_IN_CHAIN",
+            }),
+          }),
+        }),
+      });
+      let nextFailure: "tls" | "defect" = "tls";
+      const speechLayer = SpeechService.layer.pipe(
+        Layer.provide(
+          Layer.succeed(
+            SpeechModelStore.SpeechModelStore,
+            SpeechModelStore.SpeechModelStore.of({
+              isReady: () => Effect.succeed(false),
+              installedPath: () => Effect.undefined,
+              download: () =>
+                nextFailure === "tls"
+                  ? Effect.fail(tlsCause)
+                  : Effect.fail(
+                      PlatformError.systemError({
+                        _tag: "Unknown",
+                        module: "FileSystem",
+                        method: "writeFile",
+                        cause: new Error("raw /secret/path defect"),
+                      }),
+                    ),
+              link: () => Effect.succeed([]),
+              linkedFrom: () => Effect.undefined,
+              remove: () => Effect.void,
+            }),
+          ),
+        ),
+        Layer.provide(
+          Layer.succeed(
+            SpeechCleanupTagger.SpeechCleanupTagger,
+            SpeechCleanupTagger.SpeechCleanupTagger.of({
+              clean: () => Effect.undefined,
+              release: Effect.void,
+            }),
+          ),
+        ),
+        Layer.provide(serverSettingsLayer),
+        Layer.provide(NodeServices.layer),
+        Layer.orDie,
+      );
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        makeVoiceRoutes({
+          auth: principal(AuthSettingsWriteScope),
+          speechLayer,
+        }).pipe(Layer.provide(HttpServer.layerServices), Layer.provide(NodeServices.layer)),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(dispose));
+      const context = yield* Layer.build(NodeServices.layer);
+      const post = () =>
+        Effect.promise(() =>
+          handler(
+            new Request("http://localhost/api/voice/models/download", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ modelId: "handy-computer/parakeet-unified-en-0.6b-gguf" }),
+            }),
+            context,
+          ),
+        );
+
+      const tlsResponse = yield* post();
+      expect(tlsResponse.status).toBe(500);
+      const tlsDecoded = yield* decodeInternalError(
+        yield* Effect.promise(() => tlsResponse.json()),
+      );
+      expect(tlsDecoded.detail).toContain("SELF_SIGNED_CERT_IN_CHAIN");
+      expect(tlsDecoded.detail).toContain("NODE_USE_SYSTEM_CA=1");
+      expect(tlsDecoded.detail).toContain("NODE_EXTRA_CA_CERTS");
+      expect(tlsDecoded.detail).not.toContain("token=secret");
+      expect(tlsDecoded.message).toBe(tlsDecoded.detail);
+
+      nextFailure = "defect";
+      const rawResponse = yield* post();
+      expect(rawResponse.status).toBe(500);
+      const rawDecoded = yield* decodeInternalError(
+        yield* Effect.promise(() => rawResponse.json()),
+      );
+      expect(rawDecoded.detail).toBeUndefined();
+      expect(rawDecoded.message).toBe(
+        "The environment failed to answer this request (internal_error).",
+      );
+    }),
 );

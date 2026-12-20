@@ -2555,6 +2555,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                     ? "text-secondary-label/70 group-hover/sidebar-row:text-foreground"
                     : SIDEBAR_THREAD_TITLE_FULL_CONTRAST,
               )}
+              dir={textDirection(thread.title)}
             >
               {thread.title}
               {isRegeneratingTitle ? (

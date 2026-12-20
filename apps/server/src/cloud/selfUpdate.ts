@@ -13,6 +13,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -41,6 +42,7 @@ import {
   ensurePinnedRuntimeInstalled,
   isUnpublishedRelease,
   pinnedRuntimePaths,
+  PinnedRuntimePreflightBlockedError,
   prunePinnedRuntimes,
 } from "./pinnedRuntime.ts";
 import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
@@ -55,6 +57,7 @@ import {
 // Fork runtimes publish no server archives; upstream update paths would replace them.
 // Enable this only when fork releases exist at T3CODE_RELEASE_BASE_URL.
 export const SERVER_RELEASES_PUBLISHED = false;
+const isPreflightBlocked = Schema.is(PinnedRuntimePreflightBlockedError);
 
 export function resolveServerSelfUpdateCapability(input: {
   readonly desktopManaged: boolean;
@@ -319,6 +322,8 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     managedUpdateRefusal(policy.document, channel) === undefined
   ) {
     let staged: string | undefined;
+    // A refused runtime is deleted, so staging it again would download it every hour.
+    let refused: string | undefined;
     const stageLatest = Effect.fn("cloud.server_self_update.stage_latest")(function* () {
       if (yield* Ref.get(installing)) return;
       const targetVersion = yield* mirror === undefined
@@ -326,10 +331,17 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         : resolveMirrorVersion(mirror, channel);
       if (
         !isExactServiceVersion(targetVersion) ||
+        targetVersion === refused ||
         compareExactServiceVersions(targetVersion, staged ?? packageJson.version) <= 0
       )
         return;
-      yield* update({ targetVersion, stageOnly: true });
+      yield* update({ targetVersion, stageOnly: true }).pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (isPreflightBlocked(error.cause)) refused = targetVersion;
+          }),
+        ),
+      );
       staged = targetVersion;
       yield* Effect.logInfo("Server update ready to install.", { targetVersion });
       // A long-running nightly service can see many releases between restarts.

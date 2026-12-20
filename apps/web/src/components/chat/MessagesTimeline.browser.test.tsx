@@ -17,6 +17,7 @@ import {
   ScheduledTaskId,
   ThreadId,
   type OrchestrationV2Subagent,
+  type ResponseContextRecord,
   DEFAULT_CLIENT_SETTINGS,
 } from "@t3tools/contracts";
 import { type LegendListRef } from "@legendapp/list/react";
@@ -38,6 +39,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { observeResize } from "~/lib/observeResize";
+import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
 import { MessagesTimeline } from "./MessagesTimeline";
 import { TimelineMinimap } from "./TimelineMinimap";
@@ -1696,6 +1698,19 @@ describe("MessagesTimeline agent messages", () => {
     expect(screen.buttons("Open thread")).toHaveLength(0);
   });
 
+  it("truncates a right-to-left folded preview from its end", async () => {
+    setup();
+    await using screen = await renderTimeline([
+      message("הסקירה הסתיימה\n\nהמיגרציה מוחקת את האינדקס.", {
+        createdBy: "agent",
+        senderThreadId: SENDER_THREAD_ID,
+      }),
+    ]);
+    const [label, summary] = screen.button(/^Agent/).querySelectorAll("span");
+    expect(summary?.getAttribute("dir")).toBe("rtl");
+    expect(label?.hasAttribute("dir")).toBe(false);
+  });
+
   it("reveals a find match inside a folded agent message", async () => {
     setup();
     const text = `${"Checked the next file.\n\n".repeat(16)}The migration drops the index.`;
@@ -2937,4 +2952,65 @@ it("restores timeline minimap interactivity after mouse release in a thread pop-
   await vi.waitFor(() => {
     expect(rail.className).toContain("pointer-events-auto");
   });
+});
+
+it("captures rendered opening text when replying to a formatted response in a thread pop-out", async () => {
+  const popoutWindow = window.open("about:blank", "", "popup,width=640,height=480");
+  if (popoutWindow === null) throw new Error("expected pop-out window to open");
+  using _popout = { [Symbol.dispose]: () => popoutWindow.close() };
+
+  const markdown = "## Summary\n\nFixed **clamp** in [foo.ts](https://example.com).";
+  const at = DateTime.makeUnsafe(CREATED_AT);
+  const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+    visibleTurnItems: [
+      v2Item("assistant_message", {
+        id: "popout-reply",
+        messageId: MessageId.make("popout-reply"),
+        text: markdown,
+        streaming: false,
+        startedAt: at,
+        completedAt: at,
+        updatedAt: at,
+      }),
+    ],
+    optimisticMessages: [],
+  });
+
+  const replies: ResponseContextRecord[] = [];
+  await using _screen = await render(
+    createPortal(
+      <OwnerWindowContext value={popoutWindow}>
+        <PortalContainerContext value={popoutWindow.document.body}>
+          <div
+            style={{ height: "600px", width: "600px", display: "flex", flexDirection: "column" }}
+          >
+            <MessagesTimeline
+              {...baseProps()}
+              timelineEntries={timelineEntries}
+              onReplyToResponse={(record) => {
+                replies.push(record);
+                return true;
+              }}
+            />
+          </div>
+        </PortalContainerContext>
+      </OwnerWindowContext>,
+      popoutWindow.document.body,
+    ),
+  );
+
+  const replyButton = await vi.waitFor(() => {
+    const button = popoutWindow.document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Reply to this response"]',
+    );
+    expect(button).not.toBeNull();
+    expect(popoutWindow.document.querySelector("[data-assistant-citation-source]")).not.toBeNull();
+    return button!;
+  });
+  await click(replyButton);
+
+  expect(replies).toHaveLength(1);
+  const citation = replies[0]!.citation;
+  expect(citation.text).toBe("Summary\n\n\nFixed clamp in foo.ts.");
+  expect(findAssistantCitationSourceAnchor(popoutWindow.document, citation)).not.toBeNull();
 });

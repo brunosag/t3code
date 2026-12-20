@@ -6,7 +6,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { CloudSpeechError, SPEECH_STREAM_PATH } from "@t3tools/contracts";
+import { CloudSpeechError, EnvironmentInternalError, SPEECH_STREAM_PATH } from "@t3tools/contracts";
 import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
@@ -30,6 +30,7 @@ import { VoiceTranscriptionError } from "./transcription.ts";
 
 const INFERENCE_OR_DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
 const isCloudSpeechError = Schema.is(CloudSpeechError);
+const isEnvironmentInternalError = Schema.is(EnvironmentInternalError);
 type EnvironmentApiClient<G extends "voice" | "auth"> = Effect.Success<
   ReturnType<typeof makeEnvironmentHttpApiGroupClient<G>>
 >;
@@ -249,6 +250,12 @@ export const installEnvironmentSpeechModel = Effect.fn(
   if (getSpeechModelDownloadOutcome(downloaded, modelId) !== "needs-selection") return downloaded;
   return yield* selectEnvironmentSpeechModel(prepared, modelId);
 });
+
+/** A server-supplied reason a model download failed, when safe to show directly. */
+export const speechModelDownloadErrorDetail = (error: unknown) => {
+  const detail = isEnvironmentInternalError(error) ? error.detail?.trim() : undefined;
+  return detail || undefined;
+};
 
 export const cancelEnvironmentSpeechModelDownload = (
   prepared: PreparedConnection,
