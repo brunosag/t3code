@@ -9,6 +9,7 @@ describe("buildRuntimeInstructions", () => {
   it("lists a multi-folder thread's folders and leaves single-folder text unchanged", () => {
     const base = { runtimeMode: "full-access", interactionMode: "default" } as const;
     const single = buildRuntimeInstructions({ harness: "Codex" });
+    assert.include(single, "When you do name a file, link it by its absolute path");
     assert.equal(
       single,
       `${buildRuntimeInstructions({ harness: "Codex", pullRequestLinking: false })}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`,
