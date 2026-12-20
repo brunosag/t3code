@@ -58,15 +58,19 @@ type Outcome =
 const MAX_FAILURE_MESSAGE_LENGTH = 300;
 // Bounds all initial-title attempts; runners otherwise wait minutes each, keeping the shimmer on.
 const INITIAL_TITLE_TIMEOUT = "45 seconds";
+// Leaves room inside INITIAL_TITLE_TIMEOUT for a fallback model when the primary hangs.
+const INITIAL_TITLE_ATTEMPT_TIMEOUT = "20 seconds";
 const isTextGenerationError = Schema.is(TextGenerationError);
 const isProjectionStoreThreadNotFoundError = Schema.is(ProjectionStoreThreadNotFoundError);
-// An auth, permission or quota refusal fails the same way on every attempt.
-const PROVIDER_REFUSAL = /\b(?:40[13]|forbidden|unauthori[sz]ed|quota|usage limit)\b/iu;
+// An auth, permission, unavailability or quota refusal fails the same way on every attempt.
+const PROVIDER_REFUSAL = /\b(?:quota|usage limit)\b/iu;
 
 const isRetryableFailure = (error: unknown) =>
   !(
     isTextGenerationError(error) &&
-    (TextGeneration.isUsageLimitError(error) || PROVIDER_REFUSAL.test(error.detail))
+    (TextGeneration.isUsageLimitError(error) ||
+      TextGeneration.isAuthOrUnavailableError(error) ||
+      PROVIDER_REFUSAL.test(error.detail))
   );
 
 function failureMessage(cause: Cause.Cause<unknown>): string {
@@ -235,6 +239,9 @@ const make = Effect.gen(function* () {
         instructions: settings.threadTitleInstructions,
         modelSelection: settings.textGenerationModelSelection,
         projectId: projection.thread.projectId,
+        ...(input.kind.type === "initial"
+          ? { responseTimeout: INITIAL_TITLE_ATTEMPT_TIMEOUT }
+          : {}),
       });
       const generatedTitle = result.title.trim();
       return generatedTitle === "New thread" ||

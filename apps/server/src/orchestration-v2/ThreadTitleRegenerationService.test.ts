@@ -568,6 +568,7 @@ describe("ThreadTitleRegenerationService", () => {
   it.effect.each([
     { detail: "Codex CLI request timed out.", attempts: 3 },
     { detail: "Claude CLI command failed: API Error: Request rejected (429)", attempts: 1 },
+    { detail: "auth_unavailable: no auth available (invalid_grant)", attempts: 1 },
   ])("initial title generation makes $attempts attempt(s) after $detail", ({ detail, attempts }) =>
     Effect.gen(function* () {
       const harness = makeHarness({

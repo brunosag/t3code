@@ -203,6 +203,7 @@ export function fromRunner(
       cwd: input.cwd,
       modelSelection: input.modelSelection,
       attachments: input.attachments,
+      responseTimeout: input.responseTimeout,
       ...buildThreadTitlePrompt({
         message: input.message,
         projectTitle: input.projectTitle,

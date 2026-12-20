@@ -70,8 +70,18 @@ const resolveInstance = (
 const USAGE_LIMIT_ERROR =
   /\b(?:Request rejected \(429\)|(?:(?:HTTP|status(?: code)?|API Error:)\s+429|too many requests|rate_limit_error|insufficient_quota|rate[ -]limit(?:ed| exceeded| reached)|hit your (?:usage )?limit|(?:usage limit|quota) (?:exceeded|reached|exhausted))\b)/iu;
 
+const AUTH_OR_UNAVAILABLE_ERROR =
+  /\b(?:401|403|503|auth_unavailable|invalid_grant|no auth available|not logged in|invalid api key|refresh token|unauthori[sz]ed|unauthenticated|forbidden|service unavailable|authentication failed)\b/iu;
+
+const TIMEOUT_ERROR = /\btimed out\b/iu;
+
 export const isUsageLimitError = (error: TextGenerationError) =>
   USAGE_LIMIT_ERROR.test(error.detail);
+
+export const isAuthOrUnavailableError = (error: TextGenerationError) =>
+  AUTH_OR_UNAVAILABLE_ERROR.test(error.detail);
+
+export const isTimeoutError = (error: TextGenerationError) => TIMEOUT_ERROR.test(error.detail);
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -180,12 +190,16 @@ export const make = Effect.gen(function* () {
         ),
       );
     });
-    // A provider may report its limit only once the request is sent: a refusal tries a fallback once.
+    // A provider may fail only once the request is sent: quota, auth/availability or (for short tasks) timeout tries a fallback once.
+    const shouldFallback = (error: TextGenerationError) =>
+      isUsageLimitError(error) ||
+      isAuthOrUnavailableError(error) ||
+      (operation !== "generateReviewGuide" && isTimeoutError(error));
     const runWithRetry = (target: ModelSelection, retry: boolean) =>
       run(target).pipe(
         Effect.catchTags({
           TextGenerationError: Effect.fnUntraced(function* (error) {
-            if (!retry || !isUsageLimitError(error)) return yield* error;
+            if (!retry || !shouldFallback(error)) return yield* error;
             const fallback = yield* findFallback(false).pipe(Effect.orElseSucceed(() => null));
             return fallback === null ? yield* error : yield* run(fallback);
           }),

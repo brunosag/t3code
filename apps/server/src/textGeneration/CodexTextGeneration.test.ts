@@ -469,14 +469,18 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
   );
 });
 
-// Fork: Settings → Threads → Text generation fallback. A quota refusal retries once on the chosen
-// fallback model, or on an automatic one when none is chosen or the chosen one is gone.
+// Fork: Settings → Threads → Text generation fallback. A quota, auth/availability, or short-task
+// timeout failure retries once on the chosen fallback model, or on an automatic one when none is
+// chosen or the chosen one is gone.
 const FALLBACK_PRIMARY_STATES = [
   "request rate limited",
   "request rate limited, fallback disabled for project",
   "request rate limited, fallback also rate limited",
   "request rate limited, fallback chosen",
   "request rate limited, same-instance fallback chosen",
+  "request auth failed",
+  "request unavailable",
+  "request timed out",
   "request rejected",
   "exhausted, chosen fallback missing",
 ] as const;
@@ -534,11 +538,35 @@ it.effect.each(FALLBACK_PRIMARY_STATES)("text generation fallback: %s", (primary
             detail: rateLimitDetail,
           });
         }
-        if (primaryState === "request rejected") {
-          return yield* new TextGenerationError({
-            operation: request.operation,
-            detail: "Invalid API key.",
-          });
+        if (
+          request.modelSelection.instanceId === primary &&
+          request.modelSelection.model === selection.model
+        ) {
+          if (primaryState === "request auth failed") {
+            return yield* new TextGenerationError({
+              operation: request.operation,
+              detail: "Invalid API key.",
+            });
+          }
+          if (primaryState === "request unavailable") {
+            return yield* new TextGenerationError({
+              operation: request.operation,
+              detail:
+                'auth_unavailable: no auth available (last upstream error: "error": "invalid_grant")',
+            });
+          }
+          if (primaryState === "request timed out") {
+            return yield* new TextGenerationError({
+              operation: request.operation,
+              detail: "Timed out after 20 seconds.",
+            });
+          }
+          if (primaryState === "request rejected") {
+            return yield* new TextGenerationError({
+              operation: request.operation,
+              detail: "Unexpected bad request payload.",
+            });
+          }
         }
         return yield* TextGenerationOperations.decodeJsonReply(
           request,
@@ -665,20 +693,32 @@ it.effect.each(FALLBACK_PRIMARY_STATES)("text generation fallback: %s", (primary
       expect(calls).toEqual([threadDefault]);
       return;
     }
-    expect(calls).toEqual(
+    const fallsBackToDefault =
       primaryState === "request rate limited" ||
-        primaryState === "request rate limited, fallback also rate limited"
+      primaryState === "request rate limited, fallback also rate limited" ||
+      primaryState === "request auth failed" ||
+      primaryState === "request unavailable" ||
+      primaryState === "request timed out";
+    expect(calls).toEqual(
+      fallsBackToDefault
         ? [selection, threadDefault]
         : primaryState.endsWith("fallback chosen")
           ? [selection, chosenFallback]
           : [selection],
     );
-    if (primaryState === "request rate limited" || primaryState.endsWith("fallback chosen")) {
+    if (
+      primaryState === "request rate limited" ||
+      primaryState === "request auth failed" ||
+      primaryState === "request unavailable" ||
+      primaryState === "request timed out" ||
+      primaryState.endsWith("fallback chosen")
+    ) {
       expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
     } else {
       expect(Exit.isFailure(generated) && Cause.squash(generated.cause)).toMatchObject({
         _tag: "TextGenerationError",
-        detail: primaryState === "request rejected" ? "Invalid API key." : rateLimitDetail,
+        detail:
+          primaryState === "request rejected" ? "Unexpected bad request payload." : rateLimitDetail,
       });
     }
   }),
