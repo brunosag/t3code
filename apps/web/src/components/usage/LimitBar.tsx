@@ -107,6 +107,27 @@ const PACE_SIZE = {
   slim: { bar: "h-1.5", knob: "h-3 w-1", note: "text-2xs" },
 } as const;
 
+/** Vertical pill marking even pace along a `lead` or `slim` bar. */
+export function PaceKnob({
+  pace,
+  size,
+}: {
+  readonly pace: number;
+  readonly size: keyof typeof PACE_SIZE;
+}) {
+  const even = Math.max(0, Math.min(100, pace));
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "absolute top-1/2 -translate-1/2 rounded-full bg-foreground shadow-sm shadow-black/25 dark:shadow-md dark:shadow-black/60",
+        PACE_SIZE[size].knob,
+      )}
+      style={{ left: `clamp(3px, ${even}%, calc(100% - 3px))` }}
+    />
+  );
+}
+
 /**
  * A limit's share left with a knob at even pace. Off pace, the stretch between the fill and the
  * knob is shaded (faded when spent early, brighter when to spare) and `note` sits above it.
@@ -192,15 +213,7 @@ export function PaceBar({
             style={{ left: `${even}%`, width: `${left - even}%`, backgroundColor: colors.spare }}
           />
         ) : null}
-        {even !== null ? (
-          <span
-            className={cn(
-              "absolute top-1/2 -translate-1/2 rounded-full bg-foreground shadow-sm shadow-black/25 dark:shadow-md dark:shadow-black/60",
-              sizing.knob,
-            )}
-            style={{ left: `clamp(3px, ${even}%, calc(100% - 3px))` }}
-          />
-        ) : null}
+        {even !== null ? <PaceKnob pace={even} size={size} /> : null}
       </div>
     </>
   );

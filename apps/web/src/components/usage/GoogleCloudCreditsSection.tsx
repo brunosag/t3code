@@ -3,6 +3,7 @@ import type { EnvironmentId, GoogleCloudCreditsSnapshot } from "@t3tools/contrac
 import { paceStandingLabel, paceStretchLabel } from "@t3tools/client-runtime/usage-limit-controls";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { RotateCwIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -16,7 +17,7 @@ import {
   googleCloudCreditsView,
   latestGoogleCloudCredits,
 } from "./googleCloudCredits";
-import { PACE_BAR_TONES, PaceBar, paceBarColors } from "./LimitBar";
+import { PACE_BAR_TONES, PaceBar, PaceKnob, paceBarColors } from "./LimitBar";
 import type { LimitsView } from "./usagePagePreferences";
 
 const GOOGLE_BLUE = "#4285F4";
@@ -79,7 +80,7 @@ export function GoogleCloudCreditsSection({
     <OverviewRow snapshot={snapshot} credits={credits} now={now} separate={separate} />
   ) : (
     <section className="@container/pool flex flex-col gap-4 border-t border-border/45 pt-5">
-      <Header snapshot={snapshot} credits={credits} />
+      <Header snapshot={snapshot} credits={credits} now={now} />
       <CreditBar snapshot={snapshot} credits={credits} now={now} />
       <Details snapshot={snapshot} credits={credits} now={now} />
     </section>
@@ -87,15 +88,15 @@ export function GoogleCloudCreditsSection({
 }
 
 /** This month's spend past the credits, or null when nothing was charged. */
-function chargedThisMonth(snapshot: GoogleCloudCreditsSnapshot): number | null {
-  const net = snapshot.month?.net ?? 0;
-  return net >= 0.005 ? net : null;
+function chargedThisMonth(credits: GoogleCloudCreditsView): number | null {
+  const amount = credits.charged?.amount ?? 0;
+  return amount > 0 ? amount : null;
 }
 
 function summary(snapshot: GoogleCloudCreditsSnapshot, credits: GoogleCloudCreditsView) {
   const money = moneyFormatter(snapshot);
   if (credits.active) return `${money(credits.active.credit.remaining)} credit left`;
-  const charged = chargedThisMonth(snapshot);
+  const charged = chargedThisMonth(credits);
   return charged === null ? "No credit in force" : `No credit in force, ${money(charged)} charged`;
 }
 
@@ -111,7 +112,7 @@ function CreditBar({
   readonly size?: "lead" | "slim";
 }) {
   const active = credits.active;
-  if (!active) return <ChargedBar snapshot={snapshot} />;
+  if (!active) return <ChargedBar snapshot={snapshot} credits={credits} now={now} size={size} />;
   const ends = `ends in ${formatDuration(active.endsAt - now)}`;
   const text = [summary(snapshot, credits), ends].filter(Boolean).join(", ");
   return (
@@ -134,17 +135,33 @@ function CreditBar({
 }
 
 /** Between credits: what this month's usage has charged to the card, against the cap that stops Gemini. */
-function ChargedBar({ snapshot }: { readonly snapshot: GoogleCloudCreditsSnapshot }) {
+function ChargedBar({
+  snapshot,
+  credits,
+  now,
+  size = "lead",
+}: {
+  readonly snapshot: GoogleCloudCreditsSnapshot;
+  readonly credits: GoogleCloudCreditsView;
+  readonly now: number;
+  readonly size?: "lead" | "slim";
+}) {
   const money = moneyFormatter(snapshot);
-  const net = chargedThisMonth(snapshot) ?? 0;
+  const net = credits.charged?.amount ?? 0;
+  const share = credits.charged?.sharePercent ?? 0;
+  const pace = credits.charged?.pacePercent ?? null;
+  const standing = credits.charged?.standing ?? null;
   const cap = snapshot.cap;
   const off = cap?.geminiOn === false;
-  const share = off ? 100 : cap && cap.amount > 0 ? Math.min(100, (net / cap.amount) * 100) : 0;
+  const nextIn =
+    credits.nextExpectedAt !== null ? formatDuration(credits.nextExpectedAt - now) : null;
   const charged = net > 0 ? `${money(net)} charged` : null;
   const text = [
     "No credit in force",
     charged ? `${charged} this month` : "nothing charged this month",
     cap ? (off ? "Gemini is off at the cap" : `Gemini stops at ${money(cap.amount)}`) : null,
+    standing ? paceStandingLabel(standing).toLowerCase() : null,
+    nextIn ? `next credit in about ${nextIn}` : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -183,14 +200,38 @@ function ChargedBar({ snapshot }: { readonly snapshot: GoogleCloudCreditsSnapsho
           </span>
         ) : null}
       </div>
-      <div className="relative h-3 rounded-full bg-foreground/5 dark:bg-foreground/10">
+      <div
+        className={cn(
+          "relative rounded-full bg-foreground/5 dark:bg-foreground/10",
+          size === "lead" ? "h-3" : "h-1.5",
+        )}
+      >
         {share > 0 ? (
           <div
             className="absolute inset-y-0 left-0 rounded-full"
             style={{ width: `max(0.75rem, ${share}%)`, backgroundColor: chargedColor }}
           />
         ) : null}
+        {pace !== null ? <PaceKnob pace={pace} size={size} /> : null}
       </div>
+    </SharedTooltipTrigger>
+  );
+}
+
+function ResetTimer({ at, now }: { readonly at: number; readonly now: number }) {
+  const expected = `Next credit expected about ${dayFormatter.format(at)}`;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span
+          aria-label={`${expected}, in ${formatDuration(at - now)}`}
+          className="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+        />
+      }
+      label={expected}
+    >
+      <RotateCwIcon aria-hidden className="size-2.5 shrink-0" />
+      {formatDuration(at - now)}
     </SharedTooltipTrigger>
   );
 }
@@ -198,17 +239,22 @@ function ChargedBar({ snapshot }: { readonly snapshot: GoogleCloudCreditsSnapsho
 function Header({
   snapshot,
   credits,
+  now,
 }: {
   readonly snapshot: GoogleCloudCreditsSnapshot;
   readonly credits: GoogleCloudCreditsView;
+  readonly now: number;
 }) {
   const money = moneyFormatter(snapshot);
-  const charged = chargedThisMonth(snapshot);
+  const charged = chargedThisMonth(credits);
   return (
     <header className="flex min-h-7 items-center gap-2.5">
       <GoogleCloudLogo />
       <span className="text-sm font-medium text-foreground">Google Cloud</span>
-      <span className="ms-auto text-sm text-foreground tabular-nums">
+      <span className="ms-auto flex items-center gap-3 text-sm text-foreground tabular-nums">
+        {credits.nextExpectedAt !== null ? (
+          <ResetTimer at={credits.nextExpectedAt} now={now} />
+        ) : null}
         {credits.active ? (
           <>
             {money(credits.active.credit.remaining)}{" "}
@@ -289,6 +335,9 @@ function Details({
                 value={`${money(active.credit.remaining)} of ${money(active.credit.original)}`}
               />
               <Fact label="Ends" value={dayFormatter.format(active.endsAt - 1)} />
+              {active.standing ? (
+                <Fact label="Pace" value={paceStandingLabel(active.standing)} />
+              ) : null}
             </>
           ) : (
             <>
@@ -303,6 +352,15 @@ function Details({
                 <Fact
                   label="Next expected"
                   value={`About ${dayFormatter.format(credits.nextExpectedAt)}`}
+                />
+              ) : null}
+              {credits.charged?.standing ? (
+                <Fact
+                  label="Pace"
+                  value={paceStandingLabel(credits.charged.standing)}
+                  {...(credits.charged.standing.pace === "ahead" || credits.charged.standing.out
+                    ? { tone: "warning" as const }
+                    : {})}
                 />
               ) : null}
             </>
@@ -370,7 +428,7 @@ function OverviewRow({
       </PopoverTrigger>
       <PopoverPopup side="bottom" width="md" className="max-w-[calc(100vw-2rem)]">
         <div className="@container/pool flex flex-col gap-4">
-          <Header snapshot={snapshot} credits={credits} />
+          <Header snapshot={snapshot} credits={credits} now={now} />
           <Details snapshot={snapshot} credits={credits} now={now} />
         </div>
       </PopoverPopup>

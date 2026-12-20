@@ -26,6 +26,18 @@ export interface GoogleCloudCreditsView {
   readonly last: { readonly credit: GoogleCloudCredit; readonly endsAt: number } | null;
   /** A month after the latest credit started, when that is still ahead: credits have come monthly. */
   readonly nextExpectedAt: number | null;
+  /**
+   * When between credits, this month's charged spend against the Gemini cap and,
+   * when both the cap and the gap to the next credit are known, its even pace.
+   */
+  readonly charged: {
+    readonly amount: number;
+    /** Share of the cap charged (0..100; 100 when Gemini is off at the cap). */
+    readonly sharePercent: number;
+    /** Share of the gap elapsed at even spending (0..100), or null when unknown. */
+    readonly pacePercent: number | null;
+    readonly standing: PaceStanding | null;
+  } | null;
 }
 
 export function googleCloudCreditsView(
@@ -55,10 +67,29 @@ export function googleCloudCreditsView(
   }
   if (!current) {
     const ended = credits.find((entry) => entry.endsAt <= now || entry.credit.status === "expired");
+    const net = snapshot.month?.net ?? 0;
+    const amount = net >= 0.005 ? net : 0;
+    const cap = snapshot.cap;
+    const off = cap?.geminiOn === false;
+    const hasCap = cap !== undefined && cap.amount > 0;
+    const sharePercent = off ? 100 : hasCap ? Math.min(100, (amount / cap.amount) * 100) : 0;
+    let pacePercent: number | null = null;
+    let standing: PaceStanding | null = null;
+    if (hasCap && ended && nextExpectedAt !== null && nextExpectedAt > ended.endsAt) {
+      const gapSpan = nextExpectedAt - ended.endsAt;
+      const elapsed = Math.max(0, Math.min(gapSpan, now - ended.endsAt));
+      pacePercent = (elapsed / gapSpan) * 100;
+      standing = paceStanding({
+        remainingPercent: 100 - sharePercent,
+        paceRemainingPercent: 100 - pacePercent,
+        windowMs: gapSpan,
+      });
+    }
     return {
       active: null,
       last: ended ? { credit: ended.credit, endsAt: ended.endsAt } : null,
       nextExpectedAt,
+      charged: { amount, sharePercent, pacePercent, standing },
     };
   }
   const span = current.endsAt - current.startsAt;
@@ -80,6 +111,7 @@ export function googleCloudCreditsView(
     },
     last: null,
     nextExpectedAt: null,
+    charged: null,
   };
 }
 
