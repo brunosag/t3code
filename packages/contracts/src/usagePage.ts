@@ -161,6 +161,8 @@ export const UsageBankDetail = Schema.Struct({
   balance: Schema.Finite,
   balanceText: Schema.String,
   unit: Schema.String,
+  /** Reference steady daily spend that clears held grants and keeps up with future ones (e.g. "14 CU/d even pace"). */
+  paceText: Schema.optional(Schema.String),
   chart: Schema.Struct({
     fromMs: Schema.Finite,
     toMs: Schema.Finite,

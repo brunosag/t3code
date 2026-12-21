@@ -228,7 +228,126 @@ describe("buildUsagePage", () => {
       expect(row.detail.chart.months).toHaveLength(4);
       // Future grant step should use configured downgrade (200), not held grant size (1000).
       expect(row.detail.chart.steps.some((s) => s.label === "+200")).toBe(true);
+      expect(row.detail.paceText).toContain("CU/d even pace");
     }
+  });
+
+  it("uses the higher of backlog schedule and ongoing monthly grant rate for Colab pace", () => {
+    const start = at("2026-11-23T15:00:00Z");
+    const now = at("2026-12-21T11:00:00Z");
+    const baseReadings = [
+      { at: isoAt(start), balance: 1258, burnPerHour: 0, activeVms: 0, hardware: {} },
+      { at: isoAt(now), balance: 878, burnPerHour: 0, activeVms: 0, hardware: {} },
+    ];
+
+    // Pro downgrade: backlog (1258 / 90d = 14.0) beats ongoing (200 / 30.4d = 6.6).
+    const proPage = buildUsagePage({
+      nowMs: now,
+      timeZone: "UTC",
+      environments: [
+        {
+          envKey: "laptop",
+          providers: [],
+          usageLimitSources: [],
+          colabUsage: {
+            available: true,
+            balance: 878,
+            burnPerHour: 0,
+            activeVms: 0,
+            hardware: {},
+            checkedAt: isoAt(now),
+            readings: baseReadings,
+            config: { monthlyGrant: 200, billingDay: 22 },
+          },
+        },
+      ],
+    });
+    const proRow = proPage.rows[0]!;
+    expect(proRow.lead?.cells?.[0]?.pace).toBeGreaterThan(0.65);
+    expect(proRow.lead?.cells?.[0]?.pace).toBeLessThan(0.7);
+    expect(proRow.lead?.resetsAtMs).toBe(at("2027-02-20T12:00:00Z"));
+    expect(proRow.detail.kind === "bank" ? proRow.detail.paceText : undefined).toBe(
+      "14 CU/d even pace",
+    );
+
+    // Ultra: ongoing (1000 / 30.4d = 32.9) beats backlog (14.0), so there is cushion and no red.
+    const ultraPage = buildUsagePage({
+      nowMs: now,
+      timeZone: "UTC",
+      environments: [
+        {
+          envKey: "laptop",
+          providers: [],
+          usageLimitSources: [],
+          colabUsage: {
+            available: true,
+            balance: 878,
+            burnPerHour: 0,
+            activeVms: 0,
+            hardware: {},
+            checkedAt: isoAt(now),
+            readings: baseReadings,
+            config: { monthlyGrant: 1000, billingDay: 22 },
+          },
+        },
+      ],
+    });
+    const ultraRow = ultraPage.rows[0]!;
+    expect(ultraRow.lead?.cells?.[0]?.pace).toBe(1);
+    expect(ultraRow.detail.kind === "bank" ? ultraRow.detail.paceText : undefined).toBe(
+      "33 CU/d even pace",
+    );
+
+    // Ultra steady-state full bank with 15d left sweeps smoothly across the last month.
+    const steadyNow = at("2027-01-05T12:00:00Z");
+    const steadyPage = buildUsagePage({
+      nowMs: steadyNow,
+      timeZone: "UTC",
+      environments: [
+        {
+          envKey: "laptop",
+          providers: [],
+          usageLimitSources: [],
+          colabUsage: {
+            available: true,
+            balance: 2800,
+            burnPerHour: 0,
+            activeVms: 0,
+            hardware: {},
+            checkedAt: isoAt(steadyNow),
+            readings: [
+              {
+                at: "2026-10-22T12:00:00Z",
+                balance: 1000,
+                burnPerHour: 0,
+                activeVms: 0,
+                hardware: {},
+              },
+              {
+                at: "2026-11-22T12:00:00Z",
+                balance: 2000,
+                burnPerHour: 0,
+                activeVms: 0,
+                hardware: {},
+              },
+              {
+                at: "2026-12-22T12:00:00Z",
+                balance: 3000,
+                burnPerHour: 0,
+                activeVms: 0,
+                hardware: {},
+              },
+              { at: isoAt(steadyNow), balance: 2800, burnPerHour: 0, activeVms: 0, hardware: {} },
+            ],
+            config: { monthlyGrant: 1000, billingDay: 22 },
+          },
+        },
+      ],
+    });
+    const steadyCell = steadyPage.rows[0]!.lead?.cells?.[0];
+    expect(steadyCell?.left).toBeCloseTo(0.8, 2);
+    expect(steadyCell?.pace).toBeGreaterThan(0.45);
+    expect(steadyCell?.pace).toBeLessThan(0.55);
   });
 
   it("renders Google Cloud active credit and charged-against-cap states as facts cards", () => {

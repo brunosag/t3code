@@ -841,6 +841,7 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
 interface ColabBatch {
   granted: number;
   remaining: number;
+  grantedAtMs: number;
   expiresAtMs: number;
   exact: boolean;
 }
@@ -1098,6 +1099,7 @@ function buildColabRow(
         batches.push({
           granted: heldGrantSize,
           remaining: takeAmt,
+          grantedAtMs: at,
           expiresAtMs: at + KEEP_MS,
           exact: true,
         });
@@ -1107,6 +1109,7 @@ function buildColabRow(
       batches.push({
         granted: held,
         remaining: held,
+        grantedAtMs: before?.[0] ?? startMs,
         expiresAtMs: (before?.[0] ?? startMs) + KEEP_MS,
         exact: false,
       });
@@ -1140,6 +1143,7 @@ function buildColabRow(
       batches.push({
         granted: ev.amount,
         remaining: ev.amount,
+        grantedAtMs: ev.at,
         expiresAtMs: ev.at + KEEP_MS,
         exact: true,
       });
@@ -1155,6 +1159,7 @@ function buildColabRow(
     batches.push({
       granted: balance - tracked,
       remaining: balance - tracked,
+      grantedAtMs: nowMs,
       expiresAtMs: nowMs + KEEP_MS,
       exact: false,
     });
@@ -1163,24 +1168,34 @@ function buildColabRow(
   }
   batches.sort((a, b) => a.expiresAtMs - b.expiresAtMs);
 
-  // Leaving batch (the grant this month's end takes)
-  const monthEnd = nextGrant?.atMs ?? nowMs + 30 * DAY_MS;
-  const monthStart =
-    nextGrant !== null && billingDay !== undefined
-      ? pastBillingDates(billingDay, nowMs, 1)[0]!
-      : monthEnd - 30 * DAY_MS;
-  const leavingBatch = batches.find(
-    (b) => b.remaining > 0 && b.expiresAtMs <= monthEnd + COLAB_JOIN_MS,
-  );
-  const leaving = leavingBatch
+  // Reference even pace (CU/day): high enough to clear every held grant on its
+  // original schedule and keep up with ongoing monthly grants without a cliff.
+  const CYCLE_DAYS = 365.25 / 12;
+  const earliestStartMs =
+    batches.length > 0 ? Math.min(...batches.map((b) => b.grantedAtMs)) : nowMs;
+  let cumulativeGranted = 0;
+  let backlogPerDay = 0;
+  for (const b of batches) {
+    cumulativeGranted += b.granted;
+    const spanDays = Math.max(1, (b.expiresAtMs - earliestStartMs) / DAY_MS);
+    backlogPerDay = Math.max(backlogPerDay, cumulativeGranted / spanDays);
+  }
+  const ongoingPerDay = nextGrant ? nextGrant.amount / CYCLE_DAYS : 0;
+  const evenPacePerDay = Math.max(backlogPerDay, ongoingPerDay);
+  const paceText =
+    evenPacePerDay >= 0.05 ? `${formatComputeUnits(evenPacePerDay)} CU/d even pace` : undefined;
+
+  const oldestBatch = batches.find((b) => b.remaining > 0);
+  const leaving = oldestBatch
     ? {
-        batch: leavingBatch,
-        atMs: Math.min(leavingBatch.expiresAtMs, monthEnd),
+        batch: oldestBatch,
+        atMs: oldestBatch.expiresAtMs,
         pace: Math.max(
           0,
           Math.min(
             1,
-            (Math.min(leavingBatch.expiresAtMs, monthEnd) - nowMs) / (monthEnd - monthStart),
+            (evenPacePerDay * Math.max(0, (oldestBatch.expiresAtMs - nowMs) / DAY_MS)) /
+              Math.max(0.0001, oldestBatch.granted),
           ),
         ),
       }
@@ -1430,6 +1445,7 @@ function buildColabRow(
     balance,
     balanceText: formatComputeUnits(balance),
     unit: "CU",
+    ...(paceText ? { paceText } : {}),
     chart: {
       fromMs,
       toMs,

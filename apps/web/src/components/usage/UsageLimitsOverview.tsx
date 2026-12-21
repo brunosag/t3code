@@ -745,9 +745,14 @@ function BankDetailView({
         />
       ) : (
         <>
-          <div className="flex items-baseline gap-1 tabular-nums">
-            <span className="text-3xl font-semibold text-foreground">{detail.balanceText}</span>
-            <span className="text-sm text-muted-foreground">{detail.unit}</span>
+          <div className="flex flex-col gap-0.5">
+            <div className="flex items-baseline gap-1 tabular-nums">
+              <span className="text-3xl font-semibold text-foreground">{detail.balanceText}</span>
+              <span className="text-sm text-muted-foreground">{detail.unit}</span>
+            </div>
+            {detail.paceText ? (
+              <span className="text-xs text-muted-foreground tabular-nums">{detail.paceText}</span>
+            ) : null}
           </div>
 
           <BankStepChart chart={detail.chart} color={color} />
