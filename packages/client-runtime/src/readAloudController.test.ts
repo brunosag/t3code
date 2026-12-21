@@ -111,7 +111,7 @@ describe("ReadAloudController", () => {
 
   it("starts playing the first chunk while later chunks are still generating", async () => {
     const generation = streamed();
-    const { player, audios } = setup(generation.generate);
+    const { player, audios, disposed } = setup(generation.generate);
     const pending = player.start("response", {
       environmentId,
       text: "One. Two.",
@@ -138,7 +138,26 @@ describe("ReadAloudController", () => {
     await pending;
     expect(player.getSnapshot("response")?.progress).toBeNull();
     audios[1]!.finish();
-    expect(player.getSnapshot("response")).toMatchObject({ status: "ended", position: 10 });
+    expect(player.getSnapshot("response")).toBeNull();
+    expect(disposed()).toBe(2);
+  });
+
+  it("clears once generation finishes after playback already reached the end", async () => {
+    const generation = streamed();
+    const { player, audios, disposed } = setup(generation.generate);
+    const pending = player.start("response", {
+      environmentId,
+      text: "One.",
+      voice: "everly",
+    });
+    generation.emit(4);
+    audios[0]!.finish();
+    expect(player.getSnapshot("response")?.status).toBe("buffering");
+
+    generation.finish();
+    await pending;
+    expect(player.getSnapshot("response")).toBeNull();
+    expect(disposed()).toBe(1);
   });
 
   it("buffers when playback catches up with generation, then continues", async () => {
@@ -258,9 +277,9 @@ describe("ReadAloudController", () => {
     expect(player.getSnapshot()?.speed).toBe(2);
 
     audios[0]!.finish();
-    expect(player.getSnapshot()?.status).toBe("ended");
+    expect(player.getSnapshot()).toBeNull();
     player.togglePlayback();
-    expect(player.getSnapshot()).toMatchObject({ status: "playing", position: 0 });
+    expect(player.getSnapshot()).toBeNull();
   });
 
   it("stops audio and releases its resources", async () => {
@@ -332,9 +351,17 @@ describe("ReadAloudController", () => {
     expect(player.getSnapshot("second")).toBeNull();
   });
 
-  it("can replay after reaching the end", async () => {
-    const { player, audios } = setup();
-    await player.start("response", { environmentId, text: "Hello.", voice: "everly" });
+  it("keeps the player open to replay after reaching the end with a mid-stream error", async () => {
+    const generation = streamed();
+    const { player, audios } = setup(generation.generate);
+    const pending = player.start("response", {
+      environmentId,
+      text: "Hello.",
+      voice: "everly",
+    });
+    generation.emit(60);
+    generation.fail(new Error("Unable to prepare local speech."));
+    await pending;
     audios[0]!.finish();
     expect(player.getSnapshot("response")?.status).toBe("ended");
     player.seek(30);
@@ -403,6 +430,9 @@ describe("ReadAloudController", () => {
       notice: "Gemini couldn't be reached. Using the local voice instead.",
     });
     expect(audios).toHaveLength(2);
+    audios[0]!.finish();
+    audios[1]!.finish();
+    expect(player.getSnapshot("response")).toBeNull();
   });
 
   it("keeps prepared audio when autoplay is blocked, then plays on another gesture", async () => {

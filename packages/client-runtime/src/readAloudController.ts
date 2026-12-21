@@ -139,6 +139,11 @@ export class ReadAloudController {
     // Status follows intent, so switching between chunks never flashes "paused".
     let status: ReadAloudState["status"];
     if (audio.ended && last && !this.generation) {
+      // Keep the player open only when a mid-stream error still needs to be shown.
+      if (!this.state?.error) {
+        this.stop();
+        return;
+      }
       status = "ended";
       // A finished response waits for Play instead of resuming on the next seek.
       this.wantsPlayback = false;
