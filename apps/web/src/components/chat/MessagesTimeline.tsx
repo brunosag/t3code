@@ -491,6 +491,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
     serverEnvironment.configValueAtom(activeThreadEnvironmentId),
     (config) => config?.environment.platform.os === "windows",
   );
+  const windowsDrivePaths = useAtomValue(
+    serverEnvironment.configValueAtom(activeThreadEnvironmentId),
+    (config) => config?.environment.capabilities.windowsDrivePaths,
+  );
   const gt = useGT();
   const canvas = use(ChatCanvasTimelineContext);
   const previewEndInset = canvas?.previewEndInset;
@@ -1457,6 +1461,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     resolvedTheme,
     workspaceRoot,
     windowsHost,
+    windowsDrivePaths,
     skills,
     runs,
     activeThreadEnvironmentId,

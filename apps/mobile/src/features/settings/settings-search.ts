@@ -1,6 +1,4 @@
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
-import { AGENT_FEATURE_COPY } from "@t3tools/client-runtime/agent-feature-settings";
-import { AGENT_FEATURE_TOOLS, AGENT_FEATURES } from "@t3tools/contracts";
 import { mSource, msg, type Msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -112,6 +110,15 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`text to speech`,
     msg({ context: "settings search keyword" })`voice preview`,
   ],
+  SettingsTools: [
+    "mcp",
+    msg({ context: "settings search keyword" })`MCP servers`,
+    msg({ context: "settings search keyword" })`sign in`,
+    msg({ context: "settings search keyword" })`sign out`,
+    "oauth",
+    msg({ context: "settings search keyword" })`gateway`,
+    msg({ context: "settings search keyword" })`connector`,
+  ],
   SettingsScheduledTasks: [
     msg({ context: "settings search keyword" })`automations`,
     msg({ context: "settings search keyword" })`schedule`,
@@ -148,21 +155,15 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`response streaming`,
     msg({ context: "settings search keyword" })`preview browser`,
     msg({ context: "settings search keyword" })`browser access`,
+    msg({ context: "settings search keyword" })`suggest next prompt`,
+    msg({ context: "settings search keyword" })`tab complete`,
+    msg({ context: "settings search keyword" })`autocomplete`,
     msg({ context: "settings search keyword" })`auto-settle`,
     msg({ context: "settings search keyword" })`settle`,
     msg({ context: "settings search keyword" })`snooze`,
     msg({ context: "settings search keyword" })`usage limits`,
     msg({ context: "settings search keyword" })`auto-resume`,
     msg({ context: "settings search keyword" })`thread behavior`,
-  ],
-  SettingsT3Tools: [
-    "mcp",
-    msg({ context: "settings search keyword" })`agent tools`,
-    msg({ context: "settings search keyword" })`prompt instructions`,
-    ...AGENT_FEATURES.flatMap((feature) => [
-      AGENT_FEATURE_COPY[feature].label,
-      ...AGENT_FEATURE_TOOLS[feature],
-    ]),
   ],
   SettingsFollowUp: [
     msg({ context: "settings search keyword" })`follow-ups`,
