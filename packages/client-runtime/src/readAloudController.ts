@@ -12,6 +12,42 @@ export interface SpeechRequest {
 
 export const READ_ALOUD_SPEEDS = [1, 1.25, 1.5, 1.75, 2] as const;
 
+export interface ReadAloudReplyPart {
+  readonly text: string;
+  readonly runId: string | null | undefined;
+  readonly async?: boolean;
+  readonly streaming?: boolean;
+}
+
+/**
+ * Joins contiguous completed assistant messages ending at `index` in the same turn,
+ * so a reply split only by hidden work or reasoning reads aloud as one response.
+ * Returns undefined when the message stands alone.
+ */
+export function joinContiguousReadAloudText<T>(
+  items: ReadonlyArray<T>,
+  index: number,
+  read: (item: T) => ReadAloudReplyPart | "skip" | null,
+): string | undefined {
+  const item = items[index];
+  if (item === undefined) return undefined;
+  const target = read(item);
+  if (target === null || target === "skip" || target.async || target.streaming) return undefined;
+  const targetText = target.text.trim();
+  if (!targetText) return undefined;
+  const targetRunId = target.runId ?? null;
+  const parts: string[] = [targetText];
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    const part = read(items[cursor]!);
+    if (part === "skip") continue;
+    if (part === null || part.async || part.streaming) break;
+    if ((part.runId ?? null) !== targetRunId) break;
+    const trimmed = part.text.trim();
+    if (trimmed) parts.push(trimmed);
+  }
+  return parts.length > 1 ? parts.reverse().join("\n\n") : undefined;
+}
+
 export interface SpeechGenerationProgress {
   readonly label: string;
   readonly percent: number | null;

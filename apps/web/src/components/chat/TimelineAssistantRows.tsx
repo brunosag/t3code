@@ -105,6 +105,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             className="mt-1.5"
             projectedItem={row.projectedItem}
             message={row.message}
+            readAloudText={row.readAloudText}
             showCopyButton={row.showAssistantCopyButton}
             copyStreaming={row.assistantCopyStreaming}
           />
@@ -112,6 +113,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           <AssistantMessageMeta
             className="mt-1.5"
             message={row.message}
+            readAloudText={row.readAloudText}
             showCopyButton={false}
             copyStreaming={row.assistantCopyStreaming}
           />
@@ -238,6 +240,7 @@ export function AssistantMetaTimelineRow({
         className="mt-0.5"
         projectedItem={row.projectedItem}
         message={row.message}
+        readAloudText={row.readAloudText}
         showCopyButton={row.showAssistantCopyButton}
         copyStreaming={row.assistantCopyStreaming}
         alwaysVisible
@@ -250,6 +253,7 @@ function AssistantMessageMeta({
   className,
   projectedItem,
   message,
+  readAloudText,
   showCopyButton,
   copyStreaming,
   alwaysVisible = false,
@@ -257,6 +261,7 @@ function AssistantMessageMeta({
   className?: string;
   projectedItem?: Extract<TimelineRow, { kind: "message" }>["projectedItem"];
   message: ChatMessage;
+  readAloudText?: string | undefined;
   showCopyButton: boolean;
   copyStreaming: boolean;
   alwaysVisible?: boolean;
@@ -286,7 +291,7 @@ function AssistantMessageMeta({
         <ReadAloudButton
           threadKey={ctx.routeThreadKey}
           messageId={message.id}
-          text={message.text}
+          text={readAloudText ?? message.text}
         />
       ) : null}
       {projectedItem?.item.type === "assistant_message" ? (

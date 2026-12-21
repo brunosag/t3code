@@ -3771,6 +3771,112 @@ describe("failed turn transcript", () => {
     },
   );
 
+  it("reads a folded final reply together with its continuation across hidden reasoning", () => {
+    const runId = RunId.make("read-aloud-run");
+    const at = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
+    const projected = (id: string, ordinal: number, phase?: "final_answer") =>
+      ({
+        sourceThreadId: ThreadId.make("thread-1"),
+        sourceItemId: TurnItemId.make(id),
+        item: {
+          id: TurnItemId.make(id),
+          threadId: ThreadId.make("thread-1"),
+          runId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal,
+          status: "completed",
+          title: null,
+          startedAt: at(ordinal),
+          completedAt: at(ordinal),
+          updatedAt: at(ordinal),
+          type: "assistant_message",
+          messageId: MessageId.make(id),
+          text: id === "part-1" ? "First answer." : "\n\nBuild passed.",
+          streaming: false,
+          ...(phase ? { phase } : {}),
+        },
+      }) as unknown as NonNullable<Extract<TimelineEntry, { kind: "message" }>["projectedItem"]>;
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        {
+          id: "user",
+          kind: "message",
+          createdAt: at(0),
+          message: {
+            id: MessageId.make("user"),
+            role: "user",
+            text: "Explain and push",
+            runId: null,
+            createdAt: at(0),
+            updatedAt: at(0),
+            streaming: false,
+          },
+        },
+        {
+          id: "part-1",
+          kind: "message",
+          createdAt: at(1),
+          projectedItem: projected("part-1", 1, "final_answer"),
+          message: {
+            id: MessageId.make("part-1"),
+            role: "assistant",
+            text: "First answer.",
+            runId,
+            createdAt: at(1),
+            updatedAt: at(1),
+            streaming: false,
+          },
+        },
+        {
+          id: "reasoning-between",
+          kind: "work",
+          createdAt: at(2),
+          entry: {
+            id: "reasoning-between",
+            createdAt: at(2),
+            runId,
+            itemType: "reasoning",
+            label: "Thinking",
+            detail: "Checking build",
+            tone: "thinking",
+          },
+        },
+        {
+          id: "part-2",
+          kind: "message",
+          createdAt: at(3),
+          projectedItem: projected("part-2", 3),
+          message: {
+            id: MessageId.make("part-2"),
+            role: "assistant",
+            text: "\n\nBuild passed.",
+            runId,
+            createdAt: at(3),
+            updatedAt: at(3),
+            streaming: false,
+          },
+        },
+      ],
+      latestRun: {
+        runId,
+        status: "completed",
+        startedAt: at(0),
+        completedAt: at(3),
+      },
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(rows.find((row) => row.id === "part-2")).toMatchObject({
+      showAssistantMeta: true,
+      readAloudText: "First answer.\n\nBuild passed.",
+    });
+  });
+
   it.each(
     (
       [

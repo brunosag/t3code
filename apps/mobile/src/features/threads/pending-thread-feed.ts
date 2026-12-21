@@ -4,6 +4,7 @@ import {
   type ThreadGuestMessage,
   type ThreadGuestShare,
 } from "@t3tools/contracts";
+import { joinContiguousReadAloudText } from "@t3tools/client-runtime/read-aloud-controller";
 import {
   LIVE_ACTIVITY_ROW_ID,
   type ThreadFeedEntry,
@@ -75,6 +76,7 @@ export type ThreadFeedRow = PendingThreadFeedEntry | GuestPendingFeedEntry | Pen
 export type GroupedThreadFeedRow = ThreadFeedRow & {
   readonly terminalAssistant: boolean;
   readonly failedRun: boolean;
+  readonly readAloudText?: string;
   readonly userMessageGrouping: ReturnType<typeof resolveUserMessageGrouping>;
 };
 
@@ -106,6 +108,17 @@ export function createThreadFeedGrouping() {
         ? entry.message
         : undefined;
     };
+    const readRow = (entry: ThreadFeedRow) => {
+      if (entry.type !== "message" || entry.message.role !== "assistant") return null;
+      return {
+        text: entry.message.text,
+        runId: entry.message.runId,
+        async:
+          entry.message.projectedItem?.item.type === "assistant_message" &&
+          entry.message.projectedItem.item.delivery === "async",
+        streaming: Boolean(entry.message.streaming),
+      };
+    };
     return feed.map((entry, index) => {
       const message = groupingMessage(index);
       const grouping =
@@ -121,16 +134,26 @@ export function createThreadFeedGrouping() {
       const terminalAssistant =
         !!assistant?.runId && lastAnswer.get(assistant.runId) === assistant.id;
       const failedRun = terminalAssistant && options.failedRunIds?.has(assistant.runId) === true;
+      const readAloudText = terminalAssistant
+        ? joinContiguousReadAloudText(feed, index, readRow)
+        : undefined;
       const previous = rows.get(entry);
       if (
         previous?.terminalAssistant === terminalAssistant &&
         previous.failedRun === failedRun &&
+        previous.readAloudText === readAloudText &&
         previous.userMessageGrouping.groupedWithPrevious === grouping.groupedWithPrevious &&
         previous.userMessageGrouping.groupedWithNext === grouping.groupedWithNext &&
         previous.userMessageGrouping.continuesSteer === grouping.continuesSteer
       )
         return previous;
-      const row = { ...entry, userMessageGrouping: grouping, terminalAssistant, failedRun };
+      const row = {
+        ...entry,
+        userMessageGrouping: grouping,
+        terminalAssistant,
+        failedRun,
+        ...(readAloudText === undefined ? {} : { readAloudText }),
+      };
       rows.set(entry, row);
       return row;
     });

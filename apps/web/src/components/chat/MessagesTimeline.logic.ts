@@ -1,5 +1,6 @@
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
+import { joinContiguousReadAloudText } from "@t3tools/client-runtime/read-aloud-controller";
 import {
   selectRetainedTurnFoldAssistantIds,
   turnItemFoldReplyEntry,
@@ -711,6 +712,7 @@ type MessagesTimelineRowContent =
       suppressEmptyResponse?: boolean;
       showAssistantCopyButton: boolean;
       assistantCopyStreaming: boolean;
+      readAloudText?: string;
       revertTurnCount?: number | undefined;
       /** Another of your messages follows directly, so the two sit closer together. */
       groupedWithNext?: boolean;
@@ -725,6 +727,7 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       message: ChatMessage;
+      readAloudText?: string;
       showAssistantCopyButton: boolean;
       assistantCopyStreaming: boolean;
     }
@@ -1695,6 +1698,7 @@ function attachTrailingToolGroupsToAssistant(
       ...(row.projectedItem === undefined ? {} : { projectedItem: row.projectedItem }),
       createdAt: rows[lastTrailingWorkIndex]?.createdAt ?? row.message.updatedAt,
       message: row.message,
+      ...(row.readAloudText === undefined ? {} : { readAloudText: row.readAloudText }),
       showAssistantCopyButton: row.showAssistantCopyButton,
       assistantCopyStreaming: row.assistantCopyStreaming,
     });
@@ -2973,7 +2977,9 @@ export function deriveMessagesTimelineRows(
     });
   }
   const result = attachTrailingToolGroupsToAssistant(
-    attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
+    attachAssistantReadAloudText(
+      attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
+    ),
   );
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
@@ -3015,6 +3021,36 @@ function timelineRowIsWorkLog(row: MessagesTimelineRow | undefined): boolean {
         (row.projectedItem.item.type === "run_interrupt_result" ||
           row.projectedItem.item.type === "subagent")))
   );
+}
+
+function attachAssistantReadAloudText(rows: MessagesTimelineRow[]): MessagesTimelineRow[] {
+  const readRow = (row: MessagesTimelineRow) => {
+    if (row.kind !== "message" || row.message.role !== "assistant") return null;
+    return {
+      text: row.message.text,
+      runId: row.message.runId,
+      async:
+        row.projectedItem?.item.type === "assistant_message" &&
+        row.projectedItem.item.delivery === "async",
+      streaming: Boolean(row.message.streaming),
+    };
+  };
+  let next: MessagesTimelineRow[] | null = null;
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index]!;
+    if (
+      row.kind !== "message" ||
+      row.message.role !== "assistant" ||
+      (!row.showAssistantMeta && !row.showAssistantTimestamp)
+    ) {
+      continue;
+    }
+    const readAloudText = joinContiguousReadAloudText(rows, index, readRow);
+    if (readAloudText === undefined) continue;
+    next ??= rows.slice();
+    next[index] = { ...row, readAloudText };
+  }
+  return next ?? rows;
 }
 
 function attachCreatedThreadSummaries(
@@ -3360,6 +3396,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.createdAt === bm.createdAt &&
         a.projectedItem === bm.projectedItem &&
         a.message === bm.message &&
+        a.readAloudText === bm.readAloudText &&
         a.showAssistantCopyButton === bm.showAssistantCopyButton &&
         a.assistantCopyStreaming === bm.assistantCopyStreaming
       );
@@ -3488,6 +3525,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.suppressEmptyResponse === bm.suppressEmptyResponse &&
         a.showAssistantCopyButton === bm.showAssistantCopyButton &&
         a.assistantCopyStreaming === bm.assistantCopyStreaming &&
+        a.readAloudText === bm.readAloudText &&
         a.revertTurnCount === bm.revertTurnCount &&
         a.groupedWithNext === bm.groupedWithNext &&
         a.groupedWithPrevious === bm.groupedWithPrevious &&

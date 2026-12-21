@@ -2,7 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { EnvironmentId } from "@t3tools/contracts";
 
-import { ReadAloudController, type ReadAloudBackend } from "./readAloudController.ts";
+import {
+  joinContiguousReadAloudText,
+  ReadAloudController,
+  type ReadAloudBackend,
+} from "./readAloudController.ts";
 
 const environmentId = EnvironmentId.make("environment");
 
@@ -456,5 +460,58 @@ describe("ReadAloudController", () => {
     } finally {
       TestAudio.prototype.play = play;
     }
+  });
+});
+
+describe("joinContiguousReadAloudText", () => {
+  it("joins contiguous completed replies in the same run and skips ignored entries", () => {
+    const items = [
+      { kind: "work" as const, runId: "run-1", text: "" },
+      { kind: "assistant" as const, runId: "run-1", text: "First part." },
+      { kind: "reasoning" as const, runId: "run-1", text: "hidden" },
+      { kind: "assistant" as const, runId: "run-1", text: "\n\nSecond part." },
+    ];
+    const read = (item: (typeof items)[number]) =>
+      item.kind === "reasoning"
+        ? "skip"
+        : item.kind === "assistant"
+          ? { text: item.text, runId: item.runId }
+          : null;
+
+    expect(joinContiguousReadAloudText(items, 3, read)).toBe("First part.\n\nSecond part.");
+    expect(joinContiguousReadAloudText(items, 1, read)).toBeUndefined();
+  });
+
+  it("stops at boundaries, other runs, async notices, and streaming replies", () => {
+    const items = [
+      { text: "Other run.", runId: "run-0" },
+      { text: "Async.", runId: "run-1", async: true },
+      { text: "Streaming.", runId: "run-1", streaming: true },
+      { text: "Before tool.", runId: "run-1" },
+      null,
+      { text: "Final.", runId: "run-1" },
+    ];
+    expect(joinContiguousReadAloudText(items, 5, (item) => item)).toBeUndefined();
+    expect(joinContiguousReadAloudText(items, 3, (item) => item)).toBeUndefined();
+    expect(
+      joinContiguousReadAloudText(
+        [
+          { text: "Other run.", runId: "run-0" },
+          { text: "Final.", runId: "run-1" },
+        ],
+        1,
+        (item) => item,
+      ),
+    ).toBeUndefined();
+    expect(
+      joinContiguousReadAloudText(
+        [
+          { text: "Async.", runId: "run-1", async: true },
+          { text: "Final.", runId: "run-1" },
+        ],
+        1,
+        (item) => item,
+      ),
+    ).toBeUndefined();
   });
 });

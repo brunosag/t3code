@@ -12,6 +12,7 @@ import {
 } from "./chat/runtimeModeConfig";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { joinContiguousReadAloudText } from "@t3tools/client-runtime/read-aloud-controller";
 import { ReadAloudPlayer, startReadAloud } from "./chat/ReadAloud";
 import { readAloud } from "../lib/readAloud";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
@@ -3455,11 +3456,33 @@ export default function ChatView(props: ChatViewProps) {
       "readAloud.toggle": ({ event }) => {
         const playback = readAloud.getSnapshot();
         if (playback && playback.status !== "error") return false;
-        const reply = timelineMessages.findLast(
-          (message) => message.role === "assistant" && !message.streaming && message.text.trim(),
+        const entries: ReadonlyArray<(typeof timelineEntries)[number]> = timelineEntries;
+        const isAsyncEntry = (entry: (typeof entries)[number]) =>
+          "projectedItem" in entry &&
+          entry.projectedItem?.item.type === "assistant_message" &&
+          entry.projectedItem.item.delivery === "async";
+        const replyIndex = entries.findLastIndex(
+          (entry) =>
+            entry.kind === "message" &&
+            entry.message.role === "assistant" &&
+            !entry.message.streaming &&
+            !isAsyncEntry(entry) &&
+            entry.message.text.trim(),
         );
-        if (!reply) return false;
-        if (!event.repeat) return startReadAloud(displayedTimelineKey, reply.id, reply.text);
+        const replyEntry = replyIndex >= 0 ? entries[replyIndex] : undefined;
+        if (replyEntry?.kind !== "message") return false;
+        const text =
+          joinContiguousReadAloudText(entries, replyIndex, (entry) => {
+            if ("entry" in entry && entry.entry.itemType === "reasoning") return "skip";
+            if (entry.kind !== "message" || entry.message.role !== "assistant") return null;
+            return {
+              text: entry.message.text,
+              runId: entry.message.runId,
+              async: isAsyncEntry(entry),
+              streaming: Boolean(entry.message.streaming),
+            };
+          }) ?? replyEntry.message.text;
+        if (!event.repeat) return startReadAloud(displayedTimelineKey, replyEntry.message.id, text);
       },
     },
     fallback: (command) => {

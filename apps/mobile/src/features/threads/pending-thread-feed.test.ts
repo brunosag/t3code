@@ -91,6 +91,7 @@ describe("pending timeline messages", () => {
     expect(initial[1]?.terminalAssistant).toBe(true);
     expect(appended[1]?.terminalAssistant).toBe(false);
     expect(appended[2]?.terminalAssistant).toBe(true);
+    expect(appended[2]?.readAloudText).toBe("prompt\n\nprompt");
 
     const folded = group([prompt, first], { unfoldedFeed: feed });
     expect(folded[1]).toBe(appended[1]);

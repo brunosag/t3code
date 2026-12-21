@@ -2149,6 +2149,7 @@ type AssistantMessageRowProps = {
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly showAssistantMeta: boolean;
   readonly showRunningReadAloud: boolean;
+  readonly readAloudText?: string | undefined;
   readonly failedRun: boolean;
   readonly markdownContentWidth: number;
   readonly markdownStyles: MarkdownStyleSet;
@@ -2223,7 +2224,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
             environmentId={props.environmentId}
             threadId={props.threadId}
             messageId={message.id}
-            markdown={message.text}
+            markdown={props.readAloudText ?? message.text}
             tintColor={iconSubtleColor}
             buttonSize={props.replyActionSize.button}
             iconSize={props.replyActionSize.icon}
@@ -2247,7 +2248,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
             environmentId={props.environmentId}
             threadId={props.threadId}
             messageId={message.id}
-            markdown={message.text}
+            markdown={props.readAloudText ?? message.text}
             tintColor={iconSubtleColor}
             buttonSize={props.replyActionSize.button}
             iconSize={props.replyActionSize.icon}
@@ -3120,6 +3121,7 @@ function renderFeedEntry(
         attachments={attachments}
         showAssistantMeta={showAssistantMeta}
         showRunningReadAloud={showRunningReadAloud}
+        readAloudText={entry.readAloudText}
         failedRun={entry.failedRun}
         markdownContentWidth={props.markdownContentWidth}
         markdownStyles={styles}
