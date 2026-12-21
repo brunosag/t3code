@@ -188,15 +188,15 @@ function UsageRowCard({
         </div>
       ) : (
         <>
-          <div className="flex items-end gap-3.5">
-            <span className="flex h-7 w-8 shrink-0 items-center">
+          <div className="flex items-start gap-3.5">
+            <span className="mt-4 flex h-4 w-8 shrink-0 items-center">
               <RowIcon icon={row.icon} displayName={row.displayName} />
             </span>
             <div className="min-w-0 flex-1">
               <SharedPaceBar bar={row.lead} color={baseColor} lead now={now} />
             </div>
             {reserveTickets ? (
-              <span className="mb-3 flex h-7 w-11 shrink-0 items-center justify-end">
+              <span className="mt-4 flex h-4 w-11 shrink-0 items-center justify-end">
                 {row.leadBanked ? (
                   <QuietTicket
                     count={row.leadBanked.count}
@@ -208,13 +208,13 @@ function UsageRowCard({
             ) : null}
           </div>
           {row.inlineSessions.map((session) => (
-            <div key={session.key} className="flex items-end gap-3.5">
+            <div key={session.key} className="flex items-start gap-3.5">
               <span className="w-8 shrink-0" />
               <div className="min-w-0 flex-1">
                 <SharedPaceBar bar={session.bar} color={baseColor} lead={false} now={now} />
               </div>
               {reserveTickets ? (
-                <span className="mb-3 flex h-4 w-11 shrink-0 items-center justify-end">
+                <span className="flex h-4 w-11 shrink-0 items-center justify-end">
                   {session.banked ? (
                     <QuietTicket
                       count={session.banked.count}
@@ -254,7 +254,7 @@ function UsageRowCard({
           <button
             type="button"
             aria-label={row.accessibilityLabel}
-            className="w-full cursor-pointer rounded-2xl border border-border/50 bg-card px-5 pt-2.5 pb-3.5 text-start transition-colors outline-none hover:bg-accent/35 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/35"
+            className="w-full cursor-pointer rounded-2xl border border-border/50 bg-card px-5 py-3 text-start transition-colors outline-none hover:bg-accent/35 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent/35"
           />
         }
       >
