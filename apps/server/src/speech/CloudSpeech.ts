@@ -104,7 +104,7 @@ const OpenRouterCatalog = Schema.Struct({
 
 function audioBody(
   provider: "openai" | "xai",
-  audio: ArrayBuffer,
+  audio: File,
   language: string,
   options: SpeechTranscriptionOptions,
 ) {
@@ -127,14 +127,17 @@ function audioBody(
     if (!options.speechSilenceFiltering) form.set("vad_threshold", "0");
   }
   // xAI ignores options that follow the file part.
-  form.set("file", new Blob([audio], { type: "audio/wav" }), "dictation.wav");
+  form.set("file", audio);
   return HttpClientRequest.bodyFormData(form);
 }
 
-function openRouterBody(model: string, audio: ArrayBuffer, language: string) {
+function openRouterBody(model: string, audio: Uint8Array, language: string, format: "wav" | "m4a") {
   return HttpClientRequest.bodyJsonUnsafe({
     model,
-    input_audio: { data: Buffer.from(audio).toString("base64"), format: "wav" },
+    input_audio: {
+      data: Buffer.from(audio.buffer, audio.byteOffset, audio.byteLength).toString("base64"),
+      format,
+    },
     ...(language !== "auto" ? { language } : {}),
     provider: { zdr: true },
   });
@@ -245,14 +248,19 @@ export const layer = Layer.effect(
         if (!source) return yield* new CloudSpeechError({ provider, reason: "missing-key" });
         if (provider === "openrouter" && (!model || !isModelId(model)))
           return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
-        // Ogg Opus goes to Gemini as it is; the other providers are sent WAV, which T3 One makes
-        // itself for them. PCM16 goes straight into the WAV container without a Float32 round-trip.
+        // Ogg Opus goes to Gemini as it is and M4A to the others; the rest becomes WAV, which T3 One
+        // makes itself for them. PCM16 goes straight into the WAV container without a Float32 round-trip.
         const recording = yield* Effect.try({
           try: (): { readonly audio: Uint8Array; readonly mime: string } => {
             if (encoding === "ogg") {
               if (provider !== "neon") throw new Error("Only Gemini takes Ogg audio.");
               if (pcm.byteLength === 0) throw new Error("Empty Ogg audio.");
               return { audio: pcm, mime: "audio/ogg" };
+            }
+            if (encoding === "m4a") {
+              if (provider === "neon") throw new Error("Gemini takes Ogg or PCM audio.");
+              if (pcm.byteLength === 0) throw new Error("Empty M4A audio.");
+              return { audio: pcm, mime: "audio/mp4" };
             }
             if (encoding === "pcm16") {
               if (pcm.byteLength === 0 || pcm.byteLength % Int16Array.BYTES_PER_ELEMENT !== 0)
@@ -298,14 +306,17 @@ export const layer = Layer.effect(
               ),
             );
         }
-        const audio = recording.audio.slice().buffer;
+        const format = encoding === "m4a" ? "m4a" : "wav";
+        const file = new File([recording.audio.slice()], `dictation.${format}`, {
+          type: recording.mime,
+        });
         const words = yield* voice.withDictionary(options.speechCustomWords);
         const shared = { ...options, speechCustomWords: words };
         const request = HttpClientRequest.post(endpoints[provider].url).pipe(
           HttpClientRequest.bearerToken(Redacted.make(key)),
           provider === "openrouter"
-            ? openRouterBody(model!, audio, language)
-            : audioBody(provider, audio, language, shared),
+            ? openRouterBody(model!, recording.audio, language, format)
+            : audioBody(provider, file, language, shared),
         );
         const unavailable = () => new CloudSpeechError({ provider, reason: "unavailable" });
         // A catalog fetch or vault lookup may have outlived the credential it started with.

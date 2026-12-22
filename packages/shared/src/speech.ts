@@ -254,12 +254,56 @@ export function encodeSpeechWav(samples: Float32Array | { readonly s16le: Uint8A
   return new Uint8Array(buffer);
 }
 
-/** Recorder WAVs have a fixed 44-byte header and 32,000 bytes per second. */
+export function voiceM4aMode(capabilities: object | undefined) {
+  const mode = capabilities && "voiceM4a" in capabilities ? capabilities.voiceM4a : undefined;
+  return mode === "decode" || mode === "passthrough" ? mode : undefined;
+}
+
+const acceptsM4a = (driver: string | undefined) => driver === "codex" || driver === "antigravity";
+
+export interface SelectableAudioModel {
+  readonly driver: string;
+  readonly supportsAudioInput?: boolean | undefined;
+}
+
+// ACP registry agents report audio support only after their session starts.
+const needsWav = (model: SelectableAudioModel) =>
+  (model.supportsAudioInput === true || model.driver === "acpRegistry") &&
+  !acceptsM4a(model.driver);
+
+// The attachment can upload before the user switches agents. Without host conversion,
+// keep it playable by every selectable audio model.
+export function m4aRecordingName(
+  path: string,
+  driver: string | undefined,
+  durationMillis: number | undefined,
+  createdAt: number,
+  capabilities?: object,
+  selectableModels: readonly SelectableAudioModel[] = [],
+) {
+  if (
+    !path.endsWith(".m4a") ||
+    (voiceM4aMode(capabilities) !== "decode" &&
+      (!acceptsM4a(driver) || selectableModels.some(needsWav)))
+  )
+    return null;
+  const ms = Math.round(durationMillis ?? 0);
+  return Number.isSafeInteger(ms) && ms > 0 && ms < 1_000_000_000
+    ? `recording-${createdAt}-${ms}ms.m4a`
+    : null;
+}
+
+/** M4A is variable-rate. Recorder WAVs have a 44-byte header and 32,000 bytes per second. */
 export function voiceMessageDuration(file: {
   readonly name: string;
   readonly mimeType?: string | undefined;
   readonly sizeBytes: number;
 }): number | null {
+  if (file.name.endsWith(".m4a")) {
+    if (file.sizeBytes <= 0 || (file.mimeType && file.mimeType !== "audio/mp4")) return null;
+    const match = /^recording-\d{13}-([1-9]\d{0,8})ms\.m4a$/.exec(file.name);
+    return match ? Number(match[1]) / 1_000 : null;
+  }
   if (
     (file.mimeType && file.mimeType !== "audio/wav") ||
     !/^(?:Voice(?: [1-9]\d*)?|recording-\d{13})\.wav$/.test(file.name) ||
@@ -285,30 +329,42 @@ export function speechPcm16ToFloat32(bytes: Uint8Array): Uint8Array<ArrayBuffer>
 }
 
 const PCM16_FLAG = 0x8000_0000;
-const OGG_FLAG = 0x4000_0000;
+// T3 One's Ogg Opus and upstream clients' M4A share this flag; the file's own header tells them apart.
+const COMPRESSED_FLAG = 0x4000_0000;
 
-/** A recording already compressed as Ogg Opus, which the Gemini path passes through as it is. */
-export interface SpeechOgg {
-  readonly ogg: Uint8Array;
-}
+/** A recording already compressed as Ogg Opus (T3 One) or AAC in M4A (upstream's mobile app). */
+export type SpeechUpload = SpeechPcm | { readonly m4a: Uint8Array };
+export type SpeechCompressed = { readonly ogg: Uint8Array } | { readonly m4a: Uint8Array };
 
-/** What a framed request's audio is: 16 kHz samples, or an Ogg Opus file. */
-export type SpeechRequestAudioEncoding = SpeechAudioEncoding | "ogg";
+/** What a framed request's audio is: 16 kHz samples, an Ogg Opus file, or an M4A file. */
+export type SpeechRequestAudioEncoding = SpeechAudioEncoding | "ogg" | "m4a";
+
+const hasTag = (bytes: Uint8Array, at: number, tag: string) =>
+  bytes.byteLength >= at + tag.length &&
+  [...tag].every((character, index) => bytes[at + index] === character.charCodeAt(0));
 
 /**
  * Binary requests contain a four-byte JSON length, UTF-8 options, then the audio. The length's
- * top bit marks 16-bit PCM and the next one Ogg Opus, so a server that reads neither rejects the
- * request as too long rather than mishearing it.
+ * top bit marks 16-bit PCM and the next one a compressed file, so a server that reads neither
+ * rejects the request as too long rather than mishearing it.
  */
 export function encodeSpeechPcmRequest(
-  audio: SpeechPcm | SpeechOgg,
+  audio: SpeechPcm | SpeechCompressed,
   options: SpeechTranscriptionOptions,
 ): Uint8Array<ArrayBuffer> {
   const metadata = textEncoder.encode(encodeOptions(options));
   if (metadata.byteLength > SPEECH_MAX_OPTIONS_BYTES)
     throw new Error("Speech options are too large.");
-  const flag = "ogg" in audio ? OGG_FLAG : "s16le" in audio ? PCM16_FLAG : 0;
-  const bytes = "ogg" in audio ? audio.ogg : "s16le" in audio ? audio.s16le : audio;
+  const flag =
+    "ogg" in audio || "m4a" in audio ? COMPRESSED_FLAG : "s16le" in audio ? PCM16_FLAG : 0;
+  const bytes =
+    "ogg" in audio
+      ? audio.ogg
+      : "m4a" in audio
+        ? audio.m4a
+        : "s16le" in audio
+          ? audio.s16le
+          : audio;
   const body = new Uint8Array(4 + metadata.byteLength + bytes.byteLength);
   new DataView(body.buffer).setUint32(0, metadata.byteLength + flag, true);
   body.set(metadata, 4);
@@ -317,25 +373,29 @@ export function encodeSpeechPcmRequest(
 }
 
 /** Splits the framed request without widening PCM16, so WAV/PCM16 consumers avoid extra copies. */
-export function decodeSpeechPcmRequestRaw(body: Uint8Array) {
+export function decodeSpeechUpload(body: Uint8Array) {
   if (body.byteLength < 4) throw new Error("Missing speech options.");
   const header = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0, true);
-  const encoding: SpeechRequestAudioEncoding =
-    header >= PCM16_FLAG ? "pcm16" : header >= OGG_FLAG ? "ogg" : "float32";
-  const length =
-    encoding === "pcm16" ? header - PCM16_FLAG : encoding === "ogg" ? header - OGG_FLAG : header;
+  const pcm16 = header >= PCM16_FLAG;
+  const compressed = !pcm16 && header >= COMPRESSED_FLAG;
+  const length = header - (pcm16 ? PCM16_FLAG : compressed ? COMPRESSED_FLAG : 0);
   if (length > SPEECH_MAX_OPTIONS_BYTES || 4 + length >= body.byteLength)
     throw new Error("Invalid speech options length.");
   const options = decodeOptions(textDecoder.decode(body.subarray(4, 4 + length)));
   const audio = body.subarray(4 + length);
-  if (encoding === "pcm16" && audio.byteLength % 2 !== 0)
-    throw new Error("Invalid 16-bit PCM audio length.");
+  if (pcm16 && audio.byteLength % 2 !== 0) throw new Error("Invalid 16-bit PCM audio length.");
+  let encoding: SpeechRequestAudioEncoding = pcm16 ? "pcm16" : "float32";
+  if (compressed) {
+    if (hasTag(audio, 4, "ftyp")) encoding = "m4a";
+    else if (hasTag(audio, 0, "OggS")) encoding = "ogg";
+    else throw new Error("Unknown compressed audio.");
+  }
   return { audio, encoding, options };
 }
 
-/** Returns Float32 PCM, whichever samples the request carried. */
+/** Returns Float32 PCM for an uncompressed request. */
 export function decodeSpeechPcmRequest(body: Uint8Array) {
-  const { audio, encoding, options } = decodeSpeechPcmRequestRaw(body);
-  if (encoding === "ogg") throw new Error("Expected PCM audio.");
+  const { audio, encoding, options } = decodeSpeechUpload(body);
+  if (encoding === "m4a" || encoding === "ogg") throw new Error("Expected PCM audio.");
   return { pcm: encoding === "pcm16" ? speechPcm16ToFloat32(audio) : audio, options };
 }

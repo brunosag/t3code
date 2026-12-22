@@ -1270,6 +1270,8 @@ export interface DesktopBridge {
   ) => () => void;
   getWindowZoomFactor: () => number;
   resetWindowZoom: () => Promise<void>;
+  /** Whether the main window is minimized or hidden, which its page cannot see while a pop-out is open. */
+  onWindowHiddenStateChange: (listener: (hidden: boolean) => void) => () => void;
   getUpdateState: () => Promise<DesktopUpdateState>;
   /** `minimumVersion` is a track switch's checked release; nothing older is offered after. */
   setUpdateChannel: (

@@ -1,4 +1,4 @@
-import { decodeSpeechPcmRequestRaw } from "@t3tools/shared/speech";
+import { decodeSpeechUpload } from "@t3tools/shared/speech";
 import {
   CLOUD_SPEECH_CREDENTIALS,
   AuthFilesystemReadScope,
@@ -32,7 +32,7 @@ import * as CloudSpeech from "./CloudSpeech.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
 import * as SpeechService from "./SpeechService.ts";
 
-const parseAudio = Option.liftThrowable(decodeSpeechPcmRequestRaw);
+const parseAudio = Option.liftThrowable(decodeSpeechUpload);
 const isTextGenerationError = Schema.is(TextGenerationError);
 
 // The body is buffered in memory, so it keeps a bound: about 4.6 hours of 16 kHz Float32 PCM, or
@@ -252,12 +252,11 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
         Effect.fn("environment.voice.transcribe")(function* (args) {
           yield* guard(args.endpoint.identifier);
           const decoded = parseAudio(args.payload);
-          // Local models read samples; T3 One sends them those, never Ogg.
+          // Local models read samples or M4A; Ogg only ever goes to Gemini.
           if (Option.isNone(decoded) || decoded.value.encoding === "ogg")
             return yield* failEnvironmentInvalidRequest("invalid_audio");
-          const text = yield* speech
-            .transcribe(decoded.value.audio, decoded.value.options, decoded.value.encoding)
-            .pipe(mapSpeechError);
+          const { audio, encoding, options } = decoded.value;
+          const text = yield* speech.transcribe(audio, options, encoding).pipe(mapSpeechError);
           return { text };
         }),
       )
