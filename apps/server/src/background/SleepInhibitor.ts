@@ -104,6 +104,10 @@ export const run = Effect.fn("SleepInhibitor.run")(function* <E>(input: {
         case "turn-item.updated":
           if (!isBackgroundTurnItem(event.payload)) return;
           break;
+        case "node.updated":
+          // A provider-native subagent has no runs; only its root turn says when it finishes.
+          if (event.payload.kind !== "root_turn" || event.payload.runId !== null) return;
+          break;
         default:
           return;
       }

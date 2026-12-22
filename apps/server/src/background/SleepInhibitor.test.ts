@@ -187,6 +187,29 @@ describe("SleepInhibitor", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect("releases the lock when a provider-native subagent's root turn ends", () =>
+    Effect.gen(function* () {
+      const log: Array<string> = [];
+      const nodeEvent = (kind: string, runId: string | null) =>
+        ({ ...event("node.updated", "a"), payload: { kind, runId } }) as OrchestrationV2DomainEvent;
+      // The subagent's last tool call ends before its root turn does.
+      const states = [shell("a", true), shell("a", false)];
+      yield* SleepInhibitor.run({
+        initialThreads: [],
+        events: Stream.make(
+          turnItemEvent("command_execution"),
+          nodeEvent("tool_call", null),
+          nodeEvent("root_turn", "run"),
+          nodeEvent("root_turn", null),
+        ),
+        getThreadShell: () => Effect.sync(() => states.shift()!),
+        holdLock: holdLock(log),
+      });
+      expect(states).toEqual([]);
+      expect(log).toEqual(["acquire", "release"]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("does not acquire a lock for a passive pull request watch", () =>
     Effect.gen(function* () {
       const log: Array<string> = [];
