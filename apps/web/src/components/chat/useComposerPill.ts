@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { observeResize } from "../../lib/observeResize";
 
 // Text must clear the pill's room by this much to fold the card back, so a prompt at the edge
@@ -10,6 +10,8 @@ interface PillRoom {
   readonly editor: number;
   /** The surface's width at that moment, so a resize can shift the room by the same amount. */
   readonly surface: number;
+  /** The prompt wrapped in the pill, so the card must not hand the same prompt back to it. */
+  readonly wrapped: boolean;
 }
 
 /** The widest line of the prompt and whether any paragraph wraps. */
@@ -32,21 +34,34 @@ function measureFits(surface: HTMLElement, room: { current: PillRoom | null }): 
   const editor = surface.querySelector<HTMLElement>('[data-testid="composer-editor"]');
   if (!editor || surface.clientWidth === 0) return null;
   const { width, wraps } = measurePrompt(editor);
-  if (wraps || editor.children.length > 1) return false;
+  const singleLine = !wraps && editor.children.length <= 1;
   if (surface.dataset.composerPill === "true") {
     const style = getComputedStyle(editor);
+    // Recorded even when the prompt doesn't fit: a draft that opens too wide for the pill would
+    // otherwise leave the card with no room to compare against, and it would retry the pill forever.
     room.current = {
       editor:
         editor.clientWidth -
         Number.parseFloat(style.paddingLeft) -
         Number.parseFloat(style.paddingRight),
       surface: surface.clientWidth,
+      wrapped: wraps,
     };
-    return true;
+    return singleLine;
   }
-  // Never a pill yet at this width: try it, and the wrap check above folds it back if needed.
+  if (!singleLine) return false;
+  // Never a pill yet: try it, and the wrap check above folds it back if needed.
   if (room.current === null) return true;
-  const available = room.current.editor + (surface.clientWidth - room.current.surface);
+  const resized = surface.clientWidth - room.current.surface;
+  if (room.current.wrapped) {
+    // Chips can take a different width in each shape; this one is known not to fit.
+    room.current = {
+      ...room.current,
+      editor: Math.min(room.current.editor, width - resized),
+      wrapped: false,
+    };
+  }
+  const available = room.current.editor + resized;
   return width <= available - PILL_RETURN_MARGIN_PX;
 }
 
@@ -61,9 +76,10 @@ export function useComposerPill(): readonly [
   (surface: HTMLElement | null) => (() => void) | undefined,
 ] {
   const [fits, setFits] = useState(true);
+  // Outlives the observer: a re-attached ref must not forget that the prompt was refused.
+  const room = useRef<PillRoom | null>(null);
   const observeSurface = (surface: HTMLElement | null) => {
     if (!surface) return;
-    const room: { current: PillRoom | null } = { current: null };
     // One measurement per frame, after the frame's DOM writes, as useComposerMultilinePrompt does.
     let frame: number | null = null;
     const measure = () => {
