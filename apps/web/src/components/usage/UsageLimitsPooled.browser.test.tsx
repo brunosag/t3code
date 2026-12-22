@@ -263,7 +263,7 @@ describe("UsageLimitsPooled overview", () => {
               label: "Full reset",
               description: "Clears every limit.",
               availableCount: 1,
-              expiries: [at(9 * DAY)],
+              expiresAt: at(9 * DAY),
               refills: ["seven_day"],
             },
             {
@@ -271,7 +271,7 @@ describe("UsageLimitsPooled overview", () => {
               label: "Fable reset",
               description: "Clears the Fable limit.",
               availableCount: 1,
-              expiries: [at(98 * DAY)],
+              expiresAt: at(98 * DAY),
               refills: ["seven_day_fable"],
             },
           ],
@@ -295,13 +295,12 @@ describe("UsageLimitsPooled overview", () => {
     await expect
       .element(screen.getByRole("img", { name: /: 14% left, .*resets in 1h 40m$/ }))
       .toBeVisible();
-    await expect.element(screen.getByText("Fable", { exact: true })).not.toBeInTheDocument();
-    await expect.element(screen.getByText("Session", { exact: true })).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("img", { name: /^Fable/ })).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("img", { name: /^Session/ })).not.toBeInTheDocument();
 
     await screen.rerender(
       <UsageLimitsPooled presentations={presentationsWith(claude(95))} now={now} view="overview" />,
     );
-    await expect.element(screen.getByText("Session", { exact: true })).toBeVisible();
     await expect.element(screen.getByRole("img", { name: /^Session: 5% left/ })).toBeVisible();
   });
 
@@ -311,9 +310,9 @@ describe("UsageLimitsPooled overview", () => {
       <UsageLimitsPooled presentations={presentationsWith(claude(2))} now={now} view="overview" />,
     );
     await userEvent.click(screen.getByRole("button", { name: /^Claude: 14% left/ }));
-    await expect.element(page.getByText("98% left")).toBeVisible();
-    await expect.element(page.getByText("expires in 9d")).toBeVisible();
-    await expect.element(page.getByText("expires in 98d")).toBeVisible();
+    await expect.element(page.getByText("98%", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Expires in 9d 0h")).toBeVisible();
+    await expect.element(page.getByText("Expires in 98d 0h")).toBeVisible();
 
     await userEvent.click(page.getByRole("button", { name: "Use", exact: true }).first());
     await expect.element(page.getByText("Use a full reset?")).toBeVisible();

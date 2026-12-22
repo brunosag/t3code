@@ -4318,6 +4318,8 @@ const layerWsRpc = (
             usageLimitSources.setAccountDisabled(input),
           [WS_METHODS.usageLimitSourceSetRouteByReset]: (input) =>
             usageLimitSources.setRouteByReset(input),
+          [WS_METHODS.usageLimitSourceSetPaceToReset]: (input) =>
+            usageLimitSources.setPaceToReset(input),
           [WS_METHODS.providerAuthStart]: (input) => providerAuth.start(input, currentSessionId),
           [WS_METHODS.providerAuthRespond]: (input) =>
             Effect.annotateCurrentSpan({ instanceId: input.instanceId }).pipe(

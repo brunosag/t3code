@@ -31,6 +31,7 @@ import type {
 
 import * as DateTime from "effect/DateTime";
 import { detectColabEvents, mergeColabUsageSnapshots } from "./colabUsage.ts";
+import { bankedResetWindow, type LimitWindow, paceSpan, withPaceUntil } from "./usageLimits.ts";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -148,6 +149,8 @@ interface PooledWindow {
   readonly usedPercent: number;
   readonly remainingPercent: number;
   readonly resetsAtMs: number | null;
+  /** The banked reset expiry the pace aims at, when it comes before any reset. */
+  readonly paceUntilMs?: number;
   readonly paceRemainingPercent: number | null;
   readonly windowMs: number | null;
 }
@@ -174,6 +177,7 @@ interface AccountEntry {
   readonly instanceId: string | null;
   readonly limits: ServerProviderUsageLimits;
   readonly stale: boolean;
+  readonly paceToReset: boolean;
 }
 
 export interface BuildUsagePageInput {
@@ -358,14 +362,18 @@ function poolWindows(
     let timedWeight = 0;
     let elapsedSum = 0;
     let windowMsSum = 0;
+    let paceUntilMs = Infinity;
     for (let i = 0; i < members.length; i++) {
       const m = members[i]!;
       const w = weights[i]!;
-      const durMins = m.win.windowDurationMins;
-      const resetMs = m.resetsAtMs;
-      if (durMins !== undefined && durMins > 0 && resetMs !== null) {
-        const lengthMs = durMins * 60_000;
-        const elapsed = Math.max(0, Math.min(1, (lengthMs - (resetMs - nowMs)) / lengthMs));
+      const win: LimitWindow = m.account.paceToReset
+        ? withPaceUntil(m.account.limits, m.win, nowMs)
+        : m.win;
+      const span = paceSpan(win);
+      paceUntilMs = Math.min(paceUntilMs, win.paceUntil ?? Infinity);
+      if (span) {
+        const lengthMs = span.to - span.from;
+        const elapsed = Math.max(0, Math.min(1, (nowMs - span.from) / lengthMs));
         timedWeight += w;
         elapsedSum += w * elapsed;
         windowMsSum += w * lengthMs;
@@ -390,6 +398,7 @@ function poolWindows(
       usedPercent: used,
       remainingPercent: remaining,
       resetsAtMs: soonestReset?.resetsAtMs ?? null,
+      ...(paceUntilMs < (soonestReset?.resetsAtMs ?? -Infinity) ? { paceUntilMs } : {}),
       paceRemainingPercent: paceRemaining,
       windowMs,
     });
@@ -470,11 +479,6 @@ function bankedByWindow(
     if (!credits || credits.availableCount <= 0) continue;
     const windows = acc.limits.windows;
     if (windows.length === 0) continue;
-    const fallback =
-      windows.find((w) => w.kind === "weekly") ??
-      windows.reduce((best, w) =>
-        (WINDOW_KIND_ORDER[w.kind] ?? 99) > (WINDOW_KIND_ORDER[best.kind] ?? 99) ? w : best,
-      );
     const pooledFor = (w: ServerProviderUsageWindow): string | null =>
       (
         pooled.find((p) => p.id === w.id) ??
@@ -482,7 +486,7 @@ function bankedByWindow(
       )?.id ?? null;
 
     if (!credits.options || credits.options.length === 0) {
-      const id = pooledFor(fallback);
+      const id = pooledFor(bankedResetWindow(windows, undefined)!);
       if (id) {
         placed.push({
           windowId: id,
@@ -493,11 +497,7 @@ function bankedByWindow(
     } else {
       for (const o of credits.options) {
         if (o.availableCount <= 0) continue;
-        const target =
-          (o.refills ?? [])
-            .map((rid) => windows.find((w) => w.id === rid))
-            .find((w): w is ServerProviderUsageWindow => w !== undefined) ?? fallback;
-        const id = pooledFor(target);
+        const id = pooledFor(bankedResetWindow(windows, o.refills)!);
         if (id) {
           placed.push({
             windowId: id,
@@ -591,6 +591,7 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
         instanceId: p.instanceId,
         limits: ul,
         stale: false,
+        paceToReset: false,
       });
     }
   }
@@ -627,6 +628,7 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
           instanceId: existing?.instanceId ?? null,
           limits: ul,
           stale: accCheckedMs < srcCheckedMs,
+          paceToReset: acc.paceToReset === true,
         });
       }
     }
@@ -718,6 +720,10 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
           remainingPercent: Math.max(0, Math.min(100, Math.round(100 - w.usedPercent))),
         })),
         bankedOptions,
+        ...(acc.sourceId !== null &&
+        acc.limits.windows.some((w) => withPaceUntil(acc.limits, w, nowMs).paceUntil !== undefined)
+          ? { paceToReset: acc.paceToReset }
+          : {}),
       };
     });
 
@@ -752,6 +758,9 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
     const leadA11y = [
       `${displayName}: ${lead.remainingPercent}% left`,
       leadStanding ? paceStandingText(leadStanding) : null,
+      lead.paceUntilMs !== undefined
+        ? `banked reset expires in ${formatResetCountdown(lead.paceUntilMs, nowMs)}`
+        : null,
       leadResetText ? `resets in ${leadResetText}` : null,
     ]
       .filter(Boolean)
@@ -764,7 +773,8 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
       standing: leadStanding && !leadStanding.out ? leadStanding.pace : null,
       note: leadNote,
       noteTone: leadStanding?.pace === "ahead" ? "spent" : "base",
-      resetsAtMs: lead.resetsAtMs,
+      resetsAtMs: lead.paceUntilMs ?? lead.resetsAtMs,
+      ...(lead.paceUntilMs !== undefined ? { countsToExpiry: true } : {}),
       accessibilityLabel: leadA11y,
     };
 

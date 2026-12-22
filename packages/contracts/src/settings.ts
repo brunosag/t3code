@@ -1094,6 +1094,8 @@ export const UsageLimitSourceConfig = Schema.Struct({
   accounts: Schema.optional(Schema.Record(TrimmedNonEmptyString, UsageLimitSourceAccountProfile)),
   /** Providers whose logins the server keeps routed in order of their longest limit's reset, soonest first. */
   routeByReset: Schema.optional(Schema.Array(ProviderDriverKind)),
+  /** Logins whose even pace aims at their banked reset's expiry when it comes before the limit's reset. */
+  paceToReset: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
 });
 export type UsageLimitSourceConfig = typeof UsageLimitSourceConfig.Type;
 

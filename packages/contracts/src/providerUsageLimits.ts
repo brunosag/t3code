@@ -118,6 +118,8 @@ export const UsageLimitSourceAccount = Schema.Struct({
   /** The models the hub routes to this account. */
   models: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   usageLimits: ServerProviderUsageLimits,
+  /** Even pace aims at a banked reset's expiry instead of the limit's own reset, when it comes first. */
+  paceToReset: Schema.optional(Schema.Boolean),
 });
 export type UsageLimitSourceAccount = typeof UsageLimitSourceAccount.Type;
 
@@ -185,6 +187,13 @@ export const UsageLimitSourceSetRouteByResetInput = Schema.Struct({
   enabled: Schema.Boolean,
 });
 export type UsageLimitSourceSetRouteByResetInput = typeof UsageLimitSourceSetRouteByResetInput.Type;
+
+export const UsageLimitSourceSetPaceToResetInput = Schema.Struct({
+  sourceId: UsageLimitSourceId,
+  accountId: TrimmedNonEmptyString,
+  enabled: Schema.Boolean,
+});
+export type UsageLimitSourceSetPaceToResetInput = typeof UsageLimitSourceSetPaceToResetInput.Type;
 
 export const UsageLimitSourceSetAccountDisabledInput = Schema.Struct({
   sourceId: UsageLimitSourceId,

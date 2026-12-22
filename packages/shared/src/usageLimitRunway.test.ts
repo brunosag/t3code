@@ -51,6 +51,20 @@ describe("limitRunway", () => {
     expect(runway?.out).toBeNull();
   });
 
+  it("plans to spend a paced window by its banked reset's expiry, then to its own reset", () => {
+    const { window } = weekly(20, 5 * DAY);
+    const runway = limitRunway(
+      { members: [{ window: { ...window, paceUntil: now + 2 * DAY } }] },
+      now,
+    );
+    expect(runway?.safe?.perDay).toBeCloseTo(40, 3);
+    expect(runway?.safe?.until).toBe(now + 2 * DAY);
+    expect(runway?.refills.map(({ at, banked }) => [at, banked])).toEqual([
+      [now + 2 * DAY, true],
+      [now + 5 * DAY, false],
+    ]);
+  });
+
   it("reads the last day's burn across a reset", () => {
     // A reset 11.5 hours ago, between the readings for 13:00 and 14:00 hours back.
     const a = [...Array.from({ length: 36 }, () => 90), ...Array.from({ length: 12 }, () => 5)];

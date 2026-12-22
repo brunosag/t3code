@@ -1,11 +1,11 @@
 import type { ServerProviderUsageWindow } from "@t3tools/contracts";
 
-import type { LimitPace } from "./usageLimits.ts";
+import type { LimitPace, LimitWindow } from "./usageLimits.ts";
 
 /** The pool's accounts, each through its own reading of the window. */
 interface Pool {
   readonly members: ReadonlyArray<{
-    readonly window: ServerProviderUsageWindow;
+    readonly window: LimitWindow;
     /** Part of the pool's quota; equal parts when omitted. */
     readonly share?: number;
   }>;
@@ -43,7 +43,12 @@ export interface LimitRunway {
   readonly past: ReadonlyArray<readonly RunwayPoint[]>;
   /** Balance ahead at the current burn; at the safe pace while the burn is unknown, or with no more use without a pace. */
   readonly projection: readonly RunwayPoint[];
-  readonly refills: ReadonlyArray<{ readonly at: number; readonly percent: number }>;
+  readonly refills: ReadonlyArray<{
+    readonly at: number;
+    readonly percent: number;
+    /** Comes from using a banked reset before it expires, not from the limit's own reset. */
+    readonly banked: boolean;
+  }>;
   /** The first stretch the current burn leaves nothing; null while the burn is unknown. */
   readonly out: { readonly at: number; readonly until: number } | null;
   /**
@@ -60,6 +65,8 @@ export interface LimitRunway {
 interface Account {
   balance: number;
   reset: number;
+  /** The limit's own reset, while `reset` is the expiry of a banked one the pace plans to use. */
+  ownReset: number | null;
   readonly period: number;
   readonly cap: number;
 }
@@ -76,7 +83,13 @@ function accountsOf(pool: Pool, now: number): Account[] | null {
     const cap = 100 * shareOf(pool, member);
     if (blocked(window)) {
       const reset = window.resetsAt ? Date.parse(window.resetsAt) : Infinity;
-      accounts.push({ balance: 0, reset: reset > now ? reset : Infinity, period: Infinity, cap });
+      accounts.push({
+        balance: 0,
+        reset: reset > now ? reset : Infinity,
+        ownReset: null,
+        period: Infinity,
+        cap,
+      });
       continue;
     }
     const period = (window.windowDurationMins ?? 0) * MINUTE;
@@ -88,9 +101,11 @@ function accountsOf(pool: Pool, now: number): Account[] | null {
     if (period <= 0 || Number.isNaN(reset)) return null;
     // A reading taken before its own reset means the window has since refilled.
     const missed = reset > now ? 0 : Math.floor((now - reset) / period) + 1;
+    const planned = missed === 0 ? window.paceUntil : undefined;
     accounts.push({
       balance: missed > 0 ? cap : ((100 - window.usedPercent) / 100) * cap,
-      reset: reset + missed * period,
+      reset: planned ?? reset + missed * period,
+      ownReset: planned === undefined ? null : reset,
       period,
       cap,
     });
@@ -104,7 +119,7 @@ function simulate(start: readonly Account[], perDay: number, now: number, end: n
   const total = () => accounts.reduce((sum, account) => sum + account.balance, 0);
   const perMs = perDay / DAY;
   const points: RunwayPoint[] = [{ at: now, remaining: total() }];
-  const refills: Array<{ at: number; percent: number }> = [];
+  const refills: Array<{ at: number; percent: number; banked: boolean }> = [];
   let out: { at: number; until: number } | null = null;
   let t = now;
   while (t < end) {
@@ -122,14 +137,17 @@ function simulate(start: readonly Account[], perDay: number, now: number, end: n
     points.push({ at: t, remaining: total() });
     if (t !== nextReset) continue;
     let restored = 0;
+    let banked = false;
     for (const account of accounts) {
       if (account.reset !== t) continue;
       restored += account.cap - account.balance;
       account.balance = account.cap;
-      account.reset += account.period;
+      banked ||= account.ownReset !== null;
+      account.reset = account.ownReset ?? account.reset + account.period;
+      account.ownReset = null;
     }
     if (restored > EPSILON) {
-      refills.push({ at: t, percent: restored });
+      refills.push({ at: t, percent: restored, banked });
       points.push({ at: t, remaining: total() });
     }
   }

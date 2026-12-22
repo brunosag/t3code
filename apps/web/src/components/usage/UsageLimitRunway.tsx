@@ -2,7 +2,7 @@ import type { LimitRunway, RunwayPoint } from "@t3tools/shared/usageLimitRunway"
 import type { LimitPoolWindow } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import type { TimestampFormat } from "@t3tools/contracts";
-import { RotateCwIcon } from "lucide-react";
+import { RotateCwIcon, TicketIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
@@ -360,13 +360,14 @@ function RunwayChart({
           <span
             key={refill.at}
             className={cn(
-              "absolute -translate-y-full pb-1 text-2xs whitespace-nowrap text-muted-foreground",
+              "absolute inline-flex -translate-y-full items-center gap-1 pb-1 text-2xs whitespace-nowrap text-muted-foreground",
               // Near an edge the label hugs it instead of spilling past the chart.
               x(refill.at) > 94 ? "-translate-x-full" : x(refill.at) < 6 ? "" : "-translate-x-1/2",
             )}
             style={{ left: `${x(refill.at)}%`, top: `${y(refill.top)}%` }}
           >
-            +{Math.round(refill.percent)}%
+            {refill.banked ? <TicketIcon aria-hidden className="size-3" /> : null}+
+            {Math.round(refill.percent)}%
           </span>
         ))}
       </div>

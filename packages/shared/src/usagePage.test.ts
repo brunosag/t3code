@@ -161,6 +161,83 @@ describe("buildUsagePage", () => {
     expect(row.inlineSessions[0]!.banked?.count).toBe(1);
   });
 
+  it("paces a limit to its banked reset's expiry for a login set to, while that comes first", () => {
+    const now = at("2026-12-22T15:47:00Z");
+    const page = (paceToReset: boolean, expiresAt: string) =>
+      buildUsagePage({
+        nowMs: now,
+        environments: [
+          {
+            envKey: "vps",
+            providers: [],
+            usageLimitSources: [
+              {
+                id: "hub",
+                checkedAt: isoAt(now),
+                accounts: [
+                  {
+                    id: "team.json",
+                    driver: ProviderDriverKind.make("claudeAgent"),
+                    email: "me@example.com",
+                    ...(paceToReset ? { paceToReset } : {}),
+                    usageLimits: {
+                      checkedAt: isoAt(now),
+                      windows: [
+                        {
+                          id: "seven_day",
+                          kind: "weekly",
+                          label: "Weekly",
+                          usedPercent: 40,
+                          windowDurationMins: 7 * 24 * 60,
+                          resetsAt: "2026-12-26T15:47:00Z",
+                        },
+                      ],
+                      resetCredits: {
+                        availableCount: 1,
+                        options: [
+                          {
+                            creditId: "full",
+                            label: "Full reset",
+                            description: "Refills your 5-hour and weekly limits.",
+                            availableCount: 1,
+                            expiresAt,
+                            refills: ["seven_day", "five_hour"],
+                          },
+                        ],
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }).rows[0]!;
+    const setting = (row: ReturnType<typeof page>) =>
+      row.detail.kind === "provider" ? row.detail.accounts[0]!.paceToReset : null;
+
+    // Three days into the week; the reset is lost in one more, so a quarter should be left, not 57%.
+    const soon = "2026-12-23T15:47:00Z";
+    const paced = page(true, soon);
+    expect(paced.lead).toMatchObject({
+      pace: 0.25,
+      standing: "under",
+      resetsAtMs: at(soon),
+      countsToExpiry: true,
+    });
+    expect(setting(paced)).toBe(true);
+
+    const usual = page(false, soon);
+    expect(usual.lead).toMatchObject({ pace: 0.57, resetsAtMs: at("2026-12-26T15:47:00Z") });
+    expect(usual.lead?.countsToExpiry).toBeUndefined();
+    expect(setting(usual)).toBe(false);
+
+    // One that outlasts the week leaves the weekly pace alone and offers no switch.
+    const later = page(true, "2026-12-30T15:47:00Z");
+    expect(later.lead?.pace).toBe(0.57);
+    expect(setting(later)).toBeUndefined();
+  });
+
   it("models Colab as a bank of held grants with a booked downgrade affecting only future grants", () => {
     const t0 = at("2026-10-01T12:00:00Z");
     const colab: ColabUsageSnapshot = {

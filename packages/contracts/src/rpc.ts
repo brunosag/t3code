@@ -467,6 +467,7 @@ import {
   ProviderConsumeResetCreditResult,
   UsageLimitSourceSetAccountOrderInput,
   UsageLimitSourceSetAccountDisabledInput,
+  UsageLimitSourceSetPaceToResetInput,
   UsageLimitSourceSetRouteByResetInput,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
@@ -619,6 +620,7 @@ export const WS_METHODS = {
   usageLimitSourceSetAccountOrder: "usageLimitSource.setAccountOrder",
   usageLimitSourceSetAccountDisabled: "usageLimitSource.setAccountDisabled",
   usageLimitSourceSetRouteByReset: "usageLimitSource.setRouteByReset",
+  usageLimitSourceSetPaceToReset: "usageLimitSource.setPaceToReset",
   providerAuthComplete: "provider.auth.complete",
   chatGptReconnectProfile: "provider.chatgpt.reconnect-profile",
   chatGptImportProfile: "provider.chatgpt.import-profile",
@@ -994,6 +996,11 @@ const WsUsageLimitSourceSetAccountDisabledRpc = Rpc.make(
 
 const WsUsageLimitSourceSetRouteByResetRpc = Rpc.make(WS_METHODS.usageLimitSourceSetRouteByReset, {
   payload: UsageLimitSourceSetRouteByResetInput,
+  error: Schema.Union([UsageLimitSourceError, EnvironmentAuthorizationError]),
+});
+
+const WsUsageLimitSourceSetPaceToResetRpc = Rpc.make(WS_METHODS.usageLimitSourceSetPaceToReset, {
+  payload: UsageLimitSourceSetPaceToResetInput,
   error: Schema.Union([UsageLimitSourceError, EnvironmentAuthorizationError]),
 });
 
@@ -2957,6 +2964,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsUsageLimitSourceSetAccountOrderRpc,
   WsUsageLimitSourceSetAccountDisabledRpc,
   WsUsageLimitSourceSetRouteByResetRpc,
+  WsUsageLimitSourceSetPaceToResetRpc,
   WsProviderAuthStartRpc,
   WsProviderAuthCompleteRpc,
   WsChatGptReconnectProfileRpc,

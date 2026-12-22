@@ -5,6 +5,7 @@ import {
   type UsageLimitSourceConsumeResetCreditInput,
   type UsageLimitSourceSetAccountOrderInput,
   type UsageLimitSourceSetAccountDisabledInput,
+  type UsageLimitSourceSetPaceToResetInput,
   type UsageLimitSourceSetRouteByResetInput,
   type UsageLimitSourceAccount,
   type ProviderConsumeResetCreditResult,
@@ -86,6 +87,10 @@ export class UsageLimitSources extends Context.Service<
     readonly setRouteByReset: (
       input: UsageLimitSourceSetRouteByResetInput,
     ) => Effect.Effect<void, UsageLimitSourceError>;
+    /** Aims a login's even pace at its banked reset's expiry instead of the limit's own reset. */
+    readonly setPaceToReset: (
+      input: UsageLimitSourceSetPaceToResetInput,
+    ) => Effect.Effect<void, UsageLimitSourceError>;
     /** When a hub that refused a Claude model on every credential can route it again. */
     readonly claudeCooldownResetAt: (model: string) => Effect.Effect<string | undefined>;
     /** Claude offers reset grants only to a recent Claude Code, so hub reads present the newest installed. */
@@ -144,6 +149,14 @@ function watchedUsageLimitSettings(
   return {
     usageLimitSources: settings.usageLimitSources,
     ...(hasEnabledSecretSource ? { secretProviders: settings.secretProviders } : {}),
+  };
+}
+
+/** What the settings say about one hub login, laid over the hub's own report of it. */
+function savedAccountFields(config: UsageLimitSourceConfig, accountId: string) {
+  return {
+    ...config.accounts?.[accountId],
+    ...(config.paceToReset?.includes(accountId) ? { paceToReset: true } : {}),
   };
 }
 
@@ -360,7 +373,7 @@ export const make = Effect.gen(function* () {
                 usageLimits: kept.usageLimits,
               }
             : {}),
-          ...config.accounts?.[account.id],
+          ...savedAccountFields(config, account.id),
         };
       }),
     });
@@ -458,6 +471,18 @@ export const make = Effect.gen(function* () {
     );
   }, refreshLock.withPermits(1));
 
+  const saveHub = Effect.fn("UsageLimitSources.saveHub")(function* (
+    sourceId: UsageLimitSourceId,
+    config: UsageLimitSourceConfig,
+  ) {
+    yield* settingsService.updateSettings({ usageLimitSources: { [sourceId]: config } }).pipe(
+      Effect.tapError((cause) => Effect.logWarning("Could not save the hub setting.", { cause })),
+      Effect.mapError(
+        () => new UsageLimitSourceError({ detail: "Could not save the hub setting." }),
+      ),
+    );
+  });
+
   const setRouteByReset = Effect.fn("UsageLimitSources.setRouteByReset")(function* (
     input: UsageLimitSourceSetRouteByResetInput,
   ) {
@@ -467,20 +492,7 @@ export const make = Effect.gen(function* () {
       ...(input.enabled ? [input.driver] : []),
     ];
     const { routeByReset: _previous, ...rest } = config;
-    yield* settingsService
-      .updateSettings({
-        usageLimitSources: {
-          [input.sourceId]: drivers.length > 0 ? { ...rest, routeByReset: drivers } : rest,
-        },
-      })
-      .pipe(
-        Effect.tapError((cause) =>
-          Effect.logWarning("Could not save the hub routing setting.", { cause }),
-        ),
-        Effect.mapError(
-          () => new UsageLimitSourceError({ detail: "Could not save the hub setting." }),
-        ),
-      );
+    yield* saveHub(input.sourceId, drivers.length > 0 ? { ...rest, routeByReset: drivers } : rest);
     const previous = yield* Ref.get(stateRef);
     const next = yield* Effect.forEach(previous, (source) => {
       if (source.id !== input.sourceId) return Effect.succeed(source);
@@ -490,12 +502,42 @@ export const make = Effect.gen(function* () {
     yield* publish(next);
   }, refreshLock.withPermits(1));
 
+  const setPaceToReset = Effect.fn("UsageLimitSources.setPaceToReset")(function* (
+    input: UsageLimitSourceSetPaceToResetInput,
+  ) {
+    const { config } = yield* enabledHub(input.sourceId);
+    const { paceToReset: saved = [], ...rest } = config;
+    const accountIds = [
+      ...saved.filter((id) => id !== input.accountId),
+      ...(input.enabled ? [input.accountId] : []),
+    ];
+    yield* saveHub(
+      input.sourceId,
+      accountIds.length > 0 ? { ...rest, paceToReset: accountIds } : rest,
+    );
+    const previous = yield* Ref.get(stateRef);
+    yield* publish(
+      previous.map((source) =>
+        source.id === input.sourceId
+          ? {
+              ...source,
+              accounts: source.accounts.map((account) => {
+                if (account.id !== input.accountId) return account;
+                const { paceToReset: _shown, ...shown } = account;
+                return input.enabled ? { ...shown, paceToReset: true } : shown;
+              }),
+            }
+          : source,
+      ),
+    );
+  }, refreshLock.withPermits(1));
+
   const setAccountDisabled = Effect.fn("UsageLimitSources.setAccountDisabled")(function* (
     input: UsageLimitSourceSetAccountDisabledInput,
   ) {
     const { config, hub } = yield* enabledHub(input.sourceId);
     const account = yield* api.setAccountDisabled(hub, input.accountId, input.disabled);
-    const labeled = { ...account, ...config.accounts?.[account.id] };
+    const labeled = { ...account, ...savedAccountFields(config, account.id) };
     const previous = yield* Ref.get(stateRef);
     yield* publish(
       previous.map((source) =>
@@ -617,6 +659,7 @@ export const make = Effect.gen(function* () {
     setAccountOrder,
     setAccountDisabled,
     setRouteByReset,
+    setPaceToReset,
     claudeCooldownResetAt,
     reportClaudeVersion,
     refresh,

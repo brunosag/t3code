@@ -267,6 +267,28 @@ it.effect("labels hub accounts with their saved name and image and republishes c
       { id: "named.json", name: "Work", disabled: true },
       { id: "plain.json", name: undefined, disabled: undefined },
     ]);
+    const pace = (enabled: boolean) =>
+      sources
+        .setPaceToReset({
+          sourceId: UsageLimitSourceId.make("hub"),
+          accountId: "named.json",
+          enabled,
+        })
+        .pipe(
+          Effect.andThen(sources.refresh),
+          Effect.andThen(sources.current),
+          Effect.map(([source]) =>
+            source?.accounts.map(({ name, paceToReset }) => [name, paceToReset]),
+          ),
+        );
+    expect(yield* pace(true)).toEqual([
+      ["Work", true],
+      [undefined, undefined],
+    ]);
+    expect(yield* pace(false)).toEqual([
+      ["Work", undefined],
+      [undefined, undefined],
+    ]);
   }).pipe(
     Effect.provide([
       literalSecrets,
@@ -884,6 +906,7 @@ it.effect("the reset fallback refreshes its hub, and a stalled hub cannot hold t
                 setAccountOrder: () => Effect.void,
                 setAccountDisabled: () => Effect.void,
                 setRouteByReset: () => Effect.void,
+                setPaceToReset: () => Effect.void,
                 claudeCooldownResetAt: () => Effect.undefined,
                 reportClaudeVersion: () => Effect.void,
               }),

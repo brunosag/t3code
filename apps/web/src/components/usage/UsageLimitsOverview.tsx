@@ -44,7 +44,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { AccountChip } from "./AccountChip";
-import { expiresSoon } from "./BankedResets";
+import { expiresSoon, PaceToResetSwitch } from "./BankedResets";
 import { ColabPlanForm } from "./ColabUsageSection";
 import { RESET_OUTCOME_TEXT } from "./UsageLimits";
 
@@ -463,7 +463,11 @@ function SharedPaceBar({
           className="relative h-4 text-2xs whitespace-nowrap text-muted-foreground tabular-nums"
         >
           <span className="absolute top-0 inline-flex items-center gap-1" style={countdownPosStyle}>
-            <RotateCwIcon className="size-2.5 shrink-0" />
+            {bar.countsToExpiry ? (
+              <TicketIcon className="size-3 shrink-0" />
+            ) : (
+              <RotateCwIcon className="size-2.5 shrink-0" />
+            )}
             {countdownText}
           </span>
         </div>
@@ -655,6 +659,13 @@ function AccountDetailRow({
           </div>
         );
       })}
+      {account.paceToReset !== undefined && account.accountId !== null ? (
+        <PaceToResetSwitch
+          accountId={account.accountId}
+          checked={account.paceToReset}
+          className="ps-2.5 pe-1.5"
+        />
+      ) : null}
     </div>
   );
 }

@@ -1894,6 +1894,15 @@ export function createServerEnvironmentAtoms<R, E>(
           JSON.stringify([environmentId, input.sourceId, input.driver]),
       },
     }),
+    setUsageLimitSourcePaceToReset: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:set-usage-limit-source-pace-to-reset",
+      tag: WS_METHODS.usageLimitSourceSetPaceToReset,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.sourceId, input.accountId]),
+      },
+    }),
     updateColabUsageConfig: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:update-colab-usage-config",
       tag: WS_METHODS.serverUpdateColabUsageConfig,

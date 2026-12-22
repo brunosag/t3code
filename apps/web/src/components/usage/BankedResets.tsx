@@ -5,16 +5,19 @@ import {
   formatExpiryDate,
   RESET_EXPIRY_SOON_MS,
 } from "@t3tools/shared/usageLimits";
+import { useAtomValue } from "@effect/atom-react";
 import { useMessages } from "gt-react";
 import { TicketIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
+import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { AccountChip } from "./AccountChip";
 import { RESET_OUTCOME_TEXT } from "./UsageLimits";
@@ -49,6 +52,47 @@ export function useRedeemBankedReset(environmentId: EnvironmentId) {
     });
   };
   return { canManage, busy, redeem };
+}
+
+/** Aims a hub login's pace at its banked reset's expiry instead of the limit's own reset. */
+export function PaceToResetSwitch({
+  accountId,
+  checked,
+  className,
+}: {
+  readonly accountId: string;
+  readonly checked: boolean;
+  readonly className?: string;
+}) {
+  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+  const setPaceToReset = useAtomCommand(
+    serverEnvironment.setUsageLimitSourcePaceToReset,
+    "Change usage pace",
+  );
+  // Each server keeps its own copy of the hub's settings and the freshest reading shows, so all change together.
+  const holders = [...presentations].flatMap(([environmentId, { serverConfig }]) =>
+    (serverConfig?.usageLimitSources ?? [])
+      .filter((source) => source.accounts.some((account) => account.id === accountId))
+      .map((source) => ({ environmentId, sourceId: source.id })),
+  );
+  const writable = holders.filter(({ environmentId }) =>
+    readEnvironmentScope(environmentId, AuthProvidersManageScope),
+  );
+  return (
+    <label className={cn("flex cursor-pointer items-center gap-3 text-xs", className)}>
+      <span className="min-w-0 flex-1 text-foreground">Pace to use it before it expires</span>
+      <Switch
+        size="sm"
+        checked={checked}
+        disabled={writable.length === 0}
+        onCheckedChange={(enabled) => {
+          for (const { environmentId, sourceId } of writable) {
+            void setPaceToReset({ environmentId, input: { sourceId, accountId, enabled } });
+          }
+        }}
+      />
+    </label>
+  );
 }
 
 /** A banked count beside its ticket, faint until one of them is about to expire. */
@@ -175,6 +219,13 @@ export function BankedResetButton({
             </li>
           ))}
         </ul>
+        {reset.pacing !== undefined && "accountId" in reset.input ? (
+          <PaceToResetSwitch
+            accountId={reset.input.accountId}
+            checked={reset.pacing}
+            className="mt-4"
+          />
+        ) : null}
         <div className="mt-4 flex justify-end gap-2">
           <PopoverClose render={<Button size="sm" variant="outline" />}>Cancel</PopoverClose>
           <Button

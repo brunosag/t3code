@@ -50,6 +50,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.usageLimitSourceSetAccountOrder]: "provider",
   [WS_METHODS.usageLimitSourceSetAccountDisabled]: "provider",
   [WS_METHODS.usageLimitSourceSetRouteByReset]: "provider",
+  [WS_METHODS.usageLimitSourceSetPaceToReset]: "provider",
   [WS_METHODS.providerAuthComplete]: "provider",
   [WS_METHODS.providerMcpSignInStart]: "provider",
   [WS_METHODS.providerMcpSignInComplete]: "provider",

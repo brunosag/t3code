@@ -30,6 +30,8 @@ export const UsagePaceBar = Schema.Struct({
   capNote: Schema.optional(Schema.String),
   /** Epoch ms for the live ticking countdown under the pace tick (or bar end when no tick). */
   resetsAtMs: Schema.NullOr(Schema.Finite),
+  /** `resetsAtMs` is the expiry of the banked reset the pace aims at, not the limit's own reset. */
+  countsToExpiry: Schema.optional(Schema.Boolean),
   /** Optional bank cells replacing the single continuous fill. */
   cells: Schema.optional(Schema.Array(UsagePaceBarCell)),
   /** Brand color override (e.g. red for charged spend between credits). */
@@ -95,6 +97,8 @@ export const UsageDetailAccount = Schema.Struct({
   instanceId: Schema.NullOr(Schema.String),
   windows: Schema.Array(UsageDetailAccountWindow),
   bankedOptions: Schema.Array(UsageDetailBankedOption),
+  /** Whether pace aims at a banked reset's expiry; absent where none expires before its limit resets. */
+  paceToReset: Schema.optional(Schema.Boolean),
 });
 export type UsageDetailAccount = typeof UsageDetailAccount.Type;
 
