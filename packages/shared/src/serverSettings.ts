@@ -675,6 +675,9 @@ export function applyServerSettingsPatch(
     ...(patch.textGenerationFallbackModelSelection !== undefined
       ? { textGenerationFallbackModelSelection: patch.textGenerationFallbackModelSelection }
       : {}),
+    ...(patch.sideChatModelSelection !== undefined
+      ? { sideChatModelSelection: patch.sideChatModelSelection }
+      : {}),
     ...(patch.speechPostProcessingModelSelection !== undefined
       ? { speechPostProcessingModelSelection: patch.speechPostProcessingModelSelection }
       : {}),

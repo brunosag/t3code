@@ -94,7 +94,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const setComposerDraftModelSelection = useComposerDraftStore((store) => store.setModelSelection);
   const setComposerDraftRuntimeMode = useComposerDraftStore((store) => store.setRuntimeMode);
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
-  const applyThreadModelPick = useApplyThreadModelPick();
+  const applyThreadModelPick = useApplyThreadModelPick(environmentId);
 
   const handleRuntimeModeChange = (mode: RuntimeMode) => {
     if (mode === runtimeMode) return;

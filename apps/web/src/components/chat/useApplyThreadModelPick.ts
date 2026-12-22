@@ -7,15 +7,22 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import { useContext } from "react";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
+import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { readEnvironmentScope } from "../../state/session";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
-/** Sets an existing thread's composer pick on the thread, so any next turn runs on it. */
-export function useApplyThreadModelPick() {
+/**
+ * Sets an existing thread's composer pick on the thread, so any next turn runs on it. A pick made
+ * in a side chat is also what the next side chat starts with.
+ */
+export function useApplyThreadModelPick(environmentId: EnvironmentId) {
+  const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const m = useMessages();
   const registry = useContext(RegistryContext);
   const setModelSelection = useOrchestrationCommand(threadEnvironment.setModelSelection, {
@@ -29,6 +36,12 @@ export function useApplyThreadModelPick() {
     const pick = draft.modelSelectionByProvider[draft.activeProvider];
     const thread = registry.get(environmentThreadShells.threadShellAtom(target));
     if (!pick || !thread || store.draftThreadsByThreadKey[scopedThreadKey(target)]) return;
+    if (
+      thread.lineage.sideChat === true &&
+      readEnvironmentScope(environmentId, AuthSettingsWriteScope)
+    ) {
+      updateSettings({ sideChatModelSelection: pick });
+    }
     // Another instance replaces the live session, which may hold an open question; that pick
     // still waits for a sent message.
     if (pick.instanceId !== thread.modelSelection.instanceId) return;

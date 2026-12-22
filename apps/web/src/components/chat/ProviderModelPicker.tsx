@@ -17,7 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, MessagesSquareIcon } from "lucide-react";
 import { flushSync } from "react-dom";
 import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -151,6 +151,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    * until Escape or an outside press, and picking a model moves focus to its levels.
    */
   effortColumn?: ReactNode;
+  /** The pick is for side chats, not the thread: the trigger wears their icon. */
+  sideChat?: boolean;
   footer?: ReactNode;
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
@@ -405,6 +407,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           <ComposerControl
             ref={triggerRef}
             aria-label={[
+              props.sideChat ? gt`Side chat` : null,
               props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
               props.triggerDetail,
             ]
@@ -439,6 +442,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         <span
           className={cn("flex min-w-0 flex-1 items-center", size === "xs" ? "gap-1" : "gap-1.5")}
         >
+          {props.sideChat ? (
+            <MessagesSquareIcon
+              aria-hidden
+              data-side-chat-model
+              className="size-4 shrink-0 text-muted-foreground"
+            />
+          ) : null}
           {props.isComposerOwned || props.triggerLabel !== undefined ? null : selectedEntries ? (
             <span
               data-chat-provider-model-picker-icon
@@ -559,6 +569,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                       ? gt`Model picker is disabled`
                       : (props.getModelDisabledReason?.(instanceId, model) ?? null)
                   }
+                  sideChat={props.sideChat === true}
                   onPick={handleInstanceModelChange}
                   onShowAllModels={() => {
                     flushSync(() => setShowAllModels(true));

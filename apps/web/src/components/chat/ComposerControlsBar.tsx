@@ -1,5 +1,5 @@
 import type { ChatComposerProps } from "./ChatComposer";
-import type { PromptUltrathink } from "./TraitsPicker";
+import type { PromptUltrathink, TraitsSelectionInput } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
@@ -16,6 +16,7 @@ import {
   type ModelSelection,
   type ProviderDriverKind,
   type ProviderInstanceId,
+  type ProviderOptionSelection,
   type RuntimeMode,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -30,7 +31,17 @@ import {
   describeComposerEffort,
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
+import type { SideChatModel } from "./useSideChatModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+
+/** The same traits, writing to the side chat model in place of the thread's draft. */
+function sideChatTraitsInput(
+  input: TraitsSelectionInput,
+  onModelOptionsChange: (options: ReadonlyArray<ProviderOptionSelection> | undefined) => void,
+): TraitsSelectionInput {
+  const { threadRef: _threadRef, onDraftModelOptionsChange: _onDraftChange, ...traits } = input;
+  return { ...traits, onModelOptionsChange };
+}
 
 /**
  * The composer footer controls: the model picker (which also holds effort, speed and
@@ -54,6 +65,8 @@ export function ComposerControlsBar(props: {
   reportedModelSelection: ChatComposerProps["reportedModelSelection"];
   promptUltrathink: PromptUltrathink;
   onPromptEdit: (edit: (prompt: string) => string) => void;
+  /** Present while the draft is a `/side` message: picks then change side chats, not the thread. */
+  sideChatModel: SideChatModel | undefined;
   effortDisplay: EffortDisplay;
   /** The strip under a new thread names the permissions, so the row does not repeat them. */
   permissionsShownInStrip: boolean;
@@ -102,6 +115,7 @@ export function ComposerControlsBar(props: {
     reportedModelSelection,
     promptUltrathink,
     onPromptEdit,
+    sideChatModel,
     compatibleRuntimeMode,
     defaultRuntimeMode,
     compatibleRuntimeModeOptions,
@@ -150,9 +164,9 @@ export function ComposerControlsBar(props: {
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
   const gt = useGT();
   const m = useMessages();
-  const applyThreadModelPick = useApplyThreadModelPick();
+  const applyThreadModelPick = useApplyThreadModelPick(environmentId);
   const applyRouteThreadModelPick = useStableCallback(() => applyThreadModelPick(routeThreadRef));
-  const traitsInput = resolveComposerTraitsInput({
+  const threadTraitsInput = resolveComposerTraitsInput({
     provider: selectedProvider,
     instanceId: selectedInstanceId,
     ...(routeKind === "server"
@@ -162,10 +176,17 @@ export function ComposerControlsBar(props: {
     model: selectedModel,
     models: selectedProviderModels,
     modelOptions: composerModelOptions?.[selectedInstanceId],
-    reportedModelSelection,
+    // What a run reported is the thread's model, not the side chat's.
+    reportedModelSelection: sideChatModel?.selection ? null : reportedModelSelection,
     promptUltrathink,
     onPromptEdit,
   });
+  const traitsInput =
+    sideChatModel && threadTraitsInput
+      ? sideChatTraitsInput(threadTraitsInput, (options) =>
+          sideChatModel.setOptions(selectedModelSelection, options),
+        )
+      : threadTraitsInput;
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
   const restingBlockDefs = showModeBlock
     ? [
@@ -199,7 +220,13 @@ export function ComposerControlsBar(props: {
       multipleModelSelections={multipleModelSelections}
       onMultipleModelSelectionsChange={onMultipleModelSelectionsChange}
       selectedModelSelection={selectedModelSelection}
-      onProviderModelSelect={onProviderModelSelect}
+      onProviderModelSelect={
+        sideChatModel
+          ? (instanceId, model) =>
+              sideChatModel.pickModel(instanceId, model, selectedModelSelection)
+          : onProviderModelSelect
+      }
+      sideChat={sideChatModel !== undefined}
       activeInstanceId={
         providerCatalogPending
           ? (activeThreadModelSelection?.instanceId ?? selectedInstanceId)

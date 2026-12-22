@@ -148,9 +148,10 @@ In the desktop app, enable **Settings → Labs → Thread pop-out windows**. The
 
 ## Side chats
 
-Ask a quick side question about a thread without polluting its history. A side chat starts with the parent thread's context, folder, model, and permissions while the parent keeps working.
+Ask a quick side question about a thread without polluting its history. A side chat starts with the parent thread's context, folder, and permissions while the parent keeps working.
 
 - **Start** (web/desktop): Send `/side <question>` or `/btw <question>`, or choose **Side chat** from the right panel's **+** menu.
+- **Choose its model** (web/desktop): While your message starts with `/side` or `/btw`, the model button sets the model and effort for side chats. T3 Code remembers the choice for the next one, and the thread keeps its own. Until you choose one, side chats use the thread's.
 - **Ask about a passage** (web/desktop): Select text in an assistant message and click **Ask in side chat**. A new side chat opens with the selection quoted in its composer. Nothing is sent until you send it, and the parent thread's draft stays as it is. The action shows once the thread's worktree is set up, and needs a server that supports side chats.
 - Side chats stay in their original project. To continue in another project, choose **Fork from this response** under a reply, then move the new thread. On web and desktop, **Context from** links back to the thread that supplied the side chat's context.
 - **Find later**: Listed under **Side chats** in thread details (web/desktop) or above the composer (mobile); hidden from the main sidebar.

@@ -26,6 +26,13 @@ grep -qF 'data-slot="sidebar-peek-edge"' apps/web/src/components/ui/sidebar.tsx 
   exit 1
 }
 
+# Side chats keep a model of their own; ChatView.browser.test.tsx covers the behavior.
+grep -qF 'sideChatSelection: composesSideChat ? sideChatModel.selection : null' apps/web/src/components/chat/ChatComposer.tsx &&
+  grep -qF 'modelSelection: sendCtx.selectedModelSelection' apps/web/src/components/chat/useComposerSend.ts || {
+  echo "fork-check: /side must keep the side chats' own model (ChatComposer.tsx, useComposerSend.ts)" >&2
+  exit 1
+}
+
 # Tutor's motion tokens and curves drive every transition (tutorMotion.test.ts covers their use).
 for token in "--motion-quick: 120ms" "--motion-normal: 200ms" "--motion-slow: 280ms" \
   "--motion-arrive: cubic-bezier(0.16, 1, 0.3, 1)" "--motion-leave: cubic-bezier(0.4, 0, 1, 1)" \

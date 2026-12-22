@@ -393,6 +393,7 @@ import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
 import { useSideChat } from "./chat/useSideChat";
+import { useSideChatModel } from "./chat/useSideChatModel";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
 import { useRemoteOpenState } from "~/remoteOpen";
@@ -3537,11 +3538,18 @@ export default function ChatView(props: ChatViewProps) {
     activeThread?.lineage.sideChat !== true &&
     !isSubagentThread &&
     serverConfig?.environment.capabilities.sideChats === true;
+  const sideChatModel = useSideChatModel({
+    environmentId,
+    composerDraftTarget,
+    settings,
+    providerStatuses,
+  });
   const sideChat = useSideChat({
     threadRef: sideChatsOffered && isServerThread ? activeThreadRef : null,
     readSettings: () => ({
       runtimeMode,
-      modelSelection: composerRef.current?.getSendContext().selectedModelSelection,
+      modelSelection:
+        sideChatModel.selection ?? composerRef.current?.getSendContext().selectedModelSelection,
     }),
     onError: (message) => {
       if (activeThread) setThreadError(activeThread.id, message);
@@ -4620,6 +4628,7 @@ export default function ChatView(props: ChatViewProps) {
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
                                 sideChatAvailable={sideChat.available}
                                 sideChatDisabledReason={sideChatDisabledReason}
+                                sideChatModel={sideChatModel}
                                 onForkLatest={onForkLatest}
                                 onFreshSession={
                                   freshSessionCommandAvailable ? armFreshSessionStable : undefined

@@ -4,6 +4,7 @@ import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { recordingFile } from "../files/voiceWaveform";
 import { readVoiceRecording, saveVoiceRecording } from "../../lib/voiceRecordingStore";
 import { VoiceInputSetup } from "./VoiceInputSetup";
+import type { SideChatModel } from "./useSideChatModel";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
 import type { ComposerAttachmentInsertion } from "@t3tools/client-runtime/composer-editor/attachment-insertion";
@@ -92,7 +93,11 @@ import {
   type PastedSecretSource,
 } from "@t3tools/client-runtime/secret-request";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { isTriggerAtPromptStart, serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
+import {
+  isTriggerAtPromptStart,
+  parseSideChatCommand,
+  serializeComposerFileLink,
+} from "@t3tools/shared/composerTrigger";
 import {
   canFallbackLocalFileToPath,
   type FolderDropTarget,
@@ -558,6 +563,7 @@ export interface ChatComposerProps {
   onUsageLimitsCommand?: (() => void) | undefined;
   sideChatAvailable?: boolean;
   sideChatDisabledReason?: string | null;
+  sideChatModel: SideChatModel;
   onForkLatest?: ForkLatest | undefined;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   onFreshSession?: (() => void) | undefined;
@@ -881,7 +887,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const activePendingIsResponding = !holdingUserInput && incomingPendingIsResponding;
   const isLiteralPendingAnswer = activePendingProgress?.activeQuestion?.initialAnswer !== undefined;
   const isEditingQueuedMessage = editingQueuedAttachments !== null;
-  const applyThreadModelPick = useApplyThreadModelPick();
+  const applyThreadModelPick = useApplyThreadModelPick(environmentId);
   const composerDraft = useComposerThreadDraft(composerDraftTarget);
   const composerDraftTargetKeyRef = useRef("");
   const committedComposerDraftTargetRef = useRef(composerDraftTarget);
@@ -1286,6 +1292,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     supportsAttachmentUploads,
   ]);
 
+  // `/side` sends to a side chat, so everything about the model follows the side chat's.
+  const composesSideChat =
+    props.sideChatAvailable === true &&
+    (props.sideChatDisabledReason ?? null) === null &&
+    !isEditingQueuedMessage &&
+    parseSideChatCommand(activePendingProgress?.customAnswer ?? prompt) !== null;
+  const { sideChatModel } = props;
   const {
     providerInstanceEntries,
     selectedProviderEntry,
@@ -1305,6 +1318,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     threadModelSelection: activeThreadModelSelection,
     projectModelSelection: activeProjectDefaultModelSelection,
     promptInjectionState: getComposerPromptInjectionState(prompt),
+    sideChatSelection: composesSideChat ? sideChatModel.selection : null,
     threadStarted: threadHasStarted(activeThread),
     candidateInstanceIds: [
       activeThreadModelSelection?.instanceId,
@@ -3485,6 +3499,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         reportedModelSelection={reportedModelSelection}
         promptUltrathink={promptUltrathink}
         onPromptEdit={editPromptFromTraitsStable}
+        sideChatModel={composesSideChat ? sideChatModel : undefined}
         compatibleRuntimeMode={compatibleRuntimeMode}
         defaultRuntimeMode={props.defaultRuntimeMode}
         compatibleRuntimeModeOptions={compatibleRuntimeModeOptions}
@@ -4711,6 +4726,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           m,
         );
         if (!change) return;
+        if (composesSideChat) {
+          sideChatModel.setOptions(selectedModelSelection, change.modelOptions);
+          return;
+        }
         useComposerDraftStore
           .getState()
           .setProviderModelOptions(composerDraftTarget, selectedProvider, change.modelOptions, {
@@ -4943,6 +4962,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       selectedInstanceId,
       reportedModelSelection,
       selectedModelSelection,
+      composesSideChat,
+      sideChatModel,
       multipleModelSelections,
       setMultipleModelSelections,
       routeKind,

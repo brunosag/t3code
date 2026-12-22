@@ -61,6 +61,8 @@ export function ComposerFavoriteModels(props: {
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
+  /** The pick is for side chats, not the thread. */
+  sideChat: boolean;
   onPick: (instanceId: ProviderInstanceId, model: string) => void;
   onShowAllModels: () => void;
   onFocusEffort: () => void;
@@ -115,7 +117,9 @@ export function ComposerFavoriteModels(props: {
       className="flex min-w-0 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1.5"
       onKeyDown={(event) => moveBetweenModels(event, props.onFocusEffort)}
     >
-      <div className="px-2.5 pt-1.5 pb-1 text-muted-foreground text-xs">{gt`Model`}</div>
+      <div className="px-2.5 pt-1.5 pb-1 text-muted-foreground text-xs">
+        {props.sideChat ? gt`Side chat model` : gt`Model`}
+      </div>
       {rows.map((row) => {
         const chosen = providerModelKey(row.instanceId, row.slug) === activeKey;
         const button = (

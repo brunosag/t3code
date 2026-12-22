@@ -37,6 +37,8 @@ export function useComposerProviderModel(
     readonly projectModelSelection: ModelSelection | null | undefined;
     readonly promptInjectionState: ReturnType<typeof getComposerPromptInjectionState>;
     readonly threadStarted: boolean;
+    /** The side chat model while the draft is a `/side` message; it beats the draft's own pick. */
+    readonly sideChatSelection: ModelSelection | null;
   },
 ) {
   const {
@@ -51,8 +53,16 @@ export function useComposerProviderModel(
     lockedProvider,
     lockedInstanceId,
     threadStarted,
+    sideChatSelection,
   } = input;
-  const draftModelState = useComposerDraftModelState(threadRef);
+  const storedModelState = useComposerDraftModelState(threadRef);
+  const draftModelState = sideChatSelection
+    ? {
+        activeProvider: sideChatSelection.instanceId,
+        modelSelectionByProvider: { [sideChatSelection.instanceId]: sideChatSelection },
+        modelSelectionExplicit: true,
+      }
+    : storedModelState;
   const providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry> = providerInstanceEntriesFor(
     providerStatuses,
     settings,

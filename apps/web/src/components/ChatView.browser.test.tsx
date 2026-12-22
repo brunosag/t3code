@@ -18,6 +18,7 @@ import {
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { createModelCapabilities } from "@t3tools/shared/model";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -57,6 +58,7 @@ import {
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
+  CODEX_PROVIDER,
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
@@ -764,6 +766,106 @@ it("/side sends the draft's attachments and context, and keeps them when it does
       "/side what is this?",
     ]),
   );
+});
+
+it("/side sends with the side chats' own model and effort, and leaves the thread's alone", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("side-model", 1);
+  const effort = createModelCapabilities({
+    optionDescriptors: [
+      {
+        id: "reasoningEffort",
+        label: "Reasoning",
+        type: "select",
+        currentValue: "medium",
+        options: [
+          { id: "low", label: "Low" },
+          { id: "medium", label: "Medium" },
+          { id: "high", label: "High" },
+        ],
+      },
+    ],
+  });
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [
+      {
+        ...CODEX_PROVIDER,
+        models: CODEX_PROVIDER.models.map((model) => ({ ...model, capabilities: effort })),
+      },
+    ],
+    settings: {
+      favorites: [
+        { provider: "codex", model: "gpt-5.4" },
+        { provider: "codex", model: "gpt-5.5" },
+      ],
+    },
+  });
+  // Saves stay unanswered, so the composer has to use a pick before the server confirms it.
+  using saves = holdRpc<{ readonly patch: unknown }>(
+    WS_METHODS.serverUpdateSettings,
+    Effect.fail(new LaunchRefused()),
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+  const threadModel = page.getByRole("button", { name: "GPT-5.4, Medium" });
+  await expect.element(threadModel).toBeVisible();
+
+  await userEvent.click(editor);
+  await insertText("/side what is this?");
+  await userEvent.click(page.getByRole("button", { name: "Side chat, GPT-5.4, Medium" }));
+  await expect.element(page.getByRole("radio", { name: "GPT-5.4" })).toBeChecked();
+  await userEvent.click(page.getByRole("radio", { name: "GPT-5.5" }));
+  await userEvent.click(page.getByRole("radio", { name: "Low" }));
+  await expect.element(page.getByRole("radio", { name: "GPT-5.5" })).toBeChecked();
+  const picked = {
+    instanceId: "codex",
+    model: "gpt-5.5",
+    options: [{ id: "reasoningEffort", value: "low" }],
+  };
+  await vi.waitFor(() =>
+    expect(saves.calls.at(0)?.patch).toMatchObject({
+      sideChatModelSelection: { model: "gpt-5.5" },
+    }),
+  );
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("button", { name: "Side chat, GPT-5.5, Low" })).toBeVisible();
+
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "message.dispatch",
+        text: "what is this?",
+        modelSelection: picked,
+      }),
+    ),
+  );
+  await expect.element(threadModel.first()).toBeVisible();
+  expect(dispatchedCommands().map((command) => command.type)).not.toContain(
+    "thread.model-selection.set",
+  );
+
+  // An empty side chat opens on the remembered pick too, not the model its fork copied.
+  await userEvent.click(editor);
+  await insertText("/side ");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByTestId("side-thread-pane").getByRole("button", { name: "GPT-5.5, Low" }))
+    .toBeVisible();
 });
 
 it("/fork from the command menu leaves a draft with an image alone, as sending /fork does", async () => {

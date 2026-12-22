@@ -790,6 +790,7 @@ export function useComposerSend(input: ComposerSendInput) {
             }),
           }),
           titleSeed: deriveComposerSendTitle(snapshot, m),
+          modelSelection: sendCtx.selectedModelSelection,
         });
       }).finally(() => {
         sendInFlightRef.current = false;

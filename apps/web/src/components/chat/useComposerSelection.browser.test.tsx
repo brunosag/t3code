@@ -72,7 +72,12 @@ const providers: ReadonlyArray<ServerProvider> = [
 
 // The hook reads only the thread's identity and stored selection.
 function cursorThread(id: string) {
-  return { environmentId, id: ThreadId.make(id), modelSelection: stored } as EnvironmentThreadShell;
+  return {
+    environmentId,
+    id: ThreadId.make(id),
+    modelSelection: stored,
+    lineage: {},
+  } as EnvironmentThreadShell;
 }
 
 function Picker(props: {

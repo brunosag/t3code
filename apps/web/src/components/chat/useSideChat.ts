@@ -43,6 +43,8 @@ export type SideChatMessage = Pick<
   "text" | "attachments" | "context"
 > & {
   readonly titleSeed: string;
+  /** The composer's side chat model at send; sending clears the composer. */
+  readonly modelSelection: ModelSelection;
   readonly draftAttachments: ReadonlyArray<{ readonly id: string }>;
 };
 
@@ -51,7 +53,7 @@ type SideChatStart = { readonly message?: SideChatMessage; readonly draft?: stri
 
 /**
  * Starts side chats from `threadRef`, or offers none when it is null. `open` forks the thread,
- * sends `message` with `readSettings()` and shows the tab; it resolves false when the side chat did
+ * sends `message` with its model and shows the tab; it resolves false when the side chat did
  * not start. `openDraft` leaves `draft` unsent in the side chat's composer instead, and returns false
  * at once when another side chat is still starting, so the caller can keep what it would have sent.
  */
@@ -90,7 +92,9 @@ export function useSideChat(input: {
     reuseUnconfirmed = true,
   ): Promise<boolean> => {
     const { message, draft } = content;
-    const { runtimeMode, modelSelection } = input.readSettings();
+    const settings = input.readSettings();
+    const { runtimeMode } = settings;
+    const modelSelection = message?.modelSelection ?? settings.modelSelection;
     const readShell = (targetThreadId: ThreadId) =>
       readThreadShell(scopeThreadRef(threadRef.environmentId, targetThreadId));
     const turnKey = message === undefined ? undefined : sideChatTurnKey(message);
@@ -183,7 +187,12 @@ export function useSideChat(input: {
     }
     // Send before showing the tab: closing a tab whose side chat has no run deletes it.
     if (message) {
-      const { titleSeed, draftAttachments: _draftAttachments, ...turnMessage } = message;
+      const {
+        titleSeed,
+        draftAttachments: _draftAttachments,
+        modelSelection: _modelSelection,
+        ...turnMessage
+      } = message;
       const turnId = CommandId.make(randomUUID());
       const messageId = newMessageId();
 
@@ -213,7 +222,13 @@ export function useSideChat(input: {
       unconfirmedForks.clear(threadRef, turnId, turnKey);
     } else {
       const drafts = useComposerDraftStore.getState();
-      if (modelSelection !== undefined) drafts.setModelSelection(targetRef, modelSelection);
+      if (modelSelection !== undefined) {
+        // Explicit, or the model the fork copied from its thread would show instead.
+        drafts.setModelSelection(targetRef, modelSelection, {
+          explicit: true,
+          replaceOptions: true,
+        });
+      }
       if (draft !== undefined) drafts.setPrompt(targetRef, draft);
     }
     useRightPanelStore.getState().openThread(threadRef, targetThreadId);
