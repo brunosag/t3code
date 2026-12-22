@@ -5050,7 +5050,16 @@ export function clearBackgroundDraftSubmissionByRef(threadRef: ScopedThreadRef):
   });
 }
 
+const environmentClearListeners = new Set<(environmentId: EnvironmentId) => void>();
+
+export function beforeComposerDraftsEnvironmentClears(
+  listener: (environmentId: EnvironmentId) => void,
+): void {
+  environmentClearListeners.add(listener);
+}
+
 export function clearComposerDraftsEnvironment(environmentId: EnvironmentId): void {
+  for (const listener of environmentClearListeners) listener(environmentId);
   const removedThreadKeys = new Set<string>();
   useComposerDraftStore.setState((state) => {
     for (const [threadKey, draftThread] of Object.entries(state.draftThreadsByThreadKey)) {
@@ -5132,6 +5141,69 @@ export function clearComposerDraftsEnvironment(environmentId: EnvironmentId): vo
   clearComposerDraftHistoryWhere(removed);
   clearPendingKeysWhere(removed);
   composerDebouncedStorage.flush();
+}
+
+/** What a draft holds, as another device left it; see `draftSync.ts`. */
+export function applySharedComposerDraft(input: {
+  readonly key: string;
+  readonly content: Pick<
+    ComposerThreadDraftState,
+    | "prompt"
+    | "images"
+    | "files"
+    | "terminalContexts"
+    | "previewAnnotations"
+    | "reviewComments"
+    | "threadContexts"
+    | "environmentContexts"
+    | "replyTo"
+  >;
+  readonly modelSelection?: ModelSelection | undefined;
+  /** A new thread's draft; the session it already has here keeps what `input` leaves out. */
+  readonly session?: DraftThreadState | undefined;
+}): void {
+  useComposerDraftStore.setState((state) => {
+    const existing = state.draftsByThreadKey[input.key] ?? createEmptyThreadDraft();
+    const kept = new Set(input.content.images.map(({ id }) => id));
+    for (const image of existing.images) {
+      if (!kept.has(image.id)) revokeObjectPreviewUrl(image.previewUrl);
+    }
+    const draft: ComposerThreadDraftState = {
+      ...existing,
+      ...input.content,
+      persistedAttachments: existing.persistedAttachments.filter(({ id }) => kept.has(id)),
+      nonPersistedImageIds: existing.nonPersistedImageIds.filter((id) => kept.has(id)),
+      ...(input.modelSelection
+        ? {
+            modelSelectionByProvider: {
+              ...existing.modelSelectionByProvider,
+              [input.modelSelection.instanceId]: input.modelSelection,
+            },
+            activeProvider: input.modelSelection.instanceId,
+            modelSelectionExplicit: true,
+          }
+        : {}),
+    };
+    const draftsByThreadKey = { ...state.draftsByThreadKey, [input.key]: draft };
+    if (!input.session) return { draftsByThreadKey };
+    const mappingKey = draftMappingKey(input.session.logicalProjectKey, input.session.group?.id);
+    const mapping = Object.fromEntries(
+      Object.entries(state.logicalProjectDraftThreadKeyByLogicalProjectKey).filter(
+        ([key, draftKey]) => draftKey !== input.key || key === mappingKey,
+      ),
+    );
+    return {
+      draftsByThreadKey,
+      draftThreadsByThreadKey: {
+        ...state.draftThreadsByThreadKey,
+        [input.key]: input.session,
+      },
+      // The project's own draft here stays the one New thread opens; this one is in the sidebar.
+      logicalProjectDraftThreadKeyByLogicalProjectKey: mapping[mappingKey]
+        ? mapping
+        : { ...mapping, [mappingKey]: input.key },
+    };
+  });
 }
 
 export function useComposerThreadDraft(threadRef: ComposerThreadTarget): ComposerThreadDraftState {

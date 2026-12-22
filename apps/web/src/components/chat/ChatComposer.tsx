@@ -119,6 +119,7 @@ import {
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { createPortal, flushSync } from "react-dom";
 import {
+  caretAfterReplacement,
   clampCollapsedComposerCursor,
   type ComposerTrigger,
   type ComposerSubmissionIntent,
@@ -1877,6 +1878,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
 
   const answeringPendingQuestion = activePendingProgress !== null;
+  const composerSessionKey = `${draftId ?? ""}:${activeThreadId ?? ""}:${isLiteralPendingAnswer}`;
+  const promptSessionRef = useRef(composerSessionKey);
+  // Another device's edit moves the text, so the caret goes along with the words it was at.
+  const keepCaretStable = useStableCallback((before: string) => {
+    const caret = expandCollapsedComposerCursor(before, composerCursor);
+    setComposerCursor(
+      collapseExpandedComposerCursor(prompt, caretAfterReplacement(before, prompt, caret)),
+    );
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the shared prompt ref in step with the committed draft prompt for imperative handlers
   useEffect(() => {
     if (isLiteralPendingAnswer) return;
@@ -1886,9 +1896,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       const { cursor, trigger } = composerStateAtPromptEnd(prompt);
       setComposerCursor(cursor);
       resetComposerTrigger(trigger);
+    } else if (
+      !answeringPendingQuestion &&
+      promptRef.current !== prompt &&
+      promptSessionRef.current === composerSessionKey
+    ) {
+      keepCaretStable(promptRef.current);
     }
     promptRef.current = prompt;
-  }, [answeringPendingQuestion, isLiteralPendingAnswer, prompt, promptRef, resetComposerTrigger]);
+    promptSessionRef.current = composerSessionKey;
+  }, [
+    answeringPendingQuestion,
+    composerSessionKey,
+    isLiteralPendingAnswer,
+    keepCaretStable,
+    prompt,
+    promptRef,
+    resetComposerTrigger,
+  ]);
   if (!activePendingProgress) {
     const boundedCursor = promptCursorClamper.clamp(prompt, composerCursor);
     if (boundedCursor !== composerCursor) setComposerCursor(boundedCursor);
@@ -2002,7 +2027,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     resetComposerTrigger,
   ]);
 
-  const composerSessionKey = `${draftId ?? ""}:${activeThreadId ?? ""}:${isLiteralPendingAnswer}`;
   const [shownComposerSessionKey, setShownComposerSessionKey] = useState(composerSessionKey);
   if (shownComposerSessionKey !== composerSessionKey) {
     setShownComposerSessionKey(composerSessionKey);

@@ -555,6 +555,10 @@
       "types": "./src/state/issueTrackers.ts",
       "default": "./src/state/issueTrackers.ts"
     },
+    "./state/shared-drafts": {
+      "types": "./src/state/sharedDrafts.ts",
+      "default": "./src/state/sharedDrafts.ts"
+    },
     "./state/source-control": {
       "types": "./src/state/sourceControl.ts",
       "default": "./src/state/sourceControl.ts"

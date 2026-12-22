@@ -8,6 +8,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  caretAfterReplacement,
   clampCollapsedComposerCursor,
   collapseExpandedComposerCursor,
   composerSubmissionIntentForKey,
@@ -403,5 +404,15 @@ describe("assistant citation cursor offsets", () => {
       ).toBe(cursor);
     }
     expect(clampCollapsedComposerCursor(text, Number.POSITIVE_INFINITY)).toBe(collapsedLength);
+  });
+});
+
+describe("caretAfterReplacement", () => {
+  it("keeps the caret by the words it was at as the text around it changes", () => {
+    expect(caretAfterReplacement("fix the bug", "please fix the bug", 11)).toBe(18);
+    expect(caretAfterReplacement("fix the bug", "please fix the bug", 3)).toBe(10);
+    expect(caretAfterReplacement("fix the bug", "fix the bug now", 3)).toBe(3);
+    expect(caretAfterReplacement("fix the bug", "fix the bug now", 11)).toBe(11);
+    expect(caretAfterReplacement("fix the old bug", "fix the bug", 10)).toBe(8);
   });
 });

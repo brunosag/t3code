@@ -36,6 +36,7 @@ import {
   subscribeMovedComposerDrafts,
   useComposerDraftStore,
 } from "./composerDraftStore";
+import { startDraftSync } from "./draftSyncRuntime";
 import { environmentCatalog } from "./connection/catalog";
 import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
@@ -336,6 +337,7 @@ export function startAppServices(): AppRouter {
     threadRefsAtom: environmentThreadShells.threadRefsAtom,
     catalogValueAtom: environmentCatalog.catalogValueAtom,
   });
+  startDraftSync(appAtomRegistry);
   installIdleThreadPages();
   startMainAppLocationTracking(router);
   startWorkspaceFocus(router);

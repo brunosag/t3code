@@ -502,6 +502,23 @@ function cancelAttachmentUpload(imageId: string): void {
   held.release();
 }
 
+/** Takes over an upload another device made, or this one before a reload. */
+export function adoptAttachmentUpload(
+  imageId: string,
+  environmentId: EnvironmentId,
+  attachmentId: string,
+): void {
+  if (readAttachmentUpload(imageId)?.environmentId === environmentId) return;
+  cancelAttachmentUpload(imageId);
+  setUploadState(imageId, { status: "ready", environmentId, attachmentId });
+}
+
+/** Lets go of an upload without deleting it: another device sent it or still holds it. */
+export function forgetAttachmentUpload(imageId: string): void {
+  if (readAttachmentUpload(imageId)?.status !== "ready") releaseAttachmentUpload(imageId);
+  else clearUploadState(imageId);
+}
+
 export function releaseAttachmentUpload(imageId: string): void {
   const upload = readAttachmentUpload(imageId);
   cancelAttachmentUpload(imageId);

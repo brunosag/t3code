@@ -527,6 +527,14 @@ import {
   HomeWidgetListResult,
 } from "./homeWidget.ts";
 import {
+  SharedDraft,
+  SharedDraftError,
+  SharedDraftEvent,
+  SharedDraftRemoveInput,
+  SharedDraftRemoveResult,
+  SharedDraftSaveInput,
+} from "./sharedDraft.ts";
+import {
   SecretRequestAnswerInput,
   SecretRequestError,
   SecretStorePastedInput,
@@ -749,6 +757,9 @@ export const WS_METHODS = {
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
+  sharedDraftsSubscribe: "sharedDrafts.subscribe",
+  sharedDraftsSave: "sharedDrafts.save",
+  sharedDraftsRemove: "sharedDrafts.remove",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
@@ -2820,6 +2831,25 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
+const WsSharedDraftsSubscribeRpc = Rpc.make(WS_METHODS.sharedDraftsSubscribe, {
+  payload: Schema.Struct({}),
+  success: SharedDraftEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsSharedDraftsSaveRpc = Rpc.make(WS_METHODS.sharedDraftsSave, {
+  payload: SharedDraftSaveInput,
+  success: SharedDraft,
+  error: Schema.Union([SharedDraftError, EnvironmentAuthorizationError]),
+});
+
+const WsSharedDraftsRemoveRpc = Rpc.make(WS_METHODS.sharedDraftsRemove, {
+  payload: SharedDraftRemoveInput,
+  success: SharedDraftRemoveResult,
+  error: Schema.Union([SharedDraftError, EnvironmentAuthorizationError]),
+});
+
 const WsHomeWidgetsSubscribeRpc = Rpc.make(WS_METHODS.homeWidgetsSubscribe, {
   payload: HomeWidgetListInput,
   success: HomeWidgetListResult,
@@ -3008,6 +3038,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsScheduledTasksSubscribeRpc,
+  WsSharedDraftsSubscribeRpc,
+  WsSharedDraftsSaveRpc,
+  WsSharedDraftsRemoveRpc,
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,

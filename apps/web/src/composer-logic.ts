@@ -120,6 +120,20 @@ function clampCursor(text: string, cursor: number): number {
   return Math.max(0, Math.min(text.length, Math.floor(cursor)));
 }
 
+/** Where a caret in `before` belongs once the text is `after`, one stretch of it having changed. */
+export function caretAfterReplacement(before: string, after: string, caret: number): number {
+  const most = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < most && before[start] === after[start]) start += 1;
+  let end = 0;
+  while (end < most - start && before[before.length - 1 - end] === after[after.length - 1 - end]) {
+    end += 1;
+  }
+  // What was added right where the caret is came from elsewhere: it goes after the caret.
+  if (caret <= start) return caret;
+  return after.length - Math.min(end, before.length - caret);
+}
+
 export function expandCollapsedComposerCursor(
   text: string,
   cursorInput: number,
