@@ -253,6 +253,10 @@ describe("buildUsagePage", () => {
       pace: 0,
       note: "+60%",
     });
+    // As soon as possible is due at once, even if a clock runs a little apart from the server's.
+    for (const plannedAt of [now + 2 * 60_000, now - 2 * 60_000]) {
+      expect(page(40, plan(now, plannedAt, 60), 4 * DAY).lead?.pace).toBe(0);
+    }
     // A plan from before the week started, or past its reset, leaves this week's pace alone.
     for (const other of [
       plan(now - 5 * DAY, now - 6 * DAY, 80),

@@ -106,6 +106,7 @@ export function withResetPlan(
 /**
  * Where even pace runs: down to nothing at the window's reset, or at a banked reset's planned use
  * before it. It starts full with the window or its last refill, or from what was left when planned.
+ * A plan for as soon as possible ends where it starts, or just before by a client's slower clock.
  */
 export function paceLine(window: LimitWindow) {
   const start = windowStart(window);
@@ -120,17 +121,17 @@ export function paceLine(window: LimitWindow) {
     ? {
         from: plan.plannedAt,
         startPercent: plan.remainingPercent,
-        to: Math.max(plan.at, plan.plannedAt),
+        to: plan.at,
         planned: true,
       }
-    : { from: refilledAt, startPercent: 100, to: Math.max(plan.at, refilledAt), planned: true };
+    : { from: refilledAt, startPercent: 100, to: plan.at, planned: true };
 }
 
 /** Percent an even pace leaves at `now`; null for a window without a clock. */
 export function evenRemaining(window: LimitWindow, now: number): number | null {
   const line = paceLine(window);
   if (!line) return null;
-  if (now >= line.to) return 0;
+  if (now >= line.to || line.from >= line.to) return 0;
   const left = Math.min(1, (line.to - now) / (line.to - line.from));
   return line.startPercent * left;
 }

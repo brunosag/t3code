@@ -32,7 +32,13 @@ import type {
 
 import * as DateTime from "effect/DateTime";
 import { detectColabEvents, mergeColabUsageSnapshots } from "./colabUsage.ts";
-import { bankedResetWindow, paceLine, resetPlanOffer, withResetPlan } from "./resetPlan.ts";
+import {
+  bankedResetWindow,
+  evenRemaining,
+  paceLine,
+  resetPlanOffer,
+  withResetPlan,
+} from "./resetPlan.ts";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -371,12 +377,13 @@ function poolWindows(
       const line = paceLine(win);
       if (!line) continue;
       if (line.planned) plannedUseMs = Math.min(plannedUseMs, line.to);
-      const left = nowMs >= line.to ? 0 : Math.min(1, (line.to - nowMs) / (line.to - line.from));
       timedWeight += w;
-      elapsedSum += w * (1 - (line.startPercent / 100) * left);
+      elapsedSum += w * (1 - (evenRemaining(win, nowMs) ?? 0) / 100);
       // The time an even pace takes over a full window, which turns a gap into time.
       windowMsSum +=
-        line.startPercent > 0 ? (w * (line.to - line.from) * 100) / line.startPercent : 0;
+        line.startPercent > 0
+          ? (w * Math.max(0, line.to - line.from) * 100) / line.startPercent
+          : 0;
     }
     const paceRemaining =
       timedWeight > 0
