@@ -1,5 +1,4 @@
 import type {
-  ColabUsageReading,
   ColabUsageSnapshot,
   GoogleCloudCredit,
   GoogleCloudCreditsSnapshot,
@@ -31,7 +30,7 @@ import type {
 } from "@t3tools/contracts";
 
 import * as DateTime from "effect/DateTime";
-import { mergeColabUsageSnapshots } from "./colabUsage.ts";
+import { detectColabEvents, mergeColabUsageSnapshots } from "./colabUsage.ts";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -846,13 +845,6 @@ interface ColabBatch {
   exact: boolean;
 }
 
-interface ColabSpend {
-  readonly fromMs: number;
-  readonly toMs: number;
-  readonly amount: number;
-  readonly hardware: Record<string, number>;
-}
-
 function median(values: ReadonlyArray<number>): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -1006,79 +998,19 @@ function buildColabRow(
   const balance = usage.balance;
   const z = makeZoneHelper(timeZone);
 
-  const readings: Array<{
-    readonly atMs: number;
-    readonly balance: number;
-    readonly burnPerHour: number;
-    readonly activeVms: number;
-    readonly hardware: Readonly<Record<string, number>>;
-  }> = [];
-  const seenAt = new Set<number>();
-  const rawSorted = usage.readings
-    .map((r: ColabUsageReading) => ({
-      atMs: parseIso(r.at),
-      balance: r.balance,
-      burnPerHour: r.burnPerHour ?? 0,
-      activeVms: r.activeVms ?? 0,
-      hardware: r.hardware ?? {},
-    }))
-    .filter(
-      (
-        r,
-      ): r is {
-        atMs: number;
-        balance: number;
-        burnPerHour: number;
-        activeVms: number;
-        hardware: Readonly<Record<string, number>>;
-      } => r.atMs !== null,
-    )
-    .sort((a, b) => a.atMs - b.atMs);
-  for (const r of rawSorted) {
-    if (!seenAt.has(r.atMs)) {
-      seenAt.add(r.atMs);
-      readings.push(r);
-    }
-  }
-
-  const refills: Array<{ atMs: number; amount: number }> = [];
-  const spends: ColabSpend[] = [];
-  for (let i = 1; i < readings.length; i++) {
-    const prev = readings[i - 1]!;
-    const curr = readings[i]!;
-    const delta = curr.balance - prev.balance;
-    const hours = (curr.atMs - prev.atMs) / HOUR_MS;
-    const idle =
-      prev.activeVms === 0 &&
-      curr.activeVms === 0 &&
-      prev.burnPerHour === 0 &&
-      curr.burnPerHour === 0;
-    if (delta >= 5) {
-      refills.push({ atMs: curr.atMs, amount: delta });
-    } else if (
-      delta <= -1 &&
-      ((idle && hours <= 2) || (hours > 0 && -delta > Math.max(50, hours * 60)))
-    ) {
-      // Units expiring, not spent.
-    } else if (delta < -0.005) {
-      const hardware: Record<string, number> = {};
-      for (const k of new Set([...Object.keys(prev.hardware), ...Object.keys(curr.hardware)])) {
-        hardware[k] = Math.max(prev.hardware[k] ?? 0, curr.hardware[k] ?? 0);
-      }
-      spends.push({ fromMs: prev.atMs, toMs: curr.atMs, amount: -delta, hardware });
-    }
-  }
+  const { readings, refills, spends } = detectColabEvents(usage.readings);
 
   const billingDay =
-    usage.config.billingDay ??
-    (refills.length > 0 ? utcDayOfMonth(refills[refills.length - 1]!.atMs) : undefined);
-  const seenGrant =
+    usage.config.billingDay ?? (refills.length > 0 ? utcDayOfMonth(refills.at(-1)!.at) : undefined);
+  const monthlyRefills =
     billingDay !== undefined
-      ? refills.findLast((r) => (utcDayOfMonth(r.atMs) - billingDay + 31) % 31 <= 2)
-      : undefined;
-  const heldGrantSize =
-    seenGrant?.amount ?? usage.config.monthlyGrant ?? median(refills.map((r) => r.amount));
-  const nextGrantSize = usage.config.monthlyGrant ?? heldGrantSize;
+      ? refills.filter((r) => (utcDayOfMonth(r.at) - billingDay + 31) % 31 <= 2)
+      : [];
+  const typicalGrant = usage.config.monthlyGrant ?? median(refills.map((r) => r.amount));
+  // Grants from before the first reading are sized by the first one seen arriving, as it was first
+  // credited: later ones may be another plan's.
+  const heldGrantSize = monthlyRefills[0]?.credited ?? typicalGrant;
+  const nextGrantSize = usage.config.monthlyGrant ?? monthlyRefills.at(-1)?.amount ?? typicalGrant;
   const nextGrant =
     nextGrantSize !== null && billingDay !== undefined
       ? { amount: nextGrantSize, atMs: nextBillingDate(billingDay, nowMs) }
@@ -1087,7 +1019,7 @@ function buildColabRow(
   // FIFO held batches
   const batches: ColabBatch[] = [];
   const first = readings[0];
-  const startMs = first?.atMs ?? nowMs;
+  const startMs = first?.at ?? nowMs;
   const held = first?.balance ?? balance;
   const before = billingDay !== undefined ? pastBillingDates(billingDay, startMs, 3) : null;
   if (held > 0.01) {
@@ -1131,8 +1063,8 @@ function buildColabRow(
   };
 
   const events: Array<{ at: number; kind: 0 | 1; amount: number }> = [
-    ...refills.map((r) => ({ at: r.atMs, kind: 0 as const, amount: r.amount })),
-    ...spends.map((s) => ({ at: s.toMs, kind: 1 as const, amount: s.amount })),
+    ...refills.map((r) => ({ at: r.at, kind: 0 as const, amount: r.amount })),
+    ...spends.map((s) => ({ at: s.to, kind: 1 as const, amount: s.amount })),
   ].sort((a, b) => (a.at !== b.at ? a.at - b.at : a.kind - b.kind));
 
   for (const ev of events) {
@@ -1232,8 +1164,8 @@ function buildColabRow(
 
   const rawHistory: UsageBankPoint[] = [
     ...readings
-      .filter((r) => r.atMs >= nowMs - KEEP_MS)
-      .map((r) => ({ atMs: r.atMs, balance: r.balance })),
+      .filter((r) => r.at >= nowMs - KEEP_MS)
+      .map((r) => ({ atMs: r.at, balance: r.balance })),
     { atMs: nowMs, balance },
   ];
   const history: UsageBankPoint[] = [];
@@ -1329,7 +1261,7 @@ function buildColabRow(
 
   // Daily spending breakdown
   const todayKey = z.dayKeyOf(nowMs);
-  const firstKey = z.dayKeyOf(readings[0]?.atMs ?? nowMs);
+  const firstKey = z.dayKeyOf(readings[0]?.at ?? nowMs);
   const todayEpochDay = Math.floor(Date.UTC(todayKey.y, todayKey.m, todayKey.d) / DAY_MS);
   const firstEpochDay = Math.floor(Date.UTC(firstKey.y, firstKey.m, firstKey.d) / DAY_MS);
   const daysCount = Math.max(30, Math.min(90, todayEpochDay - firstEpochDay + 1));
@@ -1346,15 +1278,15 @@ function buildColabRow(
     if (weights.size === 0) weights.set("Other", 1);
     const whole = [...weights.values()].reduce((acc, w) => acc + w, 0);
 
-    let d = z.dayKeyOf(s.fromMs);
-    const last = z.dayKeyOf(s.toMs);
+    let d = z.dayKeyOf(s.from);
+    const last = z.dayKeyOf(s.to);
     let guard = 0;
     while (d.key <= last.key && guard < 120) {
       const dStart = z.startOfLocalDay(d.y, d.m, d.d);
       const nextD = z.addDays(d.y, d.m, d.d, 1);
       const dEnd = z.startOfLocalDay(nextD.y, nextD.m, nextD.d);
-      const overlap = Math.min(s.toMs, dEnd) - Math.max(s.fromMs, dStart);
-      const share = s.toMs > s.fromMs ? overlap / (s.toMs - s.fromMs) : 1;
+      const overlap = Math.min(s.to, dEnd) - Math.max(s.from, dStart);
+      const share = s.to > s.from ? overlap / (s.to - s.from) : 1;
       if (share > 0) {
         let map = daySpendMap.get(d.key);
         if (!map) {

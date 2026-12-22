@@ -350,6 +350,54 @@ describe("buildUsagePage", () => {
     expect(steadyCell?.pace).toBeLessThan(0.55);
   });
 
+  it("takes a drop right after a Colab grant off that grant, not off the units already held", () => {
+    // The user's change from AI Ultra to AI Pro: 1,000 arrived, then all but 200 was taken back.
+    const now = at("2026-12-22T12:55:00Z");
+    const reading = (time: string, balance: number, activeVms: number) => ({
+      at: time,
+      balance,
+      burnPerHour: 0,
+      activeVms,
+      hardware: {},
+    });
+    const page = buildUsagePage({
+      nowMs: now,
+      timeZone: "UTC",
+      environments: [
+        {
+          envKey: "vps",
+          providers: [],
+          usageLimitSources: [],
+          colabUsage: {
+            available: true,
+            balance: 1077.56,
+            burnPerHour: 0,
+            activeVms: 1,
+            hardware: {},
+            checkedAt: isoAt(now),
+            readings: [
+              reading("2026-11-23T15:17:34Z", 1258.13, 0),
+              reading("2026-12-22T11:24:30Z", 876.88, 1),
+              reading("2026-12-22T12:14:54Z", 1876.88, 1),
+              reading("2026-12-22T12:38:01Z", 1077.56, 1),
+            ],
+            config: { monthlyGrant: 200, billingDay: 22 },
+          },
+        },
+      ],
+    });
+    const row = page.rows[0]!;
+    const cells = row.lead?.cells ?? [];
+    expect(cells).toHaveLength(2);
+    expect(cells[0]!.weight).toBeCloseTo(1000, 2);
+    expect(cells[0]!.left).toBeCloseTo(0.877, 2);
+    expect(cells[1]!.weight).toBeCloseTo(200.68, 2);
+    expect(cells[1]!.left).toBe(1);
+    expect(row.lead?.resetsAtMs).toBe(at("2027-02-20T12:00:00Z"));
+    if (row.detail.kind !== "bank") throw new Error("Colab's detail is a bank");
+    expect(Math.max(...row.detail.chart.history.map((p) => p.balance))).toBeLessThan(1259);
+  });
+
   it("renders Google Cloud active credit and charged-against-cap states as facts cards", () => {
     const active: GoogleCloudCreditsSnapshot = {
       available: true,

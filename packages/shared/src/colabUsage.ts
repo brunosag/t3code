@@ -6,6 +6,8 @@ const DAY = 24 * HOUR;
 const COLAB_EXPIRY_DAYS = 90;
 const EXPIRY_MS = COLAB_EXPIRY_DAYS * DAY;
 const REFILL_MIN_JUMP = 5;
+/** Short of the day or so that parts a grant from the expiry of the one three months before it. */
+const CORRECTION_WITHIN_MS = 6 * HOUR;
 const EXPIRY_MIN_DROP = 1;
 const SPEND_MIN_DROP = 0.005;
 const EPSILON = 1e-6;
@@ -15,8 +17,13 @@ export type ColabWindowDays = 7 | 30 | 90;
 export interface ColabRefillEvent {
   readonly at: number;
   readonly amount: number;
+  /** What first arrived, before Colab corrected it: the old plan's grant when the plan changed. */
+  readonly credited: number;
   readonly balanceAfter: number;
 }
+
+/** One of the refills a projection expects. */
+export type ColabUpcomingRefill = Omit<ColabRefillEvent, "credited">;
 
 export interface ColabExpiryEvent {
   readonly at: number;
@@ -101,7 +108,7 @@ export interface ColabAnalysis {
   readonly maxY: number;
   readonly past: ReadonlyArray<ColabChartPoint>;
   readonly projection: ReadonlyArray<ColabChartPoint>;
-  readonly upcomingRefills: ReadonlyArray<ColabRefillEvent>;
+  readonly upcomingRefills: ReadonlyArray<ColabUpcomingRefill>;
   readonly projectedExpiries: ReadonlyArray<ColabProjectedExpiry>;
   readonly runsOutAt: number | null;
   readonly recoversAt: number | null;
@@ -110,7 +117,7 @@ export interface ColabAnalysis {
   readonly pace: ColabPace | null;
 }
 
-interface ParsedReading {
+export interface ColabParsedReading {
   readonly at: number;
   readonly balance: number;
   readonly burnPerHour: number;
@@ -137,8 +144,8 @@ function hardwareWeight(label: string): number {
   return 1;
 }
 
-function parseReadings(readings: ReadonlyArray<ColabUsageReading>): ParsedReading[] {
-  const byTime = new Map<number, ParsedReading>();
+function parseReadings(readings: ReadonlyArray<ColabUsageReading>): ColabParsedReading[] {
+  const byTime = new Map<number, ColabParsedReading>();
   for (const reading of readings) {
     const at = Date.parse(reading.at);
     if (!Number.isFinite(at) || !Number.isFinite(reading.balance)) continue;
@@ -167,7 +174,26 @@ function mergeHardware(
   return merged;
 }
 
+/** A drop that no running machine explains. */
+function isUnspentDrop(prev: ColabParsedReading, curr: ColabParsedReading): boolean {
+  const drop = prev.balance - curr.balance;
+  if (drop < EXPIRY_MIN_DROP) return false;
+  const hours = Math.max(0, (curr.at - prev.at) / HOUR);
+  const idle =
+    prev.activeVms === 0 &&
+    curr.activeVms === 0 &&
+    prev.burnPerHour === 0 &&
+    curr.burnPerHour === 0;
+  return (idle && hours <= 2) || (hours > 0 && drop > Math.max(50, hours * 60));
+}
+
+/**
+ * Reads the balance's history as grants, expiries and spending. When a plan changes, Colab first
+ * credits the old plan's grant and takes the difference back within the hour; the grant then
+ * counts as what was left of it, and the returned readings never show the excess.
+ */
 export function detectColabEvents(readings: ReadonlyArray<ColabUsageReading>): {
+  readonly readings: ColabParsedReading[];
   readonly refills: ColabRefillEvent[];
   readonly expiries: ColabExpiryEvent[];
   readonly spends: ColabSpendInterval[];
@@ -176,33 +202,31 @@ export function detectColabEvents(readings: ReadonlyArray<ColabUsageReading>): {
   const refills: ColabRefillEvent[] = [];
   const expiries: ColabExpiryEvent[] = [];
   const spends: ColabSpendInterval[] = [];
+  let refillIndex = -1;
 
   for (let index = 1; index < parsed.length; index++) {
     const prev = parsed[index - 1]!;
     const curr = parsed[index]!;
-    const dtHours = Math.max(0, (curr.at - prev.at) / HOUR);
     const delta = curr.balance - prev.balance;
 
     if (delta >= REFILL_MIN_JUMP) {
-      refills.push({ at: curr.at, amount: delta, balanceAfter: curr.balance });
-      continue;
-    }
-
-    if (delta <= -EXPIRY_MIN_DROP) {
-      const idleDrop =
-        prev.activeVms === 0 &&
-        curr.activeVms === 0 &&
-        prev.burnPerHour === 0 &&
-        curr.burnPerHour === 0 &&
-        dtHours <= 2;
-      const implausibleBurn = dtHours > 0 && -delta > Math.max(50, dtHours * 60);
-      if (idleDrop || implausibleBurn) {
+      refills.push({ at: curr.at, amount: delta, credited: delta, balanceAfter: curr.balance });
+      refillIndex = index;
+    } else if (isUnspentDrop(prev, curr)) {
+      const refill = refills.at(-1);
+      if (refill && curr.at - refill.at <= CORRECTION_WITHIN_MS && -delta < refill.amount) {
+        refills[refills.length - 1] = {
+          ...refill,
+          amount: refill.amount + delta,
+          balanceAfter: refill.balanceAfter + delta,
+        };
+        for (let i = refillIndex; i < index; i++) {
+          parsed[i] = { ...parsed[i]!, balance: Math.max(0, parsed[i]!.balance + delta) };
+        }
+      } else {
         expiries.push({ at: curr.at, amount: -delta, balanceAfter: curr.balance });
-        continue;
       }
-    }
-
-    if (delta < -SPEND_MIN_DROP) {
+    } else if (delta < -SPEND_MIN_DROP) {
       spends.push({
         from: prev.at,
         to: curr.at,
@@ -212,7 +236,7 @@ export function detectColabEvents(readings: ReadonlyArray<ColabUsageReading>): {
     }
   }
 
-  return { refills, expiries, spends };
+  return { readings: parsed, refills, expiries, spends };
 }
 
 function daysInUtcMonth(year: number, monthIndex: number): number {
@@ -493,7 +517,7 @@ function simulateForward(
   end: number,
 ): {
   readonly projection: ColabChartPoint[];
-  readonly upcomingRefills: ColabRefillEvent[];
+  readonly upcomingRefills: ColabUpcomingRefill[];
   readonly projectedExpiries: ColabProjectedExpiry[];
   readonly runsOutAt: number | null;
   readonly recoversAt: number | null;
@@ -511,7 +535,7 @@ function simulateForward(
 
   const total = () => batches.reduce((sum, b) => sum + b.remaining, 0);
   const projection: ColabChartPoint[] = [{ at: now, balance: total() }];
-  const upcomingRefills: ColabRefillEvent[] = [];
+  const upcomingRefills: ColabUpcomingRefill[] = [];
   const projectedExpiries: ColabProjectedExpiry[] = [];
   let runsOutAt: number | null = startBalance <= EPSILON ? now : null;
   let recoversAt: number | null = null;
@@ -674,7 +698,7 @@ export function analyzeColabUsage(
   now: number,
   windowDays: ColabWindowDays = 30,
 ): ColabAnalysis {
-  const parsed = parseReadings(snapshot.readings);
+  const { readings: parsed, refills, expiries, spends } = detectColabEvents(snapshot.readings);
   const latest = parsed.at(-1);
   const balance = snapshot.balance ?? latest?.balance ?? 0;
   const burnPerHour = snapshot.burnPerHour ?? latest?.burnPerHour ?? 0;
@@ -683,7 +707,6 @@ export function analyzeColabUsage(
     Object.keys(snapshot.hardware).length > 0 ? snapshot.hardware : (latest?.hardware ?? {});
   const checkedAt = snapshot.checkedAt ? Date.parse(snapshot.checkedAt) : (latest?.at ?? null);
 
-  const { refills, expiries, spends } = detectColabEvents(snapshot.readings);
   const plan = resolveColabPlan(refills, snapshot.config, now);
   const batches = computeFifoBatches(balance, refills, spends, plan, now);
 
