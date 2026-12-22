@@ -101,6 +101,24 @@ export const UsageLimitSourceAccountProfile = Schema.Struct({
 });
 export type UsageLimitSourceAccountProfile = typeof UsageLimitSourceAccountProfile.Type;
 
+/** How the moment to use a banked reset was chosen; the moment itself is fixed when chosen. */
+export const ResetPlanKind = Schema.Literals(["soon", "even", "expiry", "custom"]);
+export type ResetPlanKind = typeof ResetPlanKind.Type;
+
+/** When a banked reset is meant to be used, which its limit's pace then aims to be spent by. */
+export const ResetPlan = Schema.Struct({
+  kind: ResetPlanKind,
+  at: IsoDateTime,
+  /** Pace runs from what was left when the plan was made. */
+  plannedAt: IsoDateTime,
+  remainingPercent: Schema.Finite,
+});
+export type ResetPlan = typeof ResetPlan.Type;
+
+/** By credit id. */
+export const ResetPlans = Schema.Record(TrimmedNonEmptyString, ResetPlan);
+export type ResetPlans = typeof ResetPlans.Type;
+
 export const UsageLimitSourceAccount = Schema.Struct({
   id: TrimmedNonEmptyString,
   driver: ProviderDriverKind,
@@ -118,8 +136,7 @@ export const UsageLimitSourceAccount = Schema.Struct({
   /** The models the hub routes to this account. */
   models: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   usageLimits: ServerProviderUsageLimits,
-  /** Even pace aims at a banked reset's expiry instead of the limit's own reset, when it comes first. */
-  paceToReset: Schema.optional(Schema.Boolean),
+  resetPlans: Schema.optional(ResetPlans),
 });
 export type UsageLimitSourceAccount = typeof UsageLimitSourceAccount.Type;
 
@@ -188,12 +205,14 @@ export const UsageLimitSourceSetRouteByResetInput = Schema.Struct({
 });
 export type UsageLimitSourceSetRouteByResetInput = typeof UsageLimitSourceSetRouteByResetInput.Type;
 
-export const UsageLimitSourceSetPaceToResetInput = Schema.Struct({
+export const UsageLimitSourceSetResetPlanInput = Schema.Struct({
   sourceId: UsageLimitSourceId,
   accountId: TrimmedNonEmptyString,
-  enabled: Schema.Boolean,
+  creditId: TrimmedNonEmptyString,
+  /** Null goes back to pacing by the limit's own reset. */
+  plan: Schema.NullOr(Schema.Struct({ kind: ResetPlanKind, at: IsoDateTime })),
 });
-export type UsageLimitSourceSetPaceToResetInput = typeof UsageLimitSourceSetPaceToResetInput.Type;
+export type UsageLimitSourceSetResetPlanInput = typeof UsageLimitSourceSetResetPlanInput.Type;
 
 export const UsageLimitSourceSetAccountDisabledInput = Schema.Struct({
   sourceId: UsageLimitSourceId,

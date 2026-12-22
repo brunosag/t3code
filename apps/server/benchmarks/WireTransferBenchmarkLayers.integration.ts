@@ -372,7 +372,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
         setRouteByReset: Effect.fn("wireBench.UsageLimitSources.setRouteByReset")(
           () => Effect.void,
         ),
-        setPaceToReset: Effect.fn("wireBench.UsageLimitSources.setPaceToReset")(() => Effect.void),
+        setResetPlan: Effect.fn("wireBench.UsageLimitSources.setResetPlan")(() => Effect.void),
         claudeCooldownResetAt: Effect.fn("wireBench.UsageLimitSources.claudeCooldownResetAt")(
           () => Effect.undefined,
         ),

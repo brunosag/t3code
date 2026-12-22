@@ -267,28 +267,6 @@ it.effect("labels hub accounts with their saved name and image and republishes c
       { id: "named.json", name: "Work", disabled: true },
       { id: "plain.json", name: undefined, disabled: undefined },
     ]);
-    const pace = (enabled: boolean) =>
-      sources
-        .setPaceToReset({
-          sourceId: UsageLimitSourceId.make("hub"),
-          accountId: "named.json",
-          enabled,
-        })
-        .pipe(
-          Effect.andThen(sources.refresh),
-          Effect.andThen(sources.current),
-          Effect.map(([source]) =>
-            source?.accounts.map(({ name, paceToReset }) => [name, paceToReset]),
-          ),
-        );
-    expect(yield* pace(true)).toEqual([
-      ["Work", true],
-      [undefined, undefined],
-    ]);
-    expect(yield* pace(false)).toEqual([
-      ["Work", undefined],
-      [undefined, undefined],
-    ]);
   }).pipe(
     Effect.provide([
       literalSecrets,
@@ -453,6 +431,110 @@ it.effect("routes a provider's logins by their weekly reset while the hub is set
                   : { status_code: 404, body: "{}" },
               ),
             );
+          }),
+        ),
+      ),
+      NodeCrypto.layer,
+    ]),
+    Effect.scoped,
+  );
+});
+
+it.effect("plans a login's banked reset, and drops the plan once the reset is used", () => {
+  const hubId = UsageLimitSourceId.make("hub");
+  let banked = 1;
+  return Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.refresh;
+    const plan = (at: string) =>
+      sources.setResetPlan({
+        sourceId: hubId,
+        accountId: "team.json",
+        creditId: "credit",
+        plan: { kind: "custom", at },
+      });
+    const plans = Effect.map(sources.current, ([source]) => source?.accounts[0]?.resetPlans);
+    yield* plan("1970-01-03T00:00:00.000Z");
+    // A later read keeps it.
+    yield* sources.refresh;
+    expect(yield* plans).toEqual({
+      credit: {
+        kind: "custom",
+        at: "1970-01-03T00:00:00.000Z",
+        plannedAt: "1970-01-01T00:00:00.000Z",
+        remainingPercent: 60,
+      },
+    });
+    yield* sources.consumeResetCredit({
+      sourceId: hubId,
+      accountId: "team.json",
+      creditId: "credit",
+    });
+    expect(yield* plans).toEqual({});
+    expect((yield* Effect.flip(plan("1970-01-04T00:00:00.000Z"))).message).toBe(
+      "That reset is no longer banked.",
+    );
+  }).pipe(
+    Effect.provide([
+      literalSecrets,
+      ServerSettings.layerTest({
+        usageLimitSources: {
+          [hubId]: {
+            kind: "cliproxy",
+            url: "http://hub.test:8317",
+            managementKey: "management-secret",
+            enabled: true,
+          },
+        },
+      }),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.sync(() => {
+            const call =
+              request.body._tag === "Uint8Array"
+                ? JSON.parse(new TextDecoder().decode(request.body.body))
+                : undefined;
+            const answer = (body: unknown) => ({ status_code: 200, body: JSON.stringify(body) });
+            const url = String(call?.url);
+            const reply = () => {
+              if (request.url.endsWith("/auth-files")) {
+                return {
+                  files: [
+                    {
+                      id: "team.json",
+                      auth_index: "team",
+                      provider: "codex",
+                      email: "team@example.com",
+                      id_token: { chatgpt_account_id: "team" },
+                    },
+                  ],
+                };
+              }
+              if (url.endsWith("/usage")) {
+                return answer({
+                  rate_limit: {
+                    secondary_window: {
+                      used_percent: 40,
+                      limit_window_seconds: 7 * DAY_SECONDS,
+                      reset_at: 6 * DAY_SECONDS,
+                    },
+                  },
+                });
+              }
+              if (url.endsWith("/consume")) {
+                banked = 0;
+                return answer({ code: "reset" });
+              }
+              const credit = {
+                id: "credit",
+                status: "available",
+                reset_type: "codex_rate_limits",
+                expires_at: "1970-01-05T00:00:00.000Z",
+              };
+              return answer({ credits: banked ? [credit] : [] });
+            };
+            return HttpClientResponse.fromWeb(request, Response.json(reply()));
           }),
         ),
       ),
@@ -906,7 +988,7 @@ it.effect("the reset fallback refreshes its hub, and a stalled hub cannot hold t
                 setAccountOrder: () => Effect.void,
                 setAccountDisabled: () => Effect.void,
                 setRouteByReset: () => Effect.void,
-                setPaceToReset: () => Effect.void,
+                setResetPlan: () => Effect.void,
                 claudeCooldownResetAt: () => Effect.undefined,
                 reportClaudeVersion: () => Effect.void,
               }),

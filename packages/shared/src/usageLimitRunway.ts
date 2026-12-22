@@ -1,6 +1,7 @@
 import type { ServerProviderUsageWindow } from "@t3tools/contracts";
 
-import type { LimitPace, LimitWindow } from "./usageLimits.ts";
+import type { LimitWindow } from "./resetPlan.ts";
+import type { LimitPace } from "./usageLimits.ts";
 
 /** The pool's accounts, each through its own reading of the window. */
 interface Pool {
@@ -26,6 +27,8 @@ const ROOM = 0.8;
 const EPSILON = 1e-9;
 /** Smaller drops outside a scheduled reset are replica jitter or temporary holds settling, not refills. */
 const MIN_OFF_SCHEDULE_REFILL = 5;
+/** A step holds its last reading, so a cleared window can already show most of an hour's use. */
+const MAX_USED_AFTER_CLEARING = 15;
 
 export interface RunwayPoint {
   readonly at: number;
@@ -46,7 +49,7 @@ export interface LimitRunway {
   readonly refills: ReadonlyArray<{
     readonly at: number;
     readonly percent: number;
-    /** Comes from using a banked reset before it expires, not from the limit's own reset. */
+    /** Comes from using a banked reset, not from the limit's own. */
     readonly banked: boolean;
   }>;
   /** The first stretch the current burn leaves nothing; null while the burn is unknown. */
@@ -65,8 +68,8 @@ export interface LimitRunway {
 interface Account {
   balance: number;
   reset: number;
-  /** The limit's own reset, while `reset` is the expiry of a banked one the pace plans to use. */
-  ownReset: number | null;
+  /** When a banked reset refills it: then, or as soon as it runs out; null without one planned. */
+  planned: number | null;
   readonly period: number;
   readonly cap: number;
 }
@@ -86,7 +89,7 @@ function accountsOf(pool: Pool, now: number): Account[] | null {
       accounts.push({
         balance: 0,
         reset: reset > now ? reset : Infinity,
-        ownReset: null,
+        planned: null,
         period: Infinity,
         cap,
       });
@@ -101,11 +104,10 @@ function accountsOf(pool: Pool, now: number): Account[] | null {
     if (period <= 0 || Number.isNaN(reset)) return null;
     // A reading taken before its own reset means the window has since refilled.
     const missed = reset > now ? 0 : Math.floor((now - reset) / period) + 1;
-    const planned = missed === 0 ? window.paceUntil : undefined;
     accounts.push({
       balance: missed > 0 ? cap : ((100 - window.usedPercent) / 100) * cap,
-      reset: planned ?? reset + missed * period,
-      ownReset: planned === undefined ? null : reset,
+      reset: reset + missed * period,
+      planned: window.plan?.at ?? null,
       period,
       cap,
     });
@@ -113,8 +115,20 @@ function accountsOf(pool: Pool, now: number): Account[] | null {
   return accounts.some((account) => Number.isFinite(account.period)) ? accounts : null;
 }
 
-/** Spends from the account that resets first, since its quota is lost at the reset. */
-function simulate(start: readonly Account[], perDay: number, now: number, end: number) {
+/** Quota is lost at an account's next refill; one planned for as soon as it runs out comes first. */
+const nextRefill = (account: Account) => Math.min(account.reset, account.planned ?? Infinity);
+
+/**
+ * Spends from the account that refills first, since its quota is lost then. A planned banked reset
+ * is used at its moment, or `early` when the account runs out before it.
+ */
+function simulate(
+  start: readonly Account[],
+  perDay: number,
+  now: number,
+  end: number,
+  early: boolean,
+) {
   const accounts = start.map((account) => ({ ...account }));
   const total = () => accounts.reduce((sum, account) => sum + account.balance, 0);
   const perMs = perDay / DAY;
@@ -122,44 +136,61 @@ function simulate(start: readonly Account[], perDay: number, now: number, end: n
   const refills: Array<{ at: number; percent: number; banked: boolean }> = [];
   let out: { at: number; until: number } | null = null;
   let t = now;
+  const refill = (refilled: readonly Account[], banked: boolean) => {
+    let restored = 0;
+    for (const account of refilled) {
+      restored += account.cap - account.balance;
+      account.balance = account.cap;
+      if (banked) account.planned = null;
+      else account.reset += account.period;
+    }
+    if (restored <= EPSILON) return;
+    refills.push({ at: t, percent: restored, banked });
+    points.push({ at: t, remaining: total() });
+  };
   while (t < end) {
-    const nextReset = Math.min(...accounts.map((account) => account.reset));
+    // One already due waits for the account to run out rather than waste what it has left.
+    refill(
+      accounts.filter(
+        ({ balance, planned }) => planned !== null && balance <= EPSILON && (early || planned <= t),
+      ),
+      true,
+    );
+    const due = (account: Account) =>
+      account.planned !== null && account.planned > t ? account.planned : Infinity;
+    const refillAt = Math.min(...accounts.map((account) => Math.min(account.reset, due(account))));
     const draining = accounts
       .filter((account) => account.balance > EPSILON)
-      .sort((left, right) => left.reset - right.reset)[0];
-    if (!draining && perMs > 0 && out === null) out = { at: t, until: nextReset };
+      .sort((left, right) => nextRefill(left) - nextRefill(right))[0];
+    if (!draining && perMs > 0 && out === null) out = { at: t, until: refillAt };
     const emptiesAt = draining && perMs > 0 ? t + draining.balance / perMs : Infinity;
-    const stop = Math.min(nextReset, emptiesAt, end);
+    const stop = Math.min(refillAt, emptiesAt, end);
     if (draining && perMs > 0) {
       draining.balance = stop === emptiesAt ? 0 : draining.balance - (stop - t) * perMs;
     }
+    const planned = accounts.filter((account) => due(account) === stop);
     t = stop;
     points.push({ at: t, remaining: total() });
-    if (t !== nextReset) continue;
-    let restored = 0;
-    let banked = false;
-    for (const account of accounts) {
-      if (account.reset !== t) continue;
-      restored += account.cap - account.balance;
-      account.balance = account.cap;
-      banked ||= account.ownReset !== null;
-      account.reset = account.ownReset ?? account.reset + account.period;
-      account.ownReset = null;
-    }
-    if (restored > EPSILON) {
-      refills.push({ at: t, percent: restored, banked });
-      points.push({ at: t, remaining: total() });
-    }
+    refill(planned, true);
+    refill(
+      accounts.filter((account) => account.reset === t),
+      false,
+    );
   }
   return { points, refills, out };
 }
 
 function safeBurn(accounts: readonly Account[], now: number) {
   if (accounts.every((account) => account.balance <= EPSILON)) return null;
-  // Every account has refilled once by the last first reset; past it the window repeats.
-  const horizon = Math.max(...accounts.map((account) => account.reset));
+  // Every account has refilled once by the last first refill; past it the window repeats. A reset
+  // due already has no moment to pace to, so its quota spreads up to the account's own reset.
+  const horizon = Math.max(
+    ...accounts.map((account) =>
+      account.planned !== null && account.planned > now ? nextRefill(account) : account.reset,
+    ),
+  );
   const runsOut = (perDay: number) => {
-    const { out } = simulate(accounts, perDay, now, horizon);
+    const { out } = simulate(accounts, perDay, now, horizon, false);
     return out !== null && out.at < horizon ? out : null;
   };
   let low = 0;
@@ -210,6 +241,30 @@ function isRefill(
     (previous.used - current.used >= MIN_OFF_SCHEDULE_REFILL ||
       resetBetween(previous.at, current.at))
   );
+}
+
+/** When the window was last cleared outside its own schedule since it started, as using a banked reset does. */
+export function lastOffScheduleRefill(window: ServerProviderUsageWindow): number | null {
+  const reset = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
+  const start = reset - (window.windowDurationMins ?? 0) * MINUTE;
+  const samples = readings(window, Infinity)?.slice(0, -1);
+  if (!samples || !(start < reset)) return null;
+  const resetBetween = scheduledResetBetween(window);
+  for (let index = samples.length - 1; index > 0; index--) {
+    const [previous, current] = [samples[index - 1]!, samples[index]!];
+    if (previous.at <= start) return null;
+    if (
+      isRefill(previous, current, resetBetween) &&
+      !resetBetween(previous.at, current.at) &&
+      // One that only gives part back, such as Claude's Fable reset, doesn't start the window over.
+      current.used <= MAX_USED_AFTER_CLEARING &&
+      // A spike in one reading isn't quota that was spent and came back.
+      (samples[index - 2]?.used ?? previous.used) > current.used * 2
+    ) {
+      return current.at - (window.history?.stepMins ?? 60) * MINUTE;
+    }
+  }
+  return null;
 }
 
 function smoothSamples(
@@ -376,7 +431,13 @@ export function limitRunway(pool: Pool, now: number): LimitRunway | null {
   const burn = paced ? burnPerDay(pool, now) : recentBurnPerDay(pool, now);
   const safe = paced ? safeBurn(accounts, now) : null;
   // Without a burn, assuming no more use stacks refills on an untouched balance and looks roomier than it is.
-  const { points, refills, out } = simulate(accounts, burn ?? safe?.perDay ?? 0, now, now + period);
+  const { points, refills, out } = simulate(
+    accounts,
+    burn ?? safe?.perDay ?? 0,
+    now,
+    now + period,
+    true,
+  );
   const past = pastBalance(pool, from, now);
   const recorded = past.length > 0;
   return {

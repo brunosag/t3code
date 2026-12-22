@@ -2,7 +2,7 @@ import type { ServerProviderUsageWindow } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { limitRunway } from "./usageLimitRunway.ts";
+import { lastOffScheduleRefill, limitRunway } from "./usageLimitRunway.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -51,18 +51,41 @@ describe("limitRunway", () => {
     expect(runway?.out).toBeNull();
   });
 
-  it("plans to spend a paced window by its banked reset's expiry, then to its own reset", () => {
+  it("spends a window by its banked reset's planned use, then by its own reset", () => {
     const { window } = weekly(20, 5 * DAY);
-    const runway = limitRunway(
-      { members: [{ window: { ...window, paceUntil: now + 2 * DAY } }] },
-      now,
-    );
-    expect(runway?.safe?.perDay).toBeCloseTo(40, 3);
-    expect(runway?.safe?.until).toBe(now + 2 * DAY);
-    expect(runway?.refills.map(({ at, banked }) => [at, banked])).toEqual([
-      [now + 2 * DAY, true],
-      [now + 5 * DAY, false],
+    const planned = (at: number) =>
+      limitRunway(
+        {
+          members: [{ window: { ...window, plan: { at, plannedAt: now, remainingPercent: 80 } } }],
+        },
+        now,
+      );
+    const refills = (runway: ReturnType<typeof planned>) =>
+      runway?.refills.map(({ at, banked }) => [Math.round((at - now) / HOUR), banked]);
+    const later = planned(now + 2 * DAY);
+    expect(later?.safe?.perDay).toBeCloseTo(40, 3);
+    expect(later?.safe?.until).toBe(now + 2 * DAY);
+    expect(refills(later)).toEqual([
+      [48, true],
+      [120, false],
     ]);
+    // Due already: it waits for the window to run out, and 180% lasts the five days.
+    const due = planned(now);
+    expect(due?.safe?.perDay).toBeCloseTo(36, 3);
+    expect(refills(due)).toEqual([
+      [Math.round((80 / 36) * 24), true],
+      [120, false],
+    ]);
+  });
+
+  it("finds when a banked reset cleared the window, not a spike, a part refill or its own reset", () => {
+    const refill = (values: readonly number[], resetsIn = 5 * DAY) =>
+      lastOffScheduleRefill(weekly(values.at(-1)!, resetsIn, hourly(values)).window);
+    expect(refill([60, 80, 99, 3, 5])).toBe(now - 2 * HOUR);
+    expect(refill([60, 61, 99, 62, 63])).toBeNull();
+    expect(refill([3, 3, 9, 3, 3])).toBeNull();
+    expect(refill([80, 80, 30, 31])).toBeNull();
+    expect(refill([60, 80, 99, 3, 5], 7 * DAY - 2 * HOUR)).toBeNull();
   });
 
   it("reads the last day's burn across a reset", () => {

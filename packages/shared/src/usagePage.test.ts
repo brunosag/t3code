@@ -2,6 +2,7 @@ import {
   type ColabUsageSnapshot,
   type GoogleCloudCreditsSnapshot,
   ProviderDriverKind,
+  type ResetPlans,
   type UsagePageExtraEnvironment,
   type UsagePageProviderInput,
 } from "@t3tools/contracts";
@@ -161,9 +162,9 @@ describe("buildUsagePage", () => {
     expect(row.inlineSessions[0]!.banked?.count).toBe(1);
   });
 
-  it("paces a limit to its banked reset's expiry for a login set to, while that comes first", () => {
-    const now = at("2026-12-22T15:47:00Z");
-    const page = (paceToReset: boolean, expiresAt: string) =>
+  it("aims a limit's pace at its banked reset's planned use, and offers the moments to plan", () => {
+    const now = at("2026-12-22T12:00:00Z");
+    const page = (used: number, plans: ResetPlans, resetsIn = 7 * DAY, expiresIn = 7 * DAY) =>
       buildUsagePage({
         nowMs: now,
         environments: [
@@ -179,7 +180,7 @@ describe("buildUsagePage", () => {
                     id: "team.json",
                     driver: ProviderDriverKind.make("claudeAgent"),
                     email: "me@example.com",
-                    ...(paceToReset ? { paceToReset } : {}),
+                    resetPlans: plans,
                     usageLimits: {
                       checkedAt: isoAt(now),
                       windows: [
@@ -187,9 +188,9 @@ describe("buildUsagePage", () => {
                           id: "seven_day",
                           kind: "weekly",
                           label: "Weekly",
-                          usedPercent: 40,
+                          usedPercent: used,
                           windowDurationMins: 7 * 24 * 60,
-                          resetsAt: "2026-12-26T15:47:00Z",
+                          resetsAt: isoAt(now + resetsIn),
                         },
                       ],
                       resetCredits: {
@@ -200,7 +201,7 @@ describe("buildUsagePage", () => {
                             label: "Full reset",
                             description: "Refills your 5-hour and weekly limits.",
                             availableCount: 1,
-                            expiresAt,
+                            expiresAt: isoAt(now + expiresIn),
                             refills: ["seven_day", "five_hour"],
                           },
                         ],
@@ -213,29 +214,54 @@ describe("buildUsagePage", () => {
           },
         ],
       }).rows[0]!;
-    const setting = (row: ReturnType<typeof page>) =>
-      row.detail.kind === "provider" ? row.detail.accounts[0]!.paceToReset : null;
-
-    // Three days into the week; the reset is lost in one more, so a quarter should be left, not 57%.
-    const soon = "2026-12-23T15:47:00Z";
-    const paced = page(true, soon);
-    expect(paced.lead).toMatchObject({
-      pace: 0.25,
-      standing: "under",
-      resetsAtMs: at(soon),
-      countsToExpiry: true,
+    const offer = (row: ReturnType<typeof page>) =>
+      row.detail.kind === "provider" ? row.detail.accounts[0]!.bankedOptions[0]!.plan : undefined;
+    const plan = (at: number, plannedAt: number, remainingPercent: number) => ({
+      full: {
+        kind: "custom" as const,
+        at: isoAt(at),
+        plannedAt: isoAt(plannedAt),
+        remainingPercent,
+      },
     });
-    expect(setting(paced)).toBe(true);
 
-    const usual = page(false, soon);
-    expect(usual.lead).toMatchObject({ pace: 0.57, resetsAtMs: at("2026-12-26T15:47:00Z") });
-    expect(usual.lead?.countsToExpiry).toBeUndefined();
-    expect(setting(usual)).toBe(false);
+    // A week that just reset, with a reset banked for all of it: each half gets a week's worth.
+    const fresh = offer(page(0, {}));
+    expect(fresh?.selected).toBeNull();
+    expect(fresh?.choices.map(({ kind, atMs }) => [kind, (atMs - now) / DAY])).toEqual([
+      ["soon", 0],
+      ["even", 3.5],
+      ["expiry", 7],
+    ]);
+    expect(fresh?.choices[1]?.note).toBe("29% a day until then, 29% a day after");
+    // Losing it sooner than an even split leaves no even split to offer.
+    expect(offer(page(0, {}, 7 * DAY, 2 * DAY))?.choices.map(({ kind }) => kind)).toEqual([
+      "soon",
+      "expiry",
+    ]);
 
-    // One that outlasts the week leaves the weekly pace alone and offers no switch.
-    const later = page(true, "2026-12-30T15:47:00Z");
-    expect(later.lead?.pace).toBe(0.57);
-    expect(setting(later)).toBeUndefined();
+    // Planned a day ago for a day from now, with 80% left then: half of that should be left.
+    const halfway = page(40, plan(now + DAY, now - DAY, 80), 4 * DAY);
+    expect(halfway.lead).toMatchObject({
+      pace: 0.4,
+      note: "+20%",
+      resetsAtMs: now + DAY,
+      countsToPlannedUse: true,
+    });
+    // Once due, everything left is there to spend.
+    expect(page(40, plan(now - HOUR, now - DAY, 80), 4 * DAY).lead).toMatchObject({
+      pace: 0,
+      note: "+60%",
+    });
+    // A plan from before the week started, or past its reset, leaves this week's pace alone.
+    for (const other of [
+      plan(now - 5 * DAY, now - 6 * DAY, 80),
+      plan(now + 5 * DAY, now - DAY, 80),
+    ]) {
+      const { lead } = page(40, other, 4 * DAY);
+      expect(lead).toMatchObject({ pace: 0.57, resetsAtMs: now + 4 * DAY });
+      expect(lead?.countsToPlannedUse).toBeUndefined();
+    }
   });
 
   it("models Colab as a bank of held grants with a booked downgrade affecting only future grants", () => {

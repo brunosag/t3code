@@ -27,7 +27,7 @@ import {
 } from "./baseSchemas.ts";
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
-import { UsageLimitSourceAccountProfile } from "./providerUsageLimits.ts";
+import { ResetPlans, UsageLimitSourceAccountProfile } from "./providerUsageLimits.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
@@ -1094,8 +1094,8 @@ export const UsageLimitSourceConfig = Schema.Struct({
   accounts: Schema.optional(Schema.Record(TrimmedNonEmptyString, UsageLimitSourceAccountProfile)),
   /** Providers whose logins the server keeps routed in order of their longest limit's reset, soonest first. */
   routeByReset: Schema.optional(Schema.Array(ProviderDriverKind)),
-  /** Logins whose even pace aims at their banked reset's expiry when it comes before the limit's reset. */
-  paceToReset: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  /** When each login's banked resets are meant to be used, by login id. */
+  resetPlans: Schema.optional(Schema.Record(TrimmedNonEmptyString, ResetPlans)),
 });
 export type UsageLimitSourceConfig = typeof UsageLimitSourceConfig.Type;
 

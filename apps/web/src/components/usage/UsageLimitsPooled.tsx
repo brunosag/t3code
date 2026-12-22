@@ -293,6 +293,7 @@ function AccountRow({
         <BankedResetButton
           key={reset.key}
           reset={reset}
+          account={account}
           environmentId={environmentId}
           accountName={name}
           now={now}
@@ -340,6 +341,7 @@ function WindowBankedResets({
         <BankedResetButton
           key={`${account.key}:${reset.key}`}
           reset={reset}
+          account={account}
           environmentId={environmentId}
           accountName={accountName(account)}
           {...(several ? { chip: { email: account.email, image: account.image } } : {})}

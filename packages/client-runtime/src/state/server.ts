@@ -1894,9 +1894,9 @@ export function createServerEnvironmentAtoms<R, E>(
           JSON.stringify([environmentId, input.sourceId, input.driver]),
       },
     }),
-    setUsageLimitSourcePaceToReset: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:set-usage-limit-source-pace-to-reset",
-      tag: WS_METHODS.usageLimitSourceSetPaceToReset,
+    setUsageLimitSourceResetPlan: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:set-usage-limit-source-reset-plan",
+      tag: WS_METHODS.usageLimitSourceSetResetPlan,
       concurrency: {
         mode: "serial",
         key: ({ environmentId, input }) =>

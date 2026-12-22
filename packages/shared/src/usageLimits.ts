@@ -10,6 +10,7 @@ import {
   type ServerProviderSlashCommand,
   isProviderAvailable,
   PROVIDER_DISPLAY_NAMES,
+  type ResetPlans,
   type ServerProvider,
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
@@ -24,6 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
+import { bankedResetWindow, evenRemaining, type LimitWindow, withResetPlan } from "./resetPlan.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -420,8 +422,8 @@ export interface LimitAccount {
   readonly disabled: boolean;
   /** The hub's last read of this login failed, so `limits` is an earlier reading. */
   readonly stale: boolean;
-  /** Pace aims at a banked reset's expiry when it comes first; undefined for logins no hub holds. */
-  readonly paceToReset?: boolean | undefined;
+  /** When its banked resets are meant to be used, by credit; undefined for logins no hub holds. */
+  readonly resetPlans?: ResetPlans | undefined;
   readonly limits: ServerProviderUsageLimits;
 }
 
@@ -592,7 +594,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       routing: previous.routing ?? next.routing,
       disabled: previous.disabled && next.disabled,
       stale: winner.stale,
-      paceToReset: winner.paceToReset ?? previous.paceToReset ?? next.paceToReset,
+      resetPlans: winner.resetPlans ?? previous.resetPlans ?? next.resetPlans,
       redeem:
         hubRedeems.get(key)?.redeem ??
         (creditSource ? creditSource.redeem : (winner.redeem ?? previous.redeem ?? next.redeem)),
@@ -665,7 +667,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
                 },
           disabled: account.disabled === true,
           stale: Date.parse(account.usageLimits.checkedAt) < Date.parse(source.checkedAt),
-          paceToReset: account.paceToReset === true,
+          resetPlans: account.resetPlans ?? {},
           redeem: account.usageLimits.resetCredits?.nextCreditId
             ? {
                 environmentId,
@@ -757,12 +759,6 @@ export function unshownFailedHubAccounts(
     }
   }
   return failed;
-}
-
-/** A window with where its even pace ends, when that isn't its own reset. */
-export interface LimitWindow extends ServerProviderUsageWindow {
-  /** Epoch millis of the banked reset expiry to spend it by. */
-  readonly paceUntil?: number;
 }
 
 export interface LimitPoolMember {
@@ -1026,7 +1022,7 @@ function poolMember(
   if (!spentWeekly) {
     return {
       account,
-      window: account.paceToReset ? withPaceUntil(account.limits, reported, now) : reported,
+      window: withResetPlan(account.limits, account.resetPlans, reported),
       refillPercent: reported.usedPercent,
     };
   }
@@ -1189,20 +1185,9 @@ function resetMillis(window: ServerProviderUsageWindow): number | null {
   return Number.isFinite(at) ? at : null;
 }
 
-/** The stretch even pace runs over: from the window's start to its reset, or to `paceUntil`. */
-export function paceSpan(
-  window: LimitWindow,
-): { readonly from: number; readonly to: number } | null {
-  const resetsAt = resetMillis(window);
-  if (resetsAt === null || window.windowDurationMins === undefined) return null;
-  const from = resetsAt - window.windowDurationMins * MINUTE;
-  const to = window.paceUntil ?? resetsAt;
-  return to > from ? { from, to } : null;
-}
-
 export function elapsedShare(window: LimitWindow, now: number): number | null {
-  const span = paceSpan(window);
-  return span && Math.max(0, Math.min(1, (now - span.from) / (span.to - span.from)));
+  const even = evenRemaining(window, now);
+  return even === null ? null : 1 - even / 100;
 }
 
 // The remaining view places even pace at time remaining.
@@ -1244,73 +1229,15 @@ export interface BankedReset {
   readonly expiries: readonly number[];
   readonly input: ProviderConsumeResetCreditInput;
   readonly windowId: string | undefined;
-  /** Whether pace aims at its expiry; absent unless it expires before its window resets. */
-  readonly pacing?: boolean;
 }
 
 export const RESET_EXPIRY_SOON_MS = 7 * DAY;
-
-/** The window a banked reset is mainly for; one that doesn't say what it refills is for the weekly, else the longest. */
-export function bankedResetWindow(
-  windows: ReadonlyArray<ServerProviderUsageWindow>,
-  refills: ReadonlyArray<string> | undefined,
-): ServerProviderUsageWindow | undefined {
-  for (const id of refills ?? []) {
-    const window = windows.find((candidate) => candidate.id === id);
-    if (window) return window;
-  }
-  return (
-    windows.find((window) => window.kind === "weekly") ??
-    [...windows].sort(
-      (left, right) => WINDOW_KIND_ORDER[right.kind] - WINDOW_KIND_ORDER[left.kind],
-    )[0]
-  );
-}
-
-/** A reset lost while its window still runs is worth spending the window for; sessions are too short to plan. */
-const expiresBeforeReset = (window: ServerProviderUsageWindow | undefined, expiry: number) =>
-  window !== undefined && window.kind !== "session" && expiry < (resetMillis(window) ?? -Infinity);
-
-/** Ends the window's pace at the soonest expiry of a banked reset meant for it, if it resets later. */
-export function withPaceUntil(
-  limits: ServerProviderUsageLimits,
-  window: ServerProviderUsageWindow,
-  now: number,
-): LimitWindow {
-  const credits = limits.resetCredits;
-  if (!credits?.availableCount) return window;
-  const kinds = credits.options?.filter((option) => option.availableCount > 0) ?? [
-    { refills: undefined, expiresAt: credits.nextExpiresAt },
-  ];
-  const expiries = kinds.flatMap(({ refills, expiresAt }) => {
-    const at = expiresAt === undefined ? Number.NaN : Date.parse(expiresAt);
-    return at > now &&
-      expiresBeforeReset(window, at) &&
-      bankedResetWindow(limits.windows, refills)?.id === window.id
-      ? [at]
-      : [];
-  });
-  return expiries.length > 0 ? { ...window, paceUntil: Math.min(...expiries) } : window;
-}
 
 export function bankedResets(account: LimitAccount): ReadonlyArray<BankedReset> {
   const credits = account.limits.resetCredits;
   if (!account.redeem || !credits?.availableCount) return [];
   const { input } = account.redeem;
   const windows = account.limits.windows;
-  const placed = (
-    refills: ReadonlyArray<string> | undefined,
-    expiries: ReadonlyArray<number>,
-  ): Pick<BankedReset, "expiries" | "windowId" | "pacing"> => {
-    const window = bankedResetWindow(windows, refills);
-    return {
-      expiries,
-      windowId: window?.id,
-      ...(account.paceToReset !== undefined && expiresBeforeReset(window, expiries[0] ?? Infinity)
-        ? { pacing: account.paceToReset }
-        : {}),
-    };
-  };
   const times = (expiries: ReadonlyArray<string> | undefined, soonest: string | undefined) =>
     (expiries ?? (soonest ? [soonest] : []))
       .map((at) => Date.parse(at))
@@ -1323,7 +1250,8 @@ export function bankedResets(account: LimitAccount): ReadonlyArray<BankedReset> 
         label: "Reset",
         availableCount: credits.availableCount,
         input,
-        ...placed(undefined, times(credits.expiries, credits.nextExpiresAt)),
+        expiries: times(credits.expiries, credits.nextExpiresAt),
+        windowId: bankedResetWindow(windows, undefined)?.id,
       },
     ];
   }
@@ -1334,7 +1262,8 @@ export function bankedResets(account: LimitAccount): ReadonlyArray<BankedReset> 
       label: option.label,
       availableCount: option.availableCount,
       input: { ...input, creditId: option.creditId },
-      ...placed(option.refills, times(option.expiries, option.expiresAt)),
+      expiries: times(option.expiries, option.expiresAt),
+      windowId: bankedResetWindow(windows, option.refills)?.id,
     }));
 }
 

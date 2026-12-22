@@ -44,7 +44,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { AccountChip } from "./AccountChip";
-import { expiresSoon, PaceToResetSwitch } from "./BankedResets";
+import { expiresSoon, ResetPlanSelect } from "./BankedResets";
 import { ColabPlanForm } from "./ColabUsageSection";
 import { RESET_OUTCOME_TEXT } from "./UsageLimits";
 
@@ -463,7 +463,7 @@ function SharedPaceBar({
           className="relative h-4 text-2xs whitespace-nowrap text-muted-foreground tabular-nums"
         >
           <span className="absolute top-0 inline-flex items-center gap-1" style={countdownPosStyle}>
-            {bar.countsToExpiry ? (
+            {bar.countsToPlannedUse ? (
               <TicketIcon className="size-3 shrink-0" />
             ) : (
               <RotateCwIcon className="size-2.5 shrink-0" />
@@ -637,35 +637,40 @@ function AccountDetailRow({
         return (
           <div
             key={`${opt.creditId ?? idx}:${opt.label}`}
-            className="flex items-center gap-2 rounded-lg bg-muted/60 py-1.5 ps-2.5 pe-1.5 text-xs"
+            className="flex flex-col gap-1 rounded-lg bg-muted/60 py-1.5 ps-2.5 pe-1.5 text-xs"
           >
-            <TicketIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-foreground">
-                {opt.availableCount > 1 ? `${opt.label} ×${opt.availableCount}` : opt.label}
+            <div className="flex items-center gap-2">
+              <TicketIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-foreground">
+                  {opt.availableCount > 1 ? `${opt.label} ×${opt.availableCount}` : opt.label}
+                </div>
+                {exp ? (
+                  <div className="text-2xs text-muted-foreground tabular-nums">
+                    Expires in {exp}
+                  </div>
+                ) : null}
               </div>
-              {exp ? (
-                <div className="text-2xs text-muted-foreground tabular-nums">Expires in {exp}</div>
-              ) : null}
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!canManage || envId === null}
+                onClick={() => onRedeem({ account, option: opt })}
+              >
+                Use
+              </Button>
             </div>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={!canManage || envId === null}
-              onClick={() => onRedeem({ account, option: opt })}
-            >
-              Use
-            </Button>
+            {opt.plan && opt.creditId !== null && account.accountId !== null ? (
+              <ResetPlanSelect
+                accountId={account.accountId}
+                creditId={opt.creditId}
+                offer={opt.plan}
+                now={now}
+              />
+            ) : null}
           </div>
         );
       })}
-      {account.paceToReset !== undefined && account.accountId !== null ? (
-        <PaceToResetSwitch
-          accountId={account.accountId}
-          checked={account.paceToReset}
-          className="ps-2.5 pe-1.5"
-        />
-      ) : null}
     </div>
   );
 }

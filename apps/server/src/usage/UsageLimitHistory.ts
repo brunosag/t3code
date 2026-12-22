@@ -16,10 +16,10 @@ import * as ServerConfig from "../config.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-// Burn is read over the last day against the reading a day before it, so keep two.
-const KEEP = 48 * HOUR;
+// A week, so pace can start from a banked reset used at any point in a weekly limit.
+const KEEP = 7 * 24 * HOUR;
 
-/** Day-long windows keep two days hourly; shorter ones keep one window in ten-minute steps. */
+/** Day-long windows keep a week hourly; shorter ones keep one window in ten-minute steps. */
 function bucketsOf(windowMins: number) {
   return windowMins >= 24 * 60
     ? { step: HOUR, keep: KEEP }

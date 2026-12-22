@@ -53,7 +53,7 @@ const snapshot = (weeklyUsed: number): UsageLimitSourceSnapshot[] => [
 const windows = (snapshots: ReadonlyArray<UsageLimitSourceSnapshot>) =>
   snapshots[0]!.accounts[0]!.usageLimits.windows;
 
-it("keeps each step's last reading: weekly hourly for two days, session by ten minutes for one", () => {
+it("keeps each step's last reading: weekly hourly for a week, session by ten minutes for one", () => {
   let readings = UsageLimitHistory.recordReadings({}, snapshot(10), start + 20 * 60_000);
   readings = UsageLimitHistory.recordReadings(readings, snapshot(12), start + 50 * 60_000);
   readings = UsageLimitHistory.recordReadings(
@@ -79,13 +79,13 @@ it("keeps each step's last reading: weekly hourly for two days, session by ten m
   }));
   expect(UsageLimitHistory.recordReadings(readings, carried, start + 3 * HOUR)).toEqual(readings);
 
-  const later = UsageLimitHistory.recordReadings(readings, snapshot(30), start + 49 * HOUR);
+  const later = UsageLimitHistory.recordReadings(readings, snapshot(30), start + 169 * HOUR);
   const [laterSession, laterWeekly] = windows(UsageLimitHistory.attachHistory(later, snapshot(30)));
   expect(laterSession?.history?.usedPercent).toEqual([50]);
   expect(laterWeekly?.history).toEqual({
     startsAt: "2026-11-02T12:00:00.000Z",
     stepMins: 60,
-    usedPercent: [15, ...Array.from({ length: 46 }, () => null), 30],
+    usedPercent: [15, ...Array.from({ length: 166 }, () => null), 30],
   });
 });
 

@@ -2,6 +2,7 @@ import type {
   ColabUsageSnapshot,
   GoogleCloudCredit,
   GoogleCloudCreditsSnapshot,
+  ResetPlans,
   ServerProvider,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
@@ -31,7 +32,7 @@ import type {
 
 import * as DateTime from "effect/DateTime";
 import { detectColabEvents, mergeColabUsageSnapshots } from "./colabUsage.ts";
-import { bankedResetWindow, type LimitWindow, paceSpan, withPaceUntil } from "./usageLimits.ts";
+import { bankedResetWindow, paceLine, resetPlanOffer, withResetPlan } from "./resetPlan.ts";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -149,8 +150,8 @@ interface PooledWindow {
   readonly usedPercent: number;
   readonly remainingPercent: number;
   readonly resetsAtMs: number | null;
-  /** The banked reset expiry the pace aims at, when it comes before any reset. */
-  readonly paceUntilMs?: number;
+  /** When a banked reset is planned for, when that comes before any reset; past once due. */
+  readonly plannedUseMs?: number;
   readonly paceRemainingPercent: number | null;
   readonly windowMs: number | null;
 }
@@ -177,7 +178,7 @@ interface AccountEntry {
   readonly instanceId: string | null;
   readonly limits: ServerProviderUsageLimits;
   readonly stale: boolean;
-  readonly paceToReset: boolean;
+  readonly resetPlans?: ResetPlans;
 }
 
 export interface BuildUsagePageInput {
@@ -362,28 +363,26 @@ function poolWindows(
     let timedWeight = 0;
     let elapsedSum = 0;
     let windowMsSum = 0;
-    let paceUntilMs = Infinity;
+    let plannedUseMs = Infinity;
     for (let i = 0; i < members.length; i++) {
       const m = members[i]!;
       const w = weights[i]!;
-      const win: LimitWindow = m.account.paceToReset
-        ? withPaceUntil(m.account.limits, m.win, nowMs)
-        : m.win;
-      const span = paceSpan(win);
-      paceUntilMs = Math.min(paceUntilMs, win.paceUntil ?? Infinity);
-      if (span) {
-        const lengthMs = span.to - span.from;
-        const elapsed = Math.max(0, Math.min(1, (nowMs - span.from) / lengthMs));
-        timedWeight += w;
-        elapsedSum += w * elapsed;
-        windowMsSum += w * lengthMs;
-      }
+      const win = withResetPlan(m.account.limits, m.account.resetPlans, m.win);
+      const line = paceLine(win);
+      if (!line) continue;
+      if (line.planned) plannedUseMs = Math.min(plannedUseMs, line.to);
+      const left = nowMs >= line.to ? 0 : Math.min(1, (line.to - nowMs) / (line.to - line.from));
+      timedWeight += w;
+      elapsedSum += w * (1 - (line.startPercent / 100) * left);
+      // The time an even pace takes over a full window, which turns a gap into time.
+      windowMsSum +=
+        line.startPercent > 0 ? (w * (line.to - line.from) * 100) / line.startPercent : 0;
     }
     const paceRemaining =
       timedWeight > 0
         ? Math.max(0, Math.min(100, Math.round((1 - elapsedSum / timedWeight) * 100)))
         : null;
-    const windowMs = timedWeight > 0 ? Math.round(windowMsSum / timedWeight) : null;
+    const windowMs = windowMsSum > 0 ? Math.round(windowMsSum / timedWeight) : null;
     const soonestReset = members
       .filter((m) => m.resetsAtMs !== null)
       .reduce<MemberWin | null>(
@@ -398,7 +397,7 @@ function poolWindows(
       usedPercent: used,
       remainingPercent: remaining,
       resetsAtMs: soonestReset?.resetsAtMs ?? null,
-      ...(paceUntilMs < (soonestReset?.resetsAtMs ?? -Infinity) ? { paceUntilMs } : {}),
+      ...(plannedUseMs < (soonestReset?.resetsAtMs ?? -Infinity) ? { plannedUseMs } : {}),
       paceRemainingPercent: paceRemaining,
       windowMs,
     });
@@ -591,7 +590,6 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
         instanceId: p.instanceId,
         limits: ul,
         stale: false,
-        paceToReset: false,
       });
     }
   }
@@ -628,7 +626,7 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
           instanceId: existing?.instanceId ?? null,
           limits: ul,
           stale: accCheckedMs < srcCheckedMs,
-          paceToReset: acc.paceToReset === true,
+          resetPlans: acc.resetPlans ?? {},
         });
       }
     }
@@ -681,6 +679,13 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
     }));
     const detailAccounts: UsageDetailAccount[] = allAccounts.map((acc) => {
       const credits = acc.limits.resetCredits;
+      const planOf = (creditId: string) => {
+        const plan =
+          acc.sourceId === null
+            ? null
+            : resetPlanOffer(acc.limits, acc.resetPlans, creditId, nowMs);
+        return plan ? { plan } : {};
+      };
       const bankedOptions: UsageDetailBankedOption[] =
         credits && credits.availableCount > 0
           ? (credits.options && credits.options.length > 0
@@ -703,6 +708,7 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
                 label: o.label,
                 availableCount: o.availableCount,
                 expiresAtMs: parseIso(o.expiresAt),
+                ...planOf(o.creditId),
               }))
           : [];
       return {
@@ -720,10 +726,6 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
           remainingPercent: Math.max(0, Math.min(100, Math.round(100 - w.usedPercent))),
         })),
         bankedOptions,
-        ...(acc.sourceId !== null &&
-        acc.limits.windows.some((w) => withPaceUntil(acc.limits, w, nowMs).paceUntil !== undefined)
-          ? { paceToReset: acc.paceToReset }
-          : {}),
       };
     });
 
@@ -758,9 +760,11 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
     const leadA11y = [
       `${displayName}: ${lead.remainingPercent}% left`,
       leadStanding ? paceStandingText(leadStanding) : null,
-      lead.paceUntilMs !== undefined
-        ? `banked reset expires in ${formatResetCountdown(lead.paceUntilMs, nowMs)}`
-        : null,
+      lead.plannedUseMs === undefined
+        ? null
+        : lead.plannedUseMs > nowMs
+          ? `banked reset planned in ${formatResetCountdown(lead.plannedUseMs, nowMs)}`
+          : "banked reset planned for when it runs out",
       leadResetText ? `resets in ${leadResetText}` : null,
     ]
       .filter(Boolean)
@@ -773,8 +777,8 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
       standing: leadStanding && !leadStanding.out ? leadStanding.pace : null,
       note: leadNote,
       noteTone: leadStanding?.pace === "ahead" ? "spent" : "base",
-      resetsAtMs: lead.paceUntilMs ?? lead.resetsAtMs,
-      ...(lead.paceUntilMs !== undefined ? { countsToExpiry: true } : {}),
+      resetsAtMs: lead.plannedUseMs ?? lead.resetsAtMs,
+      ...(lead.plannedUseMs !== undefined ? { countsToPlannedUse: true } : {}),
       accessibilityLabel: leadA11y,
     };
 

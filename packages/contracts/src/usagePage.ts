@@ -2,7 +2,11 @@ import * as Schema from "effect/Schema";
 
 import { ColabUsageSnapshot } from "./colabUsage.ts";
 import { GoogleCloudCreditsSnapshot } from "./googleCloudCredits.ts";
-import { ServerProviderUsageLimits, UsageLimitSourceAccount } from "./providerUsageLimits.ts";
+import {
+  ResetPlanKind,
+  ServerProviderUsageLimits,
+  UsageLimitSourceAccount,
+} from "./providerUsageLimits.ts";
 
 /** A bar cell inside a bank row (such as one held Colab grant). */
 export const UsagePaceBarCell = Schema.Struct({
@@ -30,8 +34,8 @@ export const UsagePaceBar = Schema.Struct({
   capNote: Schema.optional(Schema.String),
   /** Epoch ms for the live ticking countdown under the pace tick (or bar end when no tick). */
   resetsAtMs: Schema.NullOr(Schema.Finite),
-  /** `resetsAtMs` is the expiry of the banked reset the pace aims at, not the limit's own reset. */
-  countsToExpiry: Schema.optional(Schema.Boolean),
+  /** `resetsAtMs` is when a banked reset is planned for (past once due), not the limit's own reset. */
+  countsToPlannedUse: Schema.optional(Schema.Boolean),
   /** Optional bank cells replacing the single continuous fill. */
   cells: Schema.optional(Schema.Array(UsagePaceBarCell)),
   /** Brand color override (e.g. red for charged spend between credits). */
@@ -77,11 +81,29 @@ export const UsageDetailAccountWindow = Schema.Struct({
 });
 export type UsageDetailAccountWindow = typeof UsageDetailAccountWindow.Type;
 
+const ResetPlanMoment = Schema.Struct({
+  kind: ResetPlanKind,
+  atMs: Schema.Finite,
+  /** The daily spend it takes, before and after. */
+  note: Schema.String,
+});
+
+/** The moments a banked reset can be planned for, and the one it is. */
+export const ResetPlanOffer = Schema.Struct({
+  selected: Schema.NullOr(ResetPlanMoment),
+  choices: Schema.Array(Schema.Struct({ ...ResetPlanMoment.fields, label: Schema.String })),
+  /** The latest moment a picked time can be. */
+  untilMs: Schema.Finite,
+});
+export type ResetPlanOffer = typeof ResetPlanOffer.Type;
+
 export const UsageDetailBankedOption = Schema.Struct({
   creditId: Schema.NullOr(Schema.String),
   label: Schema.String,
   availableCount: Schema.Int,
   expiresAtMs: Schema.NullOr(Schema.Finite),
+  /** Absent for logins no hub holds. */
+  plan: Schema.optional(ResetPlanOffer),
 });
 export type UsageDetailBankedOption = typeof UsageDetailBankedOption.Type;
 
@@ -97,8 +119,6 @@ export const UsageDetailAccount = Schema.Struct({
   instanceId: Schema.NullOr(Schema.String),
   windows: Schema.Array(UsageDetailAccountWindow),
   bankedOptions: Schema.Array(UsageDetailBankedOption),
-  /** Whether pace aims at a banked reset's expiry; absent where none expires before its limit resets. */
-  paceToReset: Schema.optional(Schema.Boolean),
 });
 export type UsageDetailAccount = typeof UsageDetailAccount.Type;
 

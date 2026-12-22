@@ -549,6 +549,10 @@
       "types": "./src/usageLimits.ts",
       "import": "./src/usageLimits.ts"
     },
+    "./resetPlan": {
+      "types": "./src/resetPlan.ts",
+      "import": "./src/resetPlan.ts"
+    },
     "./usageLimitRunway": {
       "types": "./src/usageLimitRunway.ts",
       "import": "./src/usageLimitRunway.ts"

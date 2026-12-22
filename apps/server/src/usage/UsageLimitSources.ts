@@ -3,9 +3,10 @@ import {
   HttpQuotaResponse,
   UsageLimitSourceError,
   type UsageLimitSourceConsumeResetCreditInput,
+  type ResetPlans,
   type UsageLimitSourceSetAccountOrderInput,
   type UsageLimitSourceSetAccountDisabledInput,
-  type UsageLimitSourceSetPaceToResetInput,
+  type UsageLimitSourceSetResetPlanInput,
   type UsageLimitSourceSetRouteByResetInput,
   type UsageLimitSourceAccount,
   type ProviderConsumeResetCreditResult,
@@ -17,6 +18,7 @@ import {
   type UsageLimitSourceSnapshot,
 } from "@t3tools/contracts";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
+import { bankedCredits } from "@t3tools/shared/resetPlan";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { hubRoutes, windowLimitsModel } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
@@ -87,9 +89,9 @@ export class UsageLimitSources extends Context.Service<
     readonly setRouteByReset: (
       input: UsageLimitSourceSetRouteByResetInput,
     ) => Effect.Effect<void, UsageLimitSourceError>;
-    /** Aims a login's even pace at its banked reset's expiry instead of the limit's own reset. */
-    readonly setPaceToReset: (
-      input: UsageLimitSourceSetPaceToResetInput,
+    /** Sets when a login's banked reset is meant to be used, which its limit's pace then aims at. */
+    readonly setResetPlan: (
+      input: UsageLimitSourceSetResetPlanInput,
     ) => Effect.Effect<void, UsageLimitSourceError>;
     /** When a hub that refused a Claude model on every credential can route it again. */
     readonly claudeCooldownResetAt: (model: string) => Effect.Effect<string | undefined>;
@@ -156,8 +158,20 @@ function watchedUsageLimitSettings(
 function savedAccountFields(config: UsageLimitSourceConfig, accountId: string) {
   return {
     ...config.accounts?.[accountId],
-    ...(config.paceToReset?.includes(accountId) ? { paceToReset: true } : {}),
+    ...(config.resetPlans?.[accountId] ? { resetPlans: config.resetPlans[accountId] } : {}),
   };
+}
+
+/** The same config when nothing was planned. */
+function withoutResetPlan(
+  config: UsageLimitSourceConfig,
+  accountId: string,
+  creditId: string,
+): UsageLimitSourceConfig {
+  const plans = config.resetPlans?.[accountId];
+  if (!plans?.[creditId]) return config;
+  const { [creditId]: _used, ...rest } = plans;
+  return { ...config, resetPlans: { ...config.resetPlans, [accountId]: rest } };
 }
 
 function missingManagementKey(config: UsageLimitSourceConfig): string {
@@ -445,12 +459,31 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  const saveHub = Effect.fn("UsageLimitSources.saveHub")(function* (
+    sourceId: UsageLimitSourceId,
+    config: UsageLimitSourceConfig,
+  ) {
+    yield* settingsService.updateSettings({ usageLimitSources: { [sourceId]: config } }).pipe(
+      Effect.tapError((cause) => Effect.logWarning("Could not save the hub setting.", { cause })),
+      Effect.mapError(
+        () => new UsageLimitSourceError({ detail: "Could not save the hub setting." }),
+      ),
+    );
+  });
+
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
     input: UsageLimitSourceConsumeResetCreditInput,
   ) {
-    const { config, hub } = yield* enabledHub(input.sourceId);
+    const enabled = yield* enabledHub(input.sourceId);
+    const { hub } = enabled;
     const result = yield* api.consume(hub, input.accountId, input.creditId);
+    const config =
+      result.outcome === "reset"
+        ? withoutResetPlan(enabled.config, input.accountId, input.creditId)
+        : enabled.config;
+    // The reset is spent either way; a plan that stays only shows until it lapses.
+    if (config !== enabled.config) yield* Effect.ignore(saveHub(input.sourceId, config));
     const snapshot = yield* readSource(input.sourceId, config);
     const previous = yield* Ref.get(stateRef);
     yield* publish(previous.map((source) => (source.id === input.sourceId ? snapshot : source)));
@@ -471,18 +504,6 @@ export const make = Effect.gen(function* () {
     );
   }, refreshLock.withPermits(1));
 
-  const saveHub = Effect.fn("UsageLimitSources.saveHub")(function* (
-    sourceId: UsageLimitSourceId,
-    config: UsageLimitSourceConfig,
-  ) {
-    yield* settingsService.updateSettings({ usageLimitSources: { [sourceId]: config } }).pipe(
-      Effect.tapError((cause) => Effect.logWarning("Could not save the hub setting.", { cause })),
-      Effect.mapError(
-        () => new UsageLimitSourceError({ detail: "Could not save the hub setting." }),
-      ),
-    );
-  });
-
   const setRouteByReset = Effect.fn("UsageLimitSources.setRouteByReset")(function* (
     input: UsageLimitSourceSetRouteByResetInput,
   ) {
@@ -502,30 +523,52 @@ export const make = Effect.gen(function* () {
     yield* publish(next);
   }, refreshLock.withPermits(1));
 
-  const setPaceToReset = Effect.fn("UsageLimitSources.setPaceToReset")(function* (
-    input: UsageLimitSourceSetPaceToResetInput,
+  const setResetPlan = Effect.fn("UsageLimitSources.setResetPlan")(function* (
+    input: UsageLimitSourceSetResetPlanInput,
   ) {
     const { config } = yield* enabledHub(input.sourceId);
-    const { paceToReset: saved = [], ...rest } = config;
-    const accountIds = [
-      ...saved.filter((id) => id !== input.accountId),
-      ...(input.enabled ? [input.accountId] : []),
-    ];
-    yield* saveHub(
-      input.sourceId,
-      accountIds.length > 0 ? { ...rest, paceToReset: accountIds } : rest,
-    );
     const previous = yield* Ref.get(stateRef);
+    const account = previous
+      .find((source) => source.id === input.sourceId)
+      ?.accounts.find((candidate) => candidate.id === input.accountId);
+    const credits = account ? bankedCredits(account.usageLimits) : [];
+    const credit = credits.find((candidate) => candidate.creditId === input.creditId);
+    if (input.plan !== null && !credit?.window) {
+      return yield* new UsageLimitSourceError({ detail: "That reset is no longer banked." });
+    }
+    // Plans for resets since used or expired go with the write.
+    const kept = Object.entries(account?.resetPlans ?? {}).filter(
+      ([id]) =>
+        id !== input.creditId && credits.some((candidate) => String(candidate.creditId) === id),
+    );
+    const plans: ResetPlans = Object.fromEntries([
+      ...kept,
+      ...(input.plan !== null && credit?.window
+        ? [
+            [
+              input.creditId,
+              {
+                ...input.plan,
+                plannedAt: DateTime.formatIso(yield* DateTime.now),
+                remainingPercent: 100 - credit.window.usedPercent,
+              },
+            ] as const,
+          ]
+        : []),
+    ]);
+    const { [input.accountId]: _replaced, ...others } = config.resetPlans ?? {};
+    yield* saveHub(input.sourceId, {
+      ...config,
+      resetPlans: Object.keys(plans).length > 0 ? { ...others, [input.accountId]: plans } : others,
+    });
     yield* publish(
       previous.map((source) =>
         source.id === input.sourceId
           ? {
               ...source,
-              accounts: source.accounts.map((account) => {
-                if (account.id !== input.accountId) return account;
-                const { paceToReset: _shown, ...shown } = account;
-                return input.enabled ? { ...shown, paceToReset: true } : shown;
-              }),
+              accounts: source.accounts.map((candidate) =>
+                candidate.id === input.accountId ? { ...candidate, resetPlans: plans } : candidate,
+              ),
             }
           : source,
       ),
@@ -659,7 +702,7 @@ export const make = Effect.gen(function* () {
     setAccountOrder,
     setAccountDisabled,
     setRouteByReset,
-    setPaceToReset,
+    setResetPlan,
     claudeCooldownResetAt,
     reportClaudeVersion,
     refresh,

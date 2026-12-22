@@ -1,8 +1,15 @@
-import { AuthProvidersManageScope, type EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  type EnvironmentId,
+  type ResetPlanKind,
+  type ResetPlanOffer,
+} from "@t3tools/contracts";
+import { resetPlanOffer } from "@t3tools/shared/resetPlan";
 import {
   type BankedReset,
   formatExpiresIn,
   formatExpiryDate,
+  type LimitAccount,
   RESET_EXPIRY_SOON_MS,
 } from "@t3tools/shared/usageLimits";
 import { useAtomValue } from "@effect/atom-react";
@@ -16,8 +23,9 @@ import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
-import { Switch } from "../ui/switch";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { AccountChip } from "./AccountChip";
 import { RESET_OUTCOME_TEXT } from "./UsageLimits";
@@ -54,44 +62,112 @@ export function useRedeemBankedReset(environmentId: EnvironmentId) {
   return { canManage, busy, redeem };
 }
 
-/** Aims a hub login's pace at its banked reset's expiry instead of the limit's own reset. */
-export function PaceToResetSwitch({
+const toLocalInput = (ms: number) => {
+  const date = new Date(ms);
+  return new Date(ms - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+};
+
+/** Picks when a hub login's banked reset will be used, which its limit's pace then aims at. */
+export function ResetPlanSelect({
   accountId,
-  checked,
+  creditId,
+  offer,
+  now,
   className,
 }: {
   readonly accountId: string;
-  readonly checked: boolean;
+  readonly creditId: string;
+  readonly offer: ResetPlanOffer;
+  readonly now: number;
   readonly className?: string;
 }) {
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
-  const setPaceToReset = useAtomCommand(
-    serverEnvironment.setUsageLimitSourcePaceToReset,
-    "Change usage pace",
+  const setResetPlan = useAtomCommand(
+    serverEnvironment.setUsageLimitSourceResetPlan,
+    "Plan banked reset",
   );
   // Each server keeps its own copy of the hub's settings and the freshest reading shows, so all change together.
-  const holders = [...presentations].flatMap(([environmentId, { serverConfig }]) =>
-    (serverConfig?.usageLimitSources ?? [])
-      .filter((source) => source.accounts.some((account) => account.id === accountId))
-      .map((source) => ({ environmentId, sourceId: source.id })),
+  const writable = [...presentations].flatMap(([environmentId, { serverConfig }]) =>
+    readEnvironmentScope(environmentId, AuthProvidersManageScope)
+      ? (serverConfig?.usageLimitSources ?? [])
+          .filter((source) => source.accounts.some((account) => account.id === accountId))
+          .map((source) => ({ environmentId, sourceId: source.id }))
+      : [],
   );
-  const writable = holders.filter(({ environmentId }) =>
-    readEnvironmentScope(environmentId, AuthProvidersManageScope),
-  );
+  const { selected, choices, untilMs } = offer;
+  const save = (plan: { readonly kind: ResetPlanKind; readonly atMs: number } | null) => {
+    const input = plan && { kind: plan.kind, at: new Date(plan.atMs).toISOString() };
+    for (const { environmentId, sourceId } of writable) {
+      void setResetPlan({ environmentId, input: { sourceId, accountId, creditId, plan: input } });
+    }
+  };
+  const items = [
+    { value: "none", label: "No plan", atMs: null },
+    ...choices.map(({ kind, label, atMs }) => ({
+      value: kind,
+      label,
+      atMs: kind === "soon" ? null : atMs,
+    })),
+    { value: "custom", label: "Pick a time", atMs: null },
+  ];
+  const custom = selected?.kind === "custom" ? selected.atMs : null;
   return (
-    <label className={cn("flex cursor-pointer items-center gap-3 text-xs", className)}>
-      <span className="min-w-0 flex-1 text-foreground">Pace to use it before it expires</span>
-      <Switch
-        size="sm"
-        checked={checked}
-        disabled={writable.length === 0}
-        onCheckedChange={(enabled) => {
-          for (const { environmentId, sourceId } of writable) {
-            void setPaceToReset({ environmentId, input: { sourceId, accountId, enabled } });
-          }
-        }}
-      />
-    </label>
+    <div className={cn("flex flex-col gap-1.5 text-xs", className)}>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-muted-foreground">Plan to use</span>
+        <Select
+          items={items}
+          value={selected?.kind ?? "none"}
+          disabled={writable.length === 0}
+          onValueChange={(value) => {
+            if (value === "custom") {
+              const start = selected && selected.atMs > now ? selected.atMs : (now + untilMs) / 2;
+              save({ kind: "custom", atMs: Math.min(start, untilMs) });
+            } else save(choices.find((choice) => choice.kind === value) ?? null);
+          }}
+        >
+          <SelectTrigger size="xs" variant="ghost" aria-label="Plan to use">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup align="end">
+            {items.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                <span className="flex items-baseline justify-between gap-6">
+                  {item.label}
+                  {item.atMs === null ? null : (
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {formatExpiryDate(item.atMs, now)}
+                    </span>
+                  )}
+                </span>
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </div>
+      {custom !== null ? (
+        <Input
+          key={custom}
+          type="datetime-local"
+          nativeInput
+          size="sm"
+          aria-label="Time to use the reset"
+          defaultValue={toLocalInput(custom)}
+          min={toLocalInput(now)}
+          max={toLocalInput(untilMs)}
+          onBlur={(event) => {
+            const at = Date.parse(event.target.value);
+            if (event.target.value === toLocalInput(custom)) return;
+            if (at > now && at <= untilMs) save({ kind: "custom", atMs: at });
+            else event.target.value = toLocalInput(custom);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+        />
+      ) : null}
+      {selected ? <p className="text-2xs text-muted-foreground">{selected.note}</p> : null}
+    </div>
   );
 }
 
@@ -153,12 +229,14 @@ export function BankedTicket({
 /** One kind of banked reset on an account: its count and soonest expiry, opening the expiries and redeem. */
 export function BankedResetButton({
   reset,
+  account,
   environmentId,
   accountName,
   chip,
   now,
 }: {
   readonly reset: BankedReset;
+  readonly account: LimitAccount;
   readonly environmentId: EnvironmentId;
   readonly accountName: string;
   /** Shown where the button stands without its account's row. */
@@ -168,6 +246,10 @@ export function BankedResetButton({
   const { canManage, busy, redeem } = useRedeemBankedReset(environmentId);
   const [open, setOpen] = useState(false);
   const next = reset.expiries[0];
+  const offer =
+    account.resetPlans && "accountId" in reset.input
+      ? resetPlanOffer(account.limits, account.resetPlans, reset.input.creditId, now)
+      : null;
   const rows = [
     ...reset.expiries,
     ...Array.from(
@@ -219,10 +301,12 @@ export function BankedResetButton({
             </li>
           ))}
         </ul>
-        {reset.pacing !== undefined && "accountId" in reset.input ? (
-          <PaceToResetSwitch
+        {offer && "accountId" in reset.input ? (
+          <ResetPlanSelect
             accountId={reset.input.accountId}
-            checked={reset.pacing}
+            creditId={reset.input.creditId}
+            offer={offer}
+            now={now}
             className="mt-4"
           />
         ) : null}
