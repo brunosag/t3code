@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ColabUsageSnapshot } from "./colabUsage.ts";
+import { ElevenLabsCreditsSnapshot } from "./elevenLabsCredits.ts";
 import { GoogleCloudCreditsSnapshot } from "./googleCloudCredits.ts";
 import {
   ResetPlanKind,
@@ -308,6 +309,7 @@ export const UsagePageExtraEnvironment = Schema.Struct({
   usageLimitSources: Schema.Array(UsagePageSourceInput),
   colabUsage: Schema.optional(ColabUsageSnapshot),
   googleCloudCredits: Schema.optional(GoogleCloudCreditsSnapshot),
+  elevenLabsCredits: Schema.optional(ElevenLabsCreditsSnapshot),
 });
 export type UsagePageExtraEnvironment = typeof UsagePageExtraEnvironment.Type;
 

@@ -1,5 +1,6 @@
 import {
   type ColabUsageSnapshot,
+  type ElevenLabsCreditsSnapshot,
   type GoogleCloudCreditsSnapshot,
   ProviderDriverKind,
   type ResetPlans,
@@ -571,5 +572,53 @@ describe("buildUsagePage", () => {
     if (r2.detail.kind === "facts") {
       expect(r2.detail.headlineTone).toBe("danger");
     }
+  });
+
+  it("shows ElevenLabs once, from the newest reading, paced over its month", () => {
+    const older = {
+      available: true,
+      checkedAt: "2026-12-23T12:00:00Z",
+      used: 5000,
+      limit: 40_000,
+      startsAt: "2026-11-25T15:00:00Z",
+      resetsAt: "2026-12-25T15:00:00Z",
+      voices: { used: 7, limit: 10 },
+    };
+    const page = (newest: ElevenLabsCreditsSnapshot, now = "2026-12-23T13:00:00Z") =>
+      buildUsagePage({
+        nowMs: at(now),
+        timeZone: "America/Sao_Paulo",
+        locale: "en-US",
+        environments: [
+          { envKey: "vps", providers: [], usageLimitSources: [], elevenLabsCredits: newest },
+          { envKey: "laptop", providers: [], usageLimitSources: [], elevenLabsCredits: older },
+          {
+            envKey: "keyless",
+            providers: [],
+            usageLimitSources: [],
+            elevenLabsCredits: { available: false },
+          },
+        ],
+      }).rows;
+
+    const newest = { ...older, checkedAt: "2026-12-23T13:00:00Z", used: 13_000 };
+    const rows = page(newest);
+    expect(rows).toHaveLength(1);
+    const row = rows[0]!;
+    expect(row.lead).toMatchObject({ remaining: 0.675, standing: "under", note: "+61%" });
+    expect(row.staleNotes).toEqual([]);
+    if (row.detail.kind !== "facts") throw new Error("ElevenLabs' detail is facts");
+    expect(row.detail.headline).toBe("27,000 left");
+    expect(row.detail.groups.map((g) => g.items[0]!.value)).toEqual([
+      "27,000 of 40,000",
+      "7 of 10",
+    ]);
+    expect(row.detail.groups[0]!.items[1]!.value).toMatch(/^Dec 25, 12:00/);
+
+    // A reading ElevenLabs stopped refreshing says its age.
+    expect(page(newest, "2026-12-23T15:00:00Z")[0]!.staleNotes).toHaveLength(1);
+    // A cycle of unknown length has no pace.
+    const { startsAt: _, ...unpaced } = newest;
+    expect(page(unpaced)[0]!.lead).toMatchObject({ pace: null, note: null });
   });
 });

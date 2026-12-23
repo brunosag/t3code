@@ -1,5 +1,6 @@
 import type {
   ColabUsageSnapshot,
+  ElevenLabsCreditsSnapshot,
   GoogleCloudCredit,
   GoogleCloudCreditsSnapshot,
   ResetPlans,
@@ -116,6 +117,8 @@ export function usageProviderColors(driver: string): {
       return { light: "#F9AB00", dark: "#F9AB00", lighter: true };
     case "googleCloud":
       return { light: "#4285F4", dark: "#4285F4", lighter: false };
+    case "elevenLabs":
+      return { light: "#3C3C43", dark: "#E6E6E6", lighter: true };
     default:
       return { light: "#6B6B73", dark: "#9A9AA0", lighter: false };
   }
@@ -144,6 +147,8 @@ export function usageProviderLabel(driver: string): string {
       return "Colab";
     case "googleCloud":
       return "Google Cloud";
+    case "elevenLabs":
+      return "ElevenLabs";
     default:
       return driver.length > 0 ? `${driver[0]!.toUpperCase()}${driver.slice(1)}` : driver;
   }
@@ -1440,11 +1445,13 @@ function buildColabRow(
 
 const GOOGLE_CLOUD_RED = "#EA4335";
 const GOOGLE_CLOUD_STALE_MS = 12 * HOUR_MS;
+const ELEVEN_LABS_STALE_MS = HOUR_MS;
 
-function latestGoogleCloudCredits(
-  snapshots: ReadonlyArray<GoogleCloudCreditsSnapshot | undefined>,
-): GoogleCloudCreditsSnapshot | null {
-  let best: GoogleCloudCreditsSnapshot | null = null;
+/** The newest reading of an account several servers may read. */
+export function latestReading<
+  T extends { readonly available: boolean; readonly checkedAt?: string | undefined },
+>(snapshots: ReadonlyArray<T | null | undefined>): T | null {
+  let best: T | null = null;
   let bestAt = Number.NEGATIVE_INFINITY;
   for (const snapshot of snapshots) {
     if (!snapshot?.available) continue;
@@ -1455,6 +1462,50 @@ function latestGoogleCloudCredits(
     }
   }
   return best;
+}
+
+/** The bar of an amount to spend over a stretch of time, paced evenly to its end. */
+function stretchBar(stretch: {
+  /** What the bar says to a screen reader, before its pace. */
+  readonly label: string;
+  readonly left: number;
+  readonly total: number;
+  /** Unknown, it leaves the bar without a pace. */
+  readonly startsAtMs: number | null;
+  readonly endsAtMs: number | null;
+  readonly nowMs: number;
+}): { readonly bar: UsagePaceBar; readonly standing: PaceStanding | null } {
+  const { left, total, startsAtMs, endsAtMs, nowMs } = stretch;
+  const share = (part: number, whole: number) =>
+    whole > 0 ? Math.max(0, Math.min(1, part / whole)) : 0;
+  const remaining = share(left, total);
+  const windowMs =
+    startsAtMs !== null && endsAtMs !== null ? Math.max(1, endsAtMs - startsAtMs) : null;
+  const pace = windowMs !== null && endsAtMs !== null ? share(endsAtMs - nowMs, windowMs) : null;
+  const standing = paceStandingOf({
+    id: "stretch",
+    kind: "monthly",
+    label: stretch.label,
+    usedPercent: 100 - remaining * 100,
+    remainingPercent: Math.round(remaining * 100),
+    resetsAtMs: endsAtMs,
+    paceRemainingPercent: pace !== null ? Math.round(pace * 100) : null,
+    windowMs,
+  });
+  return {
+    standing,
+    bar: {
+      remaining,
+      pace,
+      standing: standing && !standing.out ? standing.pace : null,
+      note: standing ? paceStretchNote(standing) : null,
+      noteTone: standing?.pace === "ahead" ? "spent" : "base",
+      resetsAtMs: endsAtMs,
+      accessibilityLabel: [stretch.label, standing ? paceStandingText(standing) : null]
+        .filter(Boolean)
+        .join(", "),
+    },
+  };
 }
 
 function buildGoogleCloudRow(
@@ -1515,36 +1566,15 @@ function buildGoogleCloudRow(
   const creditItems: UsageFactItem[] = [];
 
   if (current) {
-    const span = Math.max(1, current.endsAt - current.startsAt);
-    const remainingPercent =
-      current.credit.original > 0
-        ? Math.max(0, Math.min(100, (current.credit.remaining / current.credit.original) * 100))
-        : 0;
-    const pacePercent = Math.max(0, Math.min(100, ((current.endsAt - nowMs) / span) * 100));
-    const standing = paceStandingOf({
-      id: "credit",
-      kind: "monthly",
-      label: "Credit",
-      usedPercent: 100 - remainingPercent,
-      remainingPercent: Math.round(remainingPercent),
-      resetsAtMs: current.endsAt,
-      paceRemainingPercent: Math.round(pacePercent),
-      windowMs: span,
+    const { bar: creditBar, standing } = stretchBar({
+      label: `Google Cloud: ${money(current.credit.remaining)} credit left, ends in ${formatResetCountdown(current.endsAt, nowMs)}`,
+      left: current.credit.remaining,
+      total: current.credit.original,
+      startsAtMs: current.startsAt,
+      endsAtMs: current.endsAt,
+      nowMs,
     });
-    const note = standing ? paceStretchNote(standing) : null;
-    const endsText = `ends in ${formatResetCountdown(current.endsAt, nowMs)}`;
-    const summary = `${money(current.credit.remaining)} credit left, ${endsText}`;
-    bar = {
-      remaining: remainingPercent / 100,
-      pace: pacePercent / 100,
-      standing: standing && !standing.out ? standing.pace : null,
-      note,
-      noteTone: standing?.pace === "ahead" ? "spent" : "base",
-      resetsAtMs: current.endsAt,
-      accessibilityLabel: [`Google Cloud: ${summary}`, standing ? paceStandingText(standing) : null]
-        .filter(Boolean)
-        .join(", "),
-    };
+    bar = creditBar;
     headline = `${money(current.credit.remaining)} left`;
     creditItems.push(
       {
@@ -1686,6 +1716,86 @@ function buildGoogleCloudRow(
   };
 }
 
+/** The card for ElevenLabs' credits this cycle, or null when no server can read them. */
+export function buildElevenLabsRow(
+  snapshot: ElevenLabsCreditsSnapshot | null,
+  nowMs: number,
+  timeZone: string | undefined,
+  locale: string | undefined,
+): UsagePageRow | null {
+  if (!snapshot?.available || snapshot.used === undefined || snapshot.limit === undefined) {
+    return null;
+  }
+  const count = (v: number) => new Intl.NumberFormat(locale || undefined).format(Math.round(v));
+  const left = Math.max(0, snapshot.limit - snapshot.used);
+  const resetsAtMs = parseIso(snapshot.resetsAt);
+  const { bar, standing } = stretchBar({
+    label: [
+      `ElevenLabs: ${count(left)} credits left`,
+      resetsAtMs !== null ? `resets in ${formatResetCountdown(resetsAtMs, nowMs)}` : null,
+    ]
+      .filter(Boolean)
+      .join(", "),
+    left,
+    total: snapshot.limit,
+    startsAtMs: parseIso(snapshot.startsAt),
+    endsAtMs: resetsAtMs,
+    nowMs,
+  });
+
+  const credits: UsageFactItem[] = [
+    { label: "Left", value: `${count(left)} of ${count(snapshot.limit)}` },
+  ];
+  if (resetsAtMs !== null) {
+    const resetFmt = new Intl.DateTimeFormat(locale || undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: timeZone || undefined,
+    });
+    credits.push({ label: "Resets", value: resetFmt.format(resetsAtMs) });
+  }
+  if (standing) credits.push({ label: "Pace", value: paceStandingText(standing) });
+  const groups: UsageFactGroup[] = [{ title: "Credits", items: credits }];
+  if (snapshot.voices) {
+    const { used, limit } = snapshot.voices;
+    groups.push({
+      title: "Voices",
+      items: [{ label: "Slots used", value: `${count(used)} of ${count(limit)}` }],
+    });
+  }
+
+  const colors = usageProviderColors("elevenLabs");
+  const checkedAtMs = parseIso(snapshot.checkedAt);
+  const stale = checkedAtMs !== null && nowMs - checkedAtMs > ELEVEN_LABS_STALE_MS;
+  return {
+    id: "elevenLabs",
+    icon: "elevenLabs",
+    displayName: "ElevenLabs",
+    colorLight: colors.light,
+    colorDark: colors.dark,
+    lighter: colors.lighter,
+    message: null,
+    lead: bar,
+    leadBanked: null,
+    inlineSessions: [],
+    staleNotes: stale ? [{ accountLabel: "ElevenLabs", checkedAtMs }] : [],
+    accessibilityLabel: `${bar.accessibilityLabel}. Show details`,
+    detail: {
+      kind: "facts",
+      headline: `${count(left)} left`,
+      headlineTone: standing?.out ? "danger" : "normal",
+      bar,
+      groups,
+      footnote:
+        checkedAtMs !== null
+          ? { text: "Read from ElevenLabs", checkedAtMs, tone: stale ? "warning" : "muted" }
+          : null,
+    },
+  };
+}
+
 /** Strips a full `ServerProvider` down to the fields needed by `buildUsagePage`. */
 export function toUsagePageProviderInput(p: ServerProvider): UsagePageProviderInput {
   return {
@@ -1712,11 +1822,17 @@ export function buildUsagePage(input: BuildUsagePageInput): UsagePageSnapshot {
   const colabRow = buildColabRow(mergedColab?.snapshot, nowMs, input.timeZone);
   if (colabRow) rows.push(colabRow);
 
-  const gcpSnapshot = latestGoogleCloudCredits(
-    input.environments.map((env) => env.googleCloudCredits),
-  );
+  const gcpSnapshot = latestReading(input.environments.map((env) => env.googleCloudCredits));
   const gcpRow = buildGoogleCloudRow(gcpSnapshot, nowMs, input.timeZone, input.locale);
   if (gcpRow) rows.push(gcpRow);
+
+  const elevenLabsRow = buildElevenLabsRow(
+    latestReading(input.environments.map((env) => env.elevenLabsCredits)),
+    nowMs,
+    input.timeZone,
+    input.locale,
+  );
+  if (elevenLabsRow) rows.push(elevenLabsRow);
 
   const reserveTicketsColumn = rows.some(
     (r) =>

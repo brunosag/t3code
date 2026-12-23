@@ -28,7 +28,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { ColabIcon, GoogleCloudIcon } from "../Icons";
+import { ColabIcon, ElevenLabsIcon, GoogleCloudIcon } from "../Icons";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -84,6 +84,14 @@ function RowIcon({
   }
   if (icon === "googleCloud") {
     return <GoogleCloudIcon aria-hidden className={cn("size-6.5 shrink-0", className)} />;
+  }
+  if (icon === "elevenLabs") {
+    return (
+      <ElevenLabsIcon
+        aria-hidden
+        className={cn("size-6.5 shrink-0 text-foreground/85", className)}
+      />
+    );
   }
   return (
     <ProviderInstanceIcon
@@ -1115,6 +1123,18 @@ const FACT_TONE_CLASS: Record<UsageFactTone, string> = {
   danger: "text-destructive",
   muted: "text-muted-foreground",
 };
+
+/** A facts row's details outside its card, such as in Runway. */
+export function FactsRowDetail({ row, now }: { readonly row: UsagePageRow; readonly now: number }) {
+  return row.detail.kind === "facts" ? (
+    <FactsDetailView
+      row={row}
+      detail={row.detail}
+      color={colorVar(row.colorLight, row.colorDark)}
+      now={now}
+    />
+  ) : null;
+}
 
 function FactsDetailView({
   row,

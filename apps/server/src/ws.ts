@@ -367,6 +367,7 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as ColabUsage from "./usage/ColabUsageService.ts";
+import * as ElevenLabsCredits from "./usage/ElevenLabsCredits.ts";
 import * as GoogleCloudCredits from "./usage/GoogleCloudCredits.ts";
 import * as MobilePush from "./mobilePush/MobilePush.ts";
 import { requestUrl } from "./requestUrl.ts";
@@ -3582,6 +3583,7 @@ const layerWsRpc = (
         const googleCloudCredits = yield* Effect.serviceOption(
           GoogleCloudCredits.GoogleCloudCredits,
         );
+        const elevenLabsCredits = yield* Effect.serviceOption(ElevenLabsCredits.ElevenLabsCredits);
         const emptyColabSnapshot = {
           available: false,
           hardware: {},
@@ -4542,6 +4544,10 @@ const layerWsRpc = (
             Option.isSome(googleCloudCredits)
               ? googleCloudCredits.value.get
               : Effect.succeed({ available: false, credits: [] }),
+          [WS_METHODS.serverGetElevenLabsCredits]: (_input) =>
+            Option.isSome(elevenLabsCredits)
+              ? elevenLabsCredits.value.get
+              : Effect.succeed({ available: false }),
           [WS_METHODS.serverGetUsagePage]: Effect.fn("UsagePage.get")(function* (input) {
             const localProviders = yield* providerRegistry.getProviders;
             const localSources = yield* usageLimitSources.current;
@@ -4550,6 +4556,9 @@ const layerWsRpc = (
               : emptyColabSnapshot;
             const localGcp = Option.isSome(googleCloudCredits)
               ? yield* googleCloudCredits.value.get
+              : undefined;
+            const localElevenLabs = Option.isSome(elevenLabsCredits)
+              ? yield* elevenLabsCredits.value.get
               : undefined;
             const localEnv = {
               envKey: input.localEnvKey ?? "local",
@@ -4561,6 +4570,7 @@ const layerWsRpc = (
               })),
               colabUsage: localColab,
               ...(localGcp !== undefined ? { googleCloudCredits: localGcp } : {}),
+              ...(localElevenLabs !== undefined ? { elevenLabsCredits: localElevenLabs } : {}),
             };
             return buildUsagePage({
               environments: [localEnv, ...(input.extraEnvironments ?? [])],

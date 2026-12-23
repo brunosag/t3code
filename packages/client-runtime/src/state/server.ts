@@ -1856,6 +1856,12 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 5 * 60_000,
       refreshIntervalMs: 15 * 60_000,
     }),
+    elevenLabsCredits: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:eleven-labs-credits",
+      tag: WS_METHODS.serverGetElevenLabsCredits,
+      staleTimeMs: 60_000,
+      refreshIntervalMs: 5 * 60_000,
+    }),
     searchAcpRegistry: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:acp-registry:search",
       tag: WS_METHODS.serverSearchAcpRegistry,

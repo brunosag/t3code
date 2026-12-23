@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, GoogleCloudCreditsSnapshot } from "@t3tools/contracts";
 import { paceStandingLabel, paceStretchLabel } from "@t3tools/client-runtime/usage-limit-controls";
+import { latestReading } from "@t3tools/shared/usagePage";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { RotateCwIcon } from "lucide-react";
@@ -12,11 +13,7 @@ import { environmentAtomList, environmentIdsKey } from "../../state/environmentA
 import { serverEnvironment } from "../../state/server";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import {
-  type GoogleCloudCreditsView,
-  googleCloudCreditsView,
-  latestGoogleCloudCredits,
-} from "./googleCloudCredits";
+import { type GoogleCloudCreditsView, googleCloudCreditsView } from "./googleCloudCredits";
 import { PACE_BAR_TONES, PaceBar, PaceKnob, paceBarColors } from "./LimitBar";
 import type { LimitsView } from "./usagePagePreferences";
 
@@ -43,9 +40,7 @@ export function useGoogleCloudCredits(
   environmentIds: readonly EnvironmentId[],
 ): GoogleCloudCreditsSnapshot | null {
   const results = useAtomValue(googleCloudCreditsListAtom(environmentIdsKey(environmentIds)));
-  return latestGoogleCloudCredits(
-    results.map((result) => AsyncResult.getOrElse(result, () => null)),
-  );
+  return latestReading(results.map((result) => AsyncResult.getOrElse(result, () => null)));
 }
 
 function moneyFormatter(snapshot: GoogleCloudCreditsSnapshot) {

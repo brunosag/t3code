@@ -678,6 +678,13 @@ export const AlarmClockFilledIcon: Icon = (props) => (
   />
 );
 
+/** ElevenLabs' two bars. */
+export const ElevenLabsIcon: Icon = (props) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" {...props}>
+    <path d="M4.6035 0v24h4.9317V0zm9.8613 0v24h4.9317V0z" />
+  </svg>
+);
+
 /** Google Cloud's logo, as Google draws it. */
 export const GoogleCloudIcon: Icon = (props) => (
   <svg viewBox="0 0 128 128" {...props}>

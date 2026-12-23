@@ -95,6 +95,7 @@ import {
 import { AccountChip } from "./AccountChip";
 import { BankedResetButton } from "./BankedResets";
 import { ColabUsageSection, useColabUsage } from "./ColabUsageSection";
+import { ElevenLabsCreditsSection, useElevenLabsCredits } from "./ElevenLabsCreditsSection";
 import { GoogleCloudCreditsSection, useGoogleCloudCredits } from "./GoogleCloudCreditsSection";
 import { LimitBar } from "./LimitBar";
 import { barColor } from "./UsageLimits";
@@ -786,6 +787,7 @@ export function UsageLimitsPooled({
   const hasColab = colabMerged !== null;
   const gcpSnapshot = useGoogleCloudCredits(connectedIds);
   const hasGoogleCloud = gcpSnapshot !== null;
+  const elevenLabsSnapshot = useElevenLabsCredits(connectedIds);
   const updateColabConfig = useAtomCommand(
     serverEnvironment.updateColabUsageConfig,
     "Save Colab plan settings",
@@ -842,6 +844,7 @@ export function UsageLimitsPooled({
                   ? { colabUsage: colabMerged.snapshot }
                   : {}),
                 ...(gcpSnapshot ? { googleCloudCredits: gcpSnapshot } : {}),
+                ...(elevenLabsSnapshot ? { elevenLabsCredits: elevenLabsSnapshot } : {}),
               },
             ];
           }),
@@ -857,6 +860,7 @@ export function UsageLimitsPooled({
           now={now}
           separate={!hasColab}
         />
+        <ElevenLabsCreditsSection snapshot={elevenLabsSnapshot} now={now} />
       </>
     ) : null;
   return (
@@ -866,7 +870,8 @@ export function UsageLimitsPooled({
       externalLinks.length === 0 &&
       quotaSources.length === 0 &&
       !hasColab &&
-      !hasGoogleCloud ? (
+      !hasGoogleCloud &&
+      elevenLabsSnapshot === null ? (
         <p className="text-sm text-muted-foreground">
           No provider on the selected environments reports subscription limits.
         </p>

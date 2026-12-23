@@ -127,6 +127,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverGetColabUsage]: "server",
   [WS_METHODS.serverUpdateColabUsageConfig]: "server",
   [WS_METHODS.serverGetGoogleCloudCredits]: "server",
+  [WS_METHODS.serverGetElevenLabsCredits]: "server",
   [WS_METHODS.serverGetUsagePage]: "server",
   [WS_METHODS.serverSignalProcess]: "server",
   [WS_METHODS.serverReportClientActivity]: "server",

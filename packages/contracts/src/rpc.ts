@@ -113,6 +113,7 @@ import {
   ColabUsageSnapshot,
   ColabUsageUpdateConfigInput,
 } from "./colabUsage.ts";
+import { ElevenLabsCreditsSnapshot } from "./elevenLabsCredits.ts";
 import { GoogleCloudCreditsSnapshot } from "./googleCloudCredits.ts";
 import { UsagePageGetInput, UsagePageSnapshot } from "./usagePage.ts";
 import {
@@ -751,6 +752,7 @@ export const WS_METHODS = {
   serverGetColabUsage: "server.getColabUsage",
   serverUpdateColabUsageConfig: "server.updateColabUsageConfig",
   serverGetGoogleCloudCredits: "server.getGoogleCloudCredits",
+  serverGetElevenLabsCredits: "server.getElevenLabsCredits",
   serverGetUsagePage: "server.getUsagePage",
 
   workflowsSubscribe: "workflows.subscribe",
@@ -1480,6 +1482,12 @@ const WsServerUpdateColabUsageConfigRpc = Rpc.make(WS_METHODS.serverUpdateColabU
 const WsServerGetGoogleCloudCreditsRpc = Rpc.make(WS_METHODS.serverGetGoogleCloudCredits, {
   payload: Schema.Struct({}),
   success: GoogleCloudCreditsSnapshot,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerGetElevenLabsCreditsRpc = Rpc.make(WS_METHODS.serverGetElevenLabsCredits, {
+  payload: Schema.Struct({}),
+  success: ElevenLabsCreditsSnapshot,
   error: EnvironmentAuthorizationError,
 });
 
@@ -3054,6 +3062,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetColabUsageRpc,
   WsServerUpdateColabUsageConfigRpc,
   WsServerGetGoogleCloudCreditsRpc,
+  WsServerGetElevenLabsCreditsRpc,
   WsServerGetUsagePageRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,

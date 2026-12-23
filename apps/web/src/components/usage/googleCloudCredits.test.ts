@@ -1,7 +1,7 @@
 import type { GoogleCloudCreditsSnapshot } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { googleCloudCreditsView, latestGoogleCloudCredits } from "./googleCloudCredits";
+import { googleCloudCreditsView } from "./googleCloudCredits";
 
 const credit = {
   name: "Google Developer Program premium benefit",
@@ -72,15 +72,5 @@ describe("googleCloudCreditsView", () => {
     );
     expect(off.charged?.sharePercent).toBe(100);
     expect(off.charged?.standing?.out).toBe(true);
-  });
-});
-
-describe("latestGoogleCloudCredits", () => {
-  it("prefers the freshest available reading", () => {
-    const older = { ...snapshot(), checkedAt: "2026-12-10T09:00:00.000Z" };
-    const newer = snapshot();
-    expect(latestGoogleCloudCredits([null, { available: false, credits: [] }, older, newer])).toBe(
-      newer,
-    );
   });
 });

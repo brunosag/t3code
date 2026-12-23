@@ -319,6 +319,9 @@ export function UsagePage() {
                 appAtomRegistry.refresh(
                   serverEnvironment.googleCloudCredits({ environmentId, input: {} }),
                 );
+                appAtomRegistry.refresh(
+                  serverEnvironment.elevenLabsCredits({ environmentId, input: {} }),
+                );
                 return res;
               },
               automatic,

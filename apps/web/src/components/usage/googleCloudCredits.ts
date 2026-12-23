@@ -114,17 +114,3 @@ export function googleCloudCreditsView(
     charged: null,
   };
 }
-
-/** The freshest reading among the selected environments (each host saves its own copy). */
-export function latestGoogleCloudCredits(
-  snapshots: ReadonlyArray<GoogleCloudCreditsSnapshot | null>,
-): GoogleCloudCreditsSnapshot | null {
-  let best: GoogleCloudCreditsSnapshot | null = null;
-  for (const snapshot of snapshots) {
-    if (!snapshot?.available) continue;
-    if (!best || Date.parse(snapshot.checkedAt ?? "") > Date.parse(best.checkedAt ?? "")) {
-      best = snapshot;
-    }
-  }
-  return best;
-}
