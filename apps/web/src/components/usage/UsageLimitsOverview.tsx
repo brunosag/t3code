@@ -362,16 +362,6 @@ function SharedPaceBar({
               }}
             />
           ) : null}
-          {cellPace !== null && cellLeft > cellPace ? (
-            <div
-              className="absolute inset-y-0 rounded-e-full"
-              style={{
-                left: `${cellPace * 100}%`,
-                width: `${(cellLeft - cellPace) * 100}%`,
-                backgroundColor: "color-mix(in oklab, #EA4335 55%, var(--card))",
-              }}
-            />
-          ) : null}
           {cellPace !== null ? (
             <span
               aria-hidden

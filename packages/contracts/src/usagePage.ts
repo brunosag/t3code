@@ -15,7 +15,7 @@ export const UsagePaceBarCell = Schema.Struct({
   weight: Schema.Finite,
   /** Share of this cell still left (0..1). */
   left: Schema.Finite,
-  /** Even-pace share left on the cell that expires next (0..1), marking soft red past it. */
+  /** Even-pace share left on the cell that expires next (0..1). */
   pace: Schema.optional(Schema.Finite),
 });
 export type UsagePaceBarCell = typeof UsagePaceBarCell.Type;
