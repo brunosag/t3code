@@ -7,12 +7,18 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { useStore } from "zustand";
 
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { textDirection } from "~/textDirection";
+import {
+  activeSearchResultIndex,
+  searchResultElementId,
+  type SearchHighlight,
+} from "./SidebarSearchResults";
 
 export interface SidebarThreadHeaderActionsProps {
   hasProjects: boolean;
@@ -84,8 +90,8 @@ export interface SidebarThreadSearchFieldProps {
   onSearchFocus: () => void;
   onSearchKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
   isSearching: boolean;
-  searchResultCount: number;
-  activeSearchResultIndex: number;
+  searchResultKeys: ReadonlyArray<string>;
+  searchHighlight: SearchHighlight;
   /** Clears the query and puts the field away. */
   onClose: () => void;
 }
@@ -98,15 +104,15 @@ export function SidebarThreadSearchField({
   onSearchFocus,
   onSearchKeyDown,
   isSearching,
-  searchResultCount,
-  activeSearchResultIndex,
+  searchResultKeys,
+  searchHighlight,
   onClose,
 }: SidebarThreadSearchFieldProps) {
   const gt = useGT();
-  const resultsVisible = searchResultCount > 0;
-  // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
-  const activeResultExists =
-    activeSearchResultIndex >= 0 && activeSearchResultIndex < searchResultCount;
+  const activeIndex = useStore(searchHighlight, ({ key }) =>
+    activeSearchResultIndex(searchResultKeys, key, !isSearching),
+  );
+  const resultsVisible = searchResultKeys.length > 0;
   return (
     <div className="flex h-8 min-w-0 items-center gap-2 rounded-md bg-sidebar-row-hover px-2 py-1.5 text-sm text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
       <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
@@ -137,7 +143,7 @@ export function SidebarThreadSearchField({
         aria-expanded={resultsVisible}
         aria-controls={resultsVisible ? "sidebar-thread-search-results" : undefined}
         aria-activedescendant={
-          activeResultExists ? `sidebar-thread-search-result-${activeSearchResultIndex}` : undefined
+          resultsVisible && activeIndex >= 0 ? searchResultElementId(activeIndex) : undefined
         }
         className="min-w-0 flex-1"
       />

@@ -260,6 +260,13 @@ export function useDictationShortcut(input: ShortcutInput) {
       };
     };
 
+    let composingIn: EventTarget | null = null;
+    const onCompositionStart = (event: CompositionEvent) => {
+      composingIn = event.target;
+    };
+    const onCompositionEnd = () => {
+      composingIn = null;
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       const { speech, keybindings, disabled } = current.current;
       const isCapture =
@@ -287,8 +294,10 @@ export function useDictationShortcut(input: ShortcutInput) {
         (event.key !== "Escape" ||
           (!current.current.menuOpen && !inOtherShortcutTarget(targets, id.current, event)))
       ) {
-        event.preventDefault();
         event.stopImmediatePropagation();
+        // Some browsers drop isComposing on an Escape the input method still owns.
+        if (event.target === composingIn) return;
+        event.preventDefault();
         activeRecording.cancel();
         cancelHold();
         return;
@@ -404,11 +413,15 @@ export function useDictationShortcut(input: ShortcutInput) {
       keyup: relay,
       blur: releaseHoldOnBlur,
     });
+    view.addEventListener("compositionstart", onCompositionStart, true);
+    view.addEventListener("compositionend", onCompositionEnd, true);
     view.addEventListener("keydown", onKeyDown, true);
     view.addEventListener("mousedown", onMouseDown, true);
     return () => {
       targets.delete(id.current);
       unsubscribe?.();
+      view.removeEventListener("compositionstart", onCompositionStart, true);
+      view.removeEventListener("compositionend", onCompositionEnd, true);
       view.removeEventListener("keydown", onKeyDown, true);
       view.removeEventListener("mousedown", onMouseDown, true);
     };

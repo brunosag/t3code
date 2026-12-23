@@ -344,6 +344,16 @@ export function deriveProjectGroupLabel(input: {
   if (renamedTitle !== null) {
     return renamedTitle;
   }
+  // A subfolder group is named for its folder, never for the repository around it.
+  if (
+    input.members.some(
+      ({ repositoryIdentity }) =>
+        repositoryIdentity != null &&
+        input.groupKey.startsWith(`${repositoryGroupingKeyOf(repositoryIdentity)}::`),
+    )
+  ) {
+    return input.representative.title;
+  }
   // The title most members share names the group, even when it equals the
   // repository name, so one oddly named extra checkout doesn't rename it;
   // owner-qualified fallbacks only break ties.
@@ -369,7 +379,7 @@ export function deriveProjectGroupLabel(input: {
   }
 
   // A whole-repository group is named for the repository, not one member's folder:
-  // clones can disagree on its casing. A subfolder group keeps its own title.
+  // clones can disagree on its casing.
   const representativeIdentity = input.representative.repositoryIdentity;
   if (
     representativeIdentity &&

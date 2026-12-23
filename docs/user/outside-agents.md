@@ -49,6 +49,7 @@ On the server machine itself, drive threads directly without OAuth:
 ```sh
 id=$(t3 thread start . "Find why the tests are slow")
 t3 thread send "$id" "Now fix it" --wait
+t3 thread send "$id" "Start over: review the diff" --fresh
 t3 thread show "$id"
 t3 thread configure "$id" --provider codex --model gpt-5.5
 t3 thread list
@@ -58,4 +59,5 @@ t3 thread list
 - `--wait` prints the reply and exits `1` on failure/stop or `2` when waiting for user input. Add `--json` for structured output including the thread ID.
 - `t3 thread models` lists the providers, models and options this environment has; `t3 thread model <id>` prints a thread's model, and with the same flags moves it for its next turns. `t3 thread stop <id>` stops a running turn, and `t3 thread usage` prints the Limits view's pooled figures.
 - `t3 thread configure` prints a thread's provider and model. With `--provider` and `--model` (and `--option`), it saves them right away, as the `t3_thread_configure` tool does. A running turn keeps its model, and the next turn uses the new one. A running turn blocks a provider change.
-- `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn.
+- To start a fresh provider session in the same thread, pass `--fresh` to `t3 thread send`. The composer's `/clear` does not work here: `t3 thread send` passes it to the provider as ordinary message text.
+- `t3 thread list` shows a thread that asked a question as `needs input`. `t3 thread send` answers that question instead of queuing a new turn. With `--fresh` it exits with an error until the question is answered.
