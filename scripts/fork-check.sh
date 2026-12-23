@@ -97,6 +97,7 @@ vp test run "${test_scope[@]}" \
   packages/shared/src/serverSettings.test.ts \
   packages/shared/src/assistantCitations.test.ts \
   apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts \
+  apps/server/src/provider/claudeDefaultWindows.test.ts \
   apps/server/src/usage/cliproxyApi.test.ts \
   apps/server/src/speech/CloudSpeech.test.ts \
   apps/server/src/provider/antigravityUsageLimits.test.ts \

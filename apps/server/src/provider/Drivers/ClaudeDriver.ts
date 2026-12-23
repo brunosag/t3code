@@ -73,6 +73,7 @@ import {
   resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
+import { makeClaudeDefaultWindows } from "../claudeDefaultWindows.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
@@ -197,6 +198,18 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         ),
       stateDir,
     );
+    const defaultWindows = yield* makeClaudeDefaultWindows({
+      settings: effectiveConfig,
+      environment: processEnv,
+      cwd: stateDir,
+      cacheFile: path.join(
+        host.paths.providerStatusCacheDir,
+        "claude-default-windows",
+        `${encodeURIComponent(instanceId)}.json`,
+      ),
+    });
+    const driverScope = yield* Effect.scope;
+    const followsDefaultWindow = effectiveConfig.autoCompactWindow === "";
     // Retain reports until the registry subscribes; end its listener on teardown.
     const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
     yield* Effect.addFinalizer(() => Queue.end(workspaceRescans));
@@ -226,6 +239,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
             modelCatalog,
             routeModelCatalog: modelRoutes.route,
+            defaultWindows: defaultWindows.windows,
           },
         ),
     });
@@ -339,6 +353,26 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             provider.version && Option.isSome(usageLimitSources)
               ? usageLimitSources.value.reportClaudeVersion(provider.version)
               : Effect.void,
+          ),
+          Effect.tap((provider) =>
+            followsDefaultWindow && provider.version && provider.auth.status !== "unauthenticated"
+              ? defaultWindows
+                  .refresh(
+                    provider.version,
+                    provider.models.flatMap((model) => (model.isCustom ? [] : [model.slug])),
+                  )
+                  .pipe(Effect.forkIn(driverScope))
+              : Effect.void,
+          ),
+          Effect.zipWith(defaultWindows.failed, (provider, failed) =>
+            failed && provider.status === "ready"
+              ? {
+                  ...provider,
+                  status: "warning" as const,
+                  message:
+                    "Couldn't read Claude Code's default compaction point, so threads keep the last known one. To choose one yourself, set \"Auto-compact after\" in this provider's settings.",
+                }
+              : provider,
           ),
           Effect.map(stampIdentity),
         ),

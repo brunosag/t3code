@@ -191,6 +191,7 @@ interface ClaudeHarnessOptions {
   readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
   readonly routeModelCatalog?: ClaudeAdapter.ClaudeAdapterOptions["routeModelCatalog"];
   readonly onSessionInit?: ClaudeAdapter.ClaudeAdapterOptions["onSessionInit"];
+  readonly defaultWindows?: Readonly<Record<string, number>>;
   readonly claudeCooldownResetAt?: ClaudeAdapter.ClaudeAdapterOptions["claudeCooldownResetAt"];
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
   readonly resolveSettings?: typeof ClaudeSdk.resolveSettings;
@@ -271,6 +272,9 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
       ? {}
       : { routeModelCatalog: options.routeModelCatalog }),
     ...(options.onSessionInit === undefined ? {} : { onSessionInit: options.onSessionInit }),
+    ...(options.defaultWindows === undefined
+      ? {}
+      : { defaultWindows: Effect.succeed(options.defaultWindows) }),
     ...(options.claudeCooldownResetAt === undefined
       ? {}
       : { claudeCooldownResetAt: options.claudeCooldownResetAt }),
@@ -7301,6 +7305,23 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       threshold: 367_000,
     },
     {
+      name: "Claude Code's own default",
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
+      defaultWindows: { "claude-opus-5-5": 400_000, "claude-sonnet-5-5": 300_000 },
+      userSettings: '{"modelSettings":{"claude-sonnet-5-5":{"autoCompactWindow":500000}}}',
+      passed: { "claude-opus-5-5": { autoCompactWindow: 400_000 } },
+      threshold: 367_000,
+    },
+    {
+      name: "own window over Claude Code's default",
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
+      defaultWindows: { "claude-opus-5-5": 400_000 },
+      userSettings: '{"autoCompactWindow":500000}',
+      threshold: 467_000,
+    },
+    {
       name: "disabled via env",
       autoCompactWindow: "400000",
       model: "claude-opus-5-5",
@@ -7330,10 +7351,16 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
           homePath: home,
         },
         ...("environment" in row ? { environment: row.environment } : {}),
+        ...("defaultWindows" in row ? { defaultWindows: row.defaultWindows } : {}),
         runtimePolicy: { cwd: project },
         modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: row.model },
       });
       yield* h.startTurn("Continue.");
+      const settings = h.claude.latestOptions()?.settings;
+      assert.deepEqual(
+        typeof settings === "object" ? settings.modelSettings : undefined,
+        "passed" in row ? row.passed : undefined,
+      );
       const usage = {
         input_tokens: 1_000,
         output_tokens: 75,
