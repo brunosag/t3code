@@ -211,7 +211,10 @@ function setup(failedBaseRef: string | null) {
       collapsedFileKeysByScopeKey: {},
       knownFileKeysByScopeKey: {},
     });
-    useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
+    useRightPanelStore.setState({
+      byThreadKey: {},
+      threadPanelVisibility: { inlineOpen: true, popoverThreadKey: null },
+    });
     useComposerDraftStore.setState({
       draftsByThreadKey: {},
       draftThreadsByThreadKey: {},

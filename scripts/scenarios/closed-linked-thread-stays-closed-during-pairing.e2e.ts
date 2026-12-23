@@ -86,7 +86,7 @@ test(
                     ],
                   },
                 },
-                threadPanelVisibilityByThreadKey: {},
+                threadPanelVisibility: { inlineOpen: true, popoverThreadKey: null },
               },
             }),
           );

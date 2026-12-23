@@ -47,10 +47,10 @@ export function ThreadDetailsCard({
   const mode = placement ? "inline" : "popover";
   const topInset = canvas?.detailsCardTopInset ?? 0;
   const inlineOpen = useRightPanelStore((state) =>
-    selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
+    selectThreadPanelOpen(state.threadPanelVisibility, threadRef, "inline"),
   );
   const popoverOpen = useRightPanelStore((state) =>
-    selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "popover"),
+    selectThreadPanelOpen(state.threadPanelVisibility, threadRef, "popover"),
   );
   // Hovering the toggle also shows the card as a popover while the inline card is closed.
   const popoverAvailable = mode === "popover" || !inlineOpen;

@@ -49,7 +49,10 @@ const snapshot: PreviewSessionSnapshot = {
 
 beforeEach(() => {
   resetPreviewStateForTests();
-  useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
+  useRightPanelStore.setState({
+    byThreadKey: {},
+    threadPanelVisibility: { inlineOpen: true, popoverThreadKey: null },
+  });
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
 });
 

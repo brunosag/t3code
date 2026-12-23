@@ -269,7 +269,9 @@ function setup(input: {
         }),
       )
     : null;
-  useRightPanelStore.setState({ threadPanelVisibilityByThreadKey: {} });
+  useRightPanelStore.setState({
+    threadPanelVisibility: { inlineOpen: true, popoverThreadKey: null },
+  });
   const anchor = document.createElement("div");
   document.body.append(anchor);
   return {

@@ -24,7 +24,7 @@ beforeEach(() => {
   useClosedViewStore.setState({ entries: [] });
   useRightPanelStore.setState({
     byThreadKey: {},
-    threadPanelVisibilityByThreadKey: {},
+    threadPanelVisibility: { inlineOpen: true, popoverThreadKey: null },
     terminalObservationsByThreadKey: {},
     userActionRevisionByThreadKey: {},
     closeRevisionByThreadKey: {},
@@ -370,11 +370,7 @@ describe("rightPanelStore", () => {
   it("closes an open thread details popover when opening a thread tab while the panel is open", () => {
     const store = useRightPanelStore.getState();
     const popoverOpen = () =>
-      selectThreadPanelOpen(
-        useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
-        refA,
-        "popover",
-      );
+      selectThreadPanelOpen(useRightPanelStore.getState().threadPanelVisibility, refA, "popover");
     store.open(refA, "subagents");
     store.setThreadPanelOpen(refA, "popover", true);
     expect(popoverOpen()).toBe(true);
@@ -383,6 +379,21 @@ describe("rightPanelStore", () => {
     expect(selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA)?.id).toBe(
       "thread:child-1",
     );
+  });
+
+  it("shares the thread details toggle across threads and reloads, but not an open popover", async () => {
+    const store = useRightPanelStore.getState();
+    const open = (ref: typeof refA, presentation: "inline" | "popover") =>
+      selectThreadPanelOpen(useRightPanelStore.getState().threadPanelVisibility, ref, presentation);
+    store.toggleThreadPanel(refA, "inline");
+    expect(open(refB, "inline")).toBe(false);
+    store.setThreadPanelOpen(refA, "popover", true);
+    expect(open(refB, "popover")).toBe(false);
+    await reloadRightPanelStore();
+    expect(open(refB, "inline")).toBe(false);
+    expect(open(refA, "popover")).toBe(false);
+    store.toggleThreadPanel(refB, "inline");
+    expect(open(refA, "inline")).toBe(true);
   });
 
   it("keeps saved linked threads it can show and drops surfaces it cannot", () => {

@@ -12,7 +12,10 @@ const THREAD_REF = scopeThreadRef(
 
 describe("openDiffFilePrimaryAction", () => {
   beforeEach(() => {
-    useRightPanelStore.setState({ byThreadKey: {}, threadPanelVisibilityByThreadKey: {} });
+    useRightPanelStore.setState({
+      byThreadKey: {},
+      threadPanelVisibility: { inlineOpen: true, popoverThreadKey: null },
+    });
   });
 
   it("opens repository-relative diff files from a nested project", () => {
