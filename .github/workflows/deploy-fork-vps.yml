@@ -1,13 +1,15 @@
 name: Deploy fork to vps
 
-# Fork-only pipeline: push bsag -> check, and in parallel build and stage the
-# server on the vps VPS; once both pass, select the staged version through the
-# stock service launcher. The host details live in ~/local/t3-pi/DEPLOYMENT.md
+# Fork-only pipeline: push bsag -> test, lint, and build and stage the server on
+# the vps VPS, all in parallel; once they pass, select the staged version through
+# the stock service launcher. A push to check/NAME only tests and lints, so agents
+# check a change here instead of on their own machine. The host details live in ~/local/t3-pi/DEPLOYMENT.md
 # on the VPS (base dir, drop-in port, Tailscale Serve, rollback recipe).
 on:
   push:
     branches:
       - bsag
+      - "check/**"
   workflow_dispatch:
 
 permissions:
@@ -17,12 +19,12 @@ permissions:
 
 # Never run two deploys at once: both would install and restart the same service.
 concurrency:
-  group: deploy-fork-vps
-  cancel-in-progress: false
+  group: deploy-fork-vps-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/bsag' }}
 
 jobs:
   check:
-    name: Checks
+    name: Tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -43,7 +45,7 @@ jobs:
       # check runs before staging and before activating. Unfiltered run lists: GitHub's
       # branch and status filters lag behind by hours.
       - name: Stop if a newer push is waiting
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/bsag'
         env: &gh-token
           GH_TOKEN: ${{ github.token }}
         run: &superseded |
@@ -107,10 +109,34 @@ jobs:
       - name: Fork checks
         id: checks
         if: env.SUPERSEDED != 'true'
-        run: scripts/fork-check.sh
+        run: scripts/fork-check.sh tests
+
+  lint:
+    name: Format, lint and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: true
+
+      - name: Check
+        run: scripts/fork-check.sh lint
 
   stage:
     name: Build and stage
+    if: github.ref == 'refs/heads/bsag'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
@@ -140,7 +166,7 @@ jobs:
           exit "$missing"
 
       - name: Stop if a newer push is waiting
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/bsag'
         env: *gh-token
         run: *superseded
 
@@ -418,13 +444,13 @@ jobs:
 
   activate:
     name: Activate
-    needs: [check, stage]
+    needs: [check, lint, stage]
     if: needs.check.outputs.passed == 'true' && needs.stage.outputs.staged == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Stop if a newer push is waiting
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/bsag'
         env: *gh-token
         run: *superseded
 

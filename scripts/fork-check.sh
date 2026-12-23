@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
-# The fork's deploy gate (.github/workflows/deploy-fork-vps.yml); run it before pushing bsag.
+# The fork's deploy gate (.github/workflows/deploy-fork-vps.yml), whose jobs run its two halves side
+# by side: `tests`, and `lint` (format, lint and types). GitHub runs it: push to check/NAME (FORK.md).
 # Each retained change in FORK.md keeps a test here, so an upstream merge that breaks one fails.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# Upstream type-checks in its lint pass (no per-package typecheck tasks): format, lint and types.
+case "${1:-}" in
+  tests) ;;
+  lint) exec vp run check ;;
+  *) echo "usage: scripts/fork-check.sh tests|lint" >&2; exit 2 ;;
+esac
 
 # The deploy patches these npm-installed packages; a version bump must move their patches too.
 for package in @ff-labs/fff-node @cursor/sdk; do
@@ -152,6 +160,3 @@ vp test run "${test_scope[@]}" \
 
 # Only its schedule tests guard a retained change; the whole file takes minutes.
 vp test run "${test_scope[@]}" apps/server/src/workflows/Workflows.test.ts -t schedule
-
-# Upstream type-checks in its lint pass (no per-package typecheck tasks): format, lint and types.
-vp run check

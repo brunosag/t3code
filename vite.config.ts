@@ -387,8 +387,8 @@ export default defineConfig({
       : {}),
   },
   staged: {
-    // In order, so lint reads the formatted file. CI lint failures cost a full round trip.
-    "*": ["vp fmt --no-error-on-unmatched-pattern", "node scripts/lint-staged.ts"],
+    // Format only: linting loads the whole type program (3-6 GB), which GitHub does for the fork.
+    "*": "vp fmt --no-error-on-unmatched-pattern",
   },
   fmt: {
     ignorePatterns: [
