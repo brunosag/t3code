@@ -678,9 +678,9 @@ export const AlarmClockFilledIcon: Icon = (props) => (
   />
 );
 
-/** ElevenLabs' two bars. */
+/** ElevenLabs' two bars, with room around them or they outweigh the other logos. */
 export const ElevenLabsIcon: Icon = (props) => (
-  <svg viewBox="0 0 24 24" fill="currentColor" {...props}>
+  <svg viewBox="-3 -3 30 30" fill="currentColor" {...props}>
     <path d="M4.6035 0v24h4.9317V0zm9.8613 0v24h4.9317V0z" />
   </svg>
 );
