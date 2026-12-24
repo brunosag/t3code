@@ -40,6 +40,7 @@ function makeRepositoryService(
           remoteUrl: input.remoteUrl ?? "",
           cloneUrl: input.remoteUrl ?? "",
           repository: null,
+          existing: false,
         }),
       cloneRepository: (input) =>
         Effect.succeed({
@@ -253,6 +254,7 @@ describe("ProjectCloneTracker", () => {
           remoteUrl: "https://github.com/octocat/t3code.git",
           cloneUrl: "https://user:s3cret@github.com/octocat/t3code.git",
           repository: null,
+          existing: false,
         }),
       clone: (input) =>
         Effect.sync(() => {
@@ -343,6 +345,29 @@ describe("ProjectCloneTracker", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect("adds an existing clone without running git, and never deletes it", () => {
+    const harness = makeHarness({
+      prepare: (input) =>
+        Effect.succeed({
+          destinationPath: input.destinationPath,
+          remoteUrl: input.remoteUrl ?? "",
+          cloneUrl: input.remoteUrl ?? "",
+          repository: null,
+          existing: true,
+        }),
+      clone: () => Effect.die("an existing clone must not be cloned again"),
+    });
+    return Effect.gen(function* () {
+      const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+      yield* tracker.start({ ...startInput, useExisting: true }, harness.hooks);
+      expect((yield* tracker.get(projectId))?.phase).toBe("done");
+      expect(harness.cloned).toEqual([projectId]);
+      expect(yield* tracker.cancel(projectId)).toBe(false);
+      yield* tracker.discard(projectId);
+      expect(harness.discarded).toEqual([]);
+    }).pipe(Effect.provide(harness.layer));
+  });
+
   it.effect("does not create a project when the clone cannot be prepared", () => {
     const harness = makeHarness({
       prepare: () =>
@@ -350,14 +375,14 @@ describe("ProjectCloneTracker", () => {
           new SourceControlRepositoryError({
             operation: "cloneRepository",
             provider: SourceControlProviderKind.make("unknown"),
-            detail: "Destination path already exists and is not empty.",
+            detail: "That folder already has other files in it.",
           }),
         ),
     });
     return Effect.gen(function* () {
       const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
       const error = yield* Effect.flip(tracker.start(startInput, harness.hooks));
-      expect(error.message).toContain("not empty");
+      expect(error.message).toContain("other files");
       expect(harness.created).toEqual([]);
       expect(yield* tracker.get(projectId)).toBeNull();
     }).pipe(Effect.provide(harness.layer));

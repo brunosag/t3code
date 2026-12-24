@@ -8,6 +8,8 @@ import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ProjectCloneSnapshot } from "@t3tools/contracts/projectClone";
+import { SourceControlRepositoryError } from "@t3tools/contracts/sourceControl";
+import * as Schema from "effect/Schema";
 import { type M, getMessages, msg, plural, part, type Msg } from "gt-react";
 import { create } from "zustand";
 
@@ -53,7 +55,18 @@ export interface AddProjectToMachineInput {
   readonly remoteUrl: string;
   readonly destinationPath: string;
   readonly files: ReadonlyArray<string>;
+  /** Adds the clone already at the destination, as `ExistingCloneError` offered. */
+  readonly useExisting?: boolean;
 }
+
+const isRepositoryError = Schema.is(SourceControlRepositoryError);
+
+/** The destination already holds this repository, so it can be added without cloning. */
+export class ExistingCloneError extends Schema.TaggedError<ExistingCloneError>()(
+  "ExistingCloneError",
+  { message: Schema.String },
+) {}
+export const isExistingCloneError = Schema.is(ExistingCloneError);
 
 function failureMessage(result: Parameters<typeof squashAtomCommandFailure>[0], m: M): string {
   const error = squashAtomCommandFailure(result);
@@ -174,13 +187,18 @@ export async function addProjectToMachine(
         remoteUrl: input.remoteUrl,
         destinationPath: input.destinationPath,
         ...(input.subdirectory ? { subdirectory: input.subdirectory } : {}),
+        ...(input.useExisting ? { useExisting: true } : {}),
       },
     },
     { label: "Add project to machine", reportFailure: false },
   );
   if (started._tag === "Failure") {
     setFileCopy(requestedKey, null);
-    throw new Error(failureMessage(started, await getMessages()));
+    const error = squashAtomCommandFailure(started);
+    const message = failureMessage(started, await getMessages());
+    throw isRepositoryError(error) && error.existingClone
+      ? new ExistingCloneError({ message })
+      : new Error(message);
   }
   // The server clones for the existing project when one already owns the empty destination.
   const { projectId } = started.value;

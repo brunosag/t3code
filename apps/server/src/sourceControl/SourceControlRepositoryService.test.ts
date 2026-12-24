@@ -485,6 +485,72 @@ it.effect("strips embedded credentials from the remote URL it reports", () =>
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
+it.effect("offers a folder that already holds the repository, and only that one", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const parent = yield* fs.makeTempDirectoryScoped({ prefix: "t3-source-control-existing-" });
+    const holding = Effect.fn(function* (name: string, origin: string | null) {
+      const folder = path.join(parent, name);
+      yield* fs.makeDirectory(path.join(folder, ".git", "objects"), { recursive: true });
+      yield* fs.makeDirectory(path.join(folder, ".git", "refs"));
+      yield* fs.writeFileString(path.join(folder, ".git", "HEAD"), "ref: refs/heads/main\n");
+      yield* fs.writeFileString(
+        path.join(folder, ".git", "config"),
+        origin === null ? "" : `[remote "origin"]\n\turl = ${origin}\n`,
+      );
+      return folder;
+    });
+    const same = yield* holding("same", "https://github.com/octocat/t3code");
+    const other = yield* holding("other", "git@github.com:octocat/other.git");
+    const remoteUrl = "git@github.com:octocat/t3code.git";
+
+    yield* Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      const offered = yield* Effect.flip(
+        service.prepareClone({ remoteUrl, destinationPath: same }),
+      );
+      assert.strictEqual(offered.existingClone, true);
+      const used = yield* service.prepareClone({
+        remoteUrl,
+        destinationPath: same,
+        useExisting: true,
+      });
+      assert.strictEqual(used.existing, true);
+      const refused = yield* Effect.flip(
+        service.prepareClone({ remoteUrl, destinationPath: other, useExisting: true }),
+      );
+      assert.isUndefined(refused.existingClone);
+      assert.include(refused.message, "other files");
+    }).pipe(Effect.provide(layer({})));
+
+    // A clone cut short has its origin but no commit.
+    yield* Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      const error = yield* Effect.flip(
+        service.prepareClone({ remoteUrl, destinationPath: same, useExisting: true }),
+      );
+      assert.isUndefined(error.existingClone);
+    }).pipe(
+      Effect.provide(
+        layer({
+          git: {
+            execute: (input) =>
+              Effect.fail(
+                new GitCommandError({
+                  operation: input.operation,
+                  command: "git rev-parse",
+                  cwd: input.cwd,
+                  detail: "exit 1",
+                }),
+              ),
+          },
+        }),
+      ),
+    );
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
 it.effect("discards only a directory git wrote to", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

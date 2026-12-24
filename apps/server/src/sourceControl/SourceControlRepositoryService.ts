@@ -50,7 +50,7 @@ export class SourceControlRepositoryService extends Context.Service<
       input: SourceControlRepositoryLookupInput,
     ) => Effect.Effect<SourceControlRepositoryInfo, SourceControlRepositoryError>;
     readonly prepareClone: (
-      input: SourceControlCloneRepositoryInput,
+      input: SourceControlCloneRepositoryInput & { readonly useExisting?: boolean | undefined },
     ) => Effect.Effect<SourceControlPreparedClone, SourceControlRepositoryError>;
     readonly cloneRepository: (
       input: SourceControlCloneRepositoryInput,
@@ -73,6 +73,8 @@ export interface SourceControlPreparedClone {
   readonly remoteUrl: string;
   readonly cloneUrl: string;
   readonly repository: SourceControlRepositoryInfo | null;
+  /** The destination already holds this repository, and the caller asked to use it. */
+  readonly existing: boolean;
 }
 
 export interface SourceControlCloneOptions {
@@ -320,27 +322,19 @@ export const make = Effect.gen(function* () {
   const prepareDestination = Effect.fn("SourceControlRepositoryService.prepareDestination")(
     function* (destinationPath: string) {
       const normalizedDestination = yield* normalizeDestinationPath(destinationPath);
+      let entries: ReadonlyArray<string> = [];
       if (yield* fileSystem.exists(normalizedDestination)) {
-        const entries = yield* fileSystem
-          .readDirectory(normalizedDestination, { recursive: false })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new SourceControlRepositoryError({
-                  operation: "cloneRepository",
-                  provider: SourceControlProviderKind.make("unknown"),
-                  detail: "Destination path already exists and is not a directory.",
-                  cause,
-                }),
-            ),
-          );
-        if (entries.length > 0) {
-          return yield* new SourceControlRepositoryError({
-            operation: "cloneRepository",
-            provider: SourceControlProviderKind.make("unknown"),
-            detail: "Destination path already exists and is not empty.",
-          });
-        }
+        entries = yield* fileSystem.readDirectory(normalizedDestination, { recursive: false }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new SourceControlRepositoryError({
+                operation: "cloneRepository",
+                provider: SourceControlProviderKind.make("unknown"),
+                detail: "There is a file at that path. Choose another folder.",
+                cause,
+              }),
+          ),
+        );
       } else {
         // Skip existing parents: recursive mkdir on a Windows drive root fails with EPERM.
         const parentPath = path.dirname(normalizedDestination);
@@ -353,12 +347,36 @@ export const make = Effect.gen(function* () {
         destinationPath: normalizedDestination,
         parentPath: path.dirname(normalizedDestination),
         directoryName: path.basename(normalizedDestination),
+        entries,
       };
     },
   );
 
+  const holdsCloneOf = Effect.fn("SourceControlRepositoryService.holdsCloneOf")(
+    function* (directory: string, entries: ReadonlyArray<string>, remoteUrl: string) {
+      // Without its own .git, git would answer for a repository around the folder.
+      if (!entries.includes(".git")) return false;
+      const origin = yield* git.readConfigValue(directory, "remote.origin.url");
+      if (
+        origin === null ||
+        sourceControlDefinitions.repositoryKeyFromRemote(origin) !==
+          sourceControlDefinitions.repositoryKeyFromRemote(remoteUrl)
+      ) {
+        return false;
+      }
+      // A clone cut short has its origin but no commit yet.
+      yield* git.execute({
+        operation: "SourceControlRepositoryService.holdsCloneOf",
+        cwd: directory,
+        args: ["rev-parse", "--verify", "--quiet", "HEAD"],
+      });
+      return true;
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
   const prepareClone = Effect.fn("SourceControlRepositoryService.prepareClone")(function* (
-    input: SourceControlCloneRepositoryInput,
+    input: SourceControlCloneRepositoryInput & { readonly useExisting?: boolean | undefined },
   ) {
     const preparedDestination = yield* prepareDestination(input.destinationPath);
     let repository: SourceControlRepositoryInfo | null = null;
@@ -384,11 +402,27 @@ export const make = Effect.gen(function* () {
       });
     }
 
+    const { entries } = preparedDestination;
+    const existing =
+      entries.length > 0 &&
+      (yield* holdsCloneOf(preparedDestination.destinationPath, entries, remoteUrl));
+    if (entries.length > 0 && !(existing && input.useExisting)) {
+      return yield* new SourceControlRepositoryError({
+        operation: "cloneRepository",
+        provider,
+        detail: existing
+          ? "That folder already has this repository."
+          : "That folder already has other files in it. Choose another folder.",
+        ...(existing ? { existingClone: true } : {}),
+      });
+    }
+
     return {
       destinationPath: preparedDestination.destinationPath,
       remoteUrl: redactRemoteUrl(remoteUrl),
       cloneUrl: remoteUrl,
       repository,
+      existing,
     } satisfies SourceControlPreparedClone;
   });
 

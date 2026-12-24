@@ -299,14 +299,15 @@ export const make = Effect.gen(function* () {
         remoteUrl: prepared.remoteUrl,
         destinationPath: prepared.destinationPath,
         repository: prepared.repository,
-        phase: "running",
-        stage: "connecting",
-        percent: null,
+        // Never "running" for an existing folder: cancelling or discarding a run deletes the files.
+        phase: prepared.existing ? "done" : "running",
+        stage: prepared.existing ? "checkout" : "connecting",
+        percent: prepared.existing ? 100 : null,
         detail: null,
         stalled: false,
         error: null,
         startedAt,
-        endedAt: null,
+        endedAt: prepared.existing ? startedAt : null,
         sequence: ++sequence,
       };
       const claim = yield* Ref.modify(clones, (current) => {
@@ -369,6 +370,21 @@ export const make = Effect.gen(function* () {
                   ),
               }),
             );
+          if (prepared.existing) {
+            // A project already at the folder stays as it is.
+            if (projectId === input.projectId) {
+              yield* hooks
+                .onCloned({
+                  projectId,
+                  workspaceRoot: prepared.destinationPath,
+                  subdirectory: input.subdirectory ?? null,
+                })
+                .pipe(Effect.ignoreCause({ log: true }));
+            }
+            yield* publish;
+            yield* scheduleRemoval(projectId);
+            return projectId;
+          }
           yield* publish;
           yield* launch(projectId);
           return projectId;

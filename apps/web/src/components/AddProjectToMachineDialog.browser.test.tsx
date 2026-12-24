@@ -100,6 +100,7 @@ vi.mock(import("../hooks/useLogicalProjectEnvironments"), async (original) => ({
 vi.mock(import("../state/use-atom-command"), () => ({
   useAtomCommand: (() => async () => ({ _tag: "Success" })) as never,
 }));
+import { ExistingCloneError } from "../lib/addProjectToMachine";
 import {
   AddProjectToMachineDialogHost,
   openAddProjectToMachine,
@@ -133,5 +134,37 @@ describe("AddProjectToMachineDialog", () => {
     await act(() => ready.resolve(projectId));
     await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
     expect(onReady).toHaveBeenCalledWith(scopeProjectRef(targetEnvironmentId, projectId));
+  });
+
+  it("offers the folder that already holds the repository and adds it as it is", async () => {
+    project.setup(PROJECT);
+    clone.mockReset();
+    clone.mockRejectedValueOnce(
+      new ExistingCloneError({ message: "That folder already has this repository." }),
+    );
+    await using screen = await render(<AddProjectToMachineDialogHost />);
+
+    await act(() =>
+      openAddProjectToMachine({
+        projectRef,
+        targetEnvironmentId: EnvironmentId.make("environment-2"),
+      }),
+    );
+    const folder = screen.getByRole("textbox", { name: /^Folder on/ });
+    await folder.fill("/checkout");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByRole("button", { name: "Use existing folder" })).toBeVisible();
+    await folder.fill("/elsewhere");
+    await expect.element(screen.getByRole("button", { name: /^Clone to/ })).toBeVisible();
+    clone.mockReset();
+    clone.mockRejectedValueOnce(
+      new ExistingCloneError({ message: "That folder already has this repository." }),
+    );
+    clone.mockResolvedValueOnce(ProjectId.make("existing-project"));
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByRole("button", { name: "Use existing folder" })).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
+    expect(clone.mock.lastCall?.[0]).toMatchObject({ useExisting: true, files: [] });
   });
 });

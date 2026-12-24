@@ -33,6 +33,7 @@ import {
   COPYABLE_FILE_MAX_BYTES,
   addProjectToMachine,
   isDefaultCopiedFile,
+  isExistingCloneError,
 } from "../lib/addProjectToMachine";
 import { formatBytes } from "../lib/formatBytes";
 import { seedDraftModelSelection } from "../lib/seedDraftModelSelection";
@@ -179,6 +180,8 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The chosen folder already holds this repository, so submitting adds it as it is.
+  const [existingClone, setExistingClone] = useState(false);
 
   // The project or every target can vanish while the dialog is open. Submitting
   // before the file list loads would silently skip the default .env copies.
@@ -253,7 +256,9 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
           title: project.title,
           remoteUrl,
           destinationPath: destinationPath.trim(),
-          files: [...selectedFiles.keys()],
+          // Copies would overwrite the folder's own .env files.
+          files: existingClone ? [] : [...selectedFiles.keys()],
+          useExisting: existingClone,
         },
         request.onReady ? { waitUntilReady: true } : undefined,
       );
@@ -267,7 +272,8 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
         }
       }
     } catch (cause) {
-      setError(thrownErrorMessage(cause, m) ?? gt`Could not start the clone.`);
+      if (isExistingCloneError(cause)) setExistingClone(true);
+      else setError(thrownErrorMessage(cause, m) ?? gt`Could not start the clone.`);
       setSubmitting(false);
     }
     releaseToastHold();
@@ -293,10 +299,14 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
               <T>Add to another machine</T>
             </DialogTitle>
             <DialogDescription>
-              <T>
-                Clone <Var>{project?.repositoryIdentity?.displayName ?? project?.title}</Var> and
-                bring the local files git does not track.
-              </T>
+              {existingClone ? (
+                `${project?.repositoryIdentity?.displayName ?? project?.title} is already on ${target?.label ?? "that machine"}.`
+              ) : (
+                <T>
+                  Clone <Var>{project?.repositoryIdentity?.displayName ?? project?.title}</Var> and
+                  bring the local files git does not track.
+                </T>
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
@@ -316,14 +326,13 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                 </span>
               </div>
               <div className="flex w-28 flex-col items-center gap-0.5 text-muted-foreground text-xs">
-                {/* oxlint-disable-next-line t3code/no-untranslated-copy -- git command name */}
-                <span>git clone</span>
+                <span>{existingClone ? "use folder" : "git clone"}</span>
                 <span className="flex w-full items-center">
                   <span className="h-px flex-1 bg-border" />
                   <ArrowRightIcon className="-ms-1 size-3.5" aria-hidden />
                 </span>
                 <span>
-                  {selectedFiles.size === 0
+                  {existingClone || selectedFiles.size === 0
                     ? gt`no files`
                     : gt`${plural(
                         { count: selectedFiles.size },
@@ -342,6 +351,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                       if (!value) return;
                       setTargetId(value);
                       setError(null);
+                      setExistingClone(false);
                     }}
                     items={targets.map((t) => ({ value: t.environmentId, label: t.label }))}
                   >
@@ -381,27 +391,31 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
               </div>
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label>
-                <T>Clone over</T>
-              </Label>
-              {sshUrl && httpsUrl ? (
-                <ToggleGroup
-                  aria-label={gt`Clone protocol`}
-                  value={protocol ? [protocol] : []}
-                  onValueChange={(next) => {
-                    const value = next[0];
-                    if (value !== "ssh" && value !== "https") return;
-                    setProtocol(value);
-                    setError(null);
-                  }}
-                >
-                  <Toggle value="ssh">SSH</Toggle>
-                  <Toggle value="https">HTTPS</Toggle>
-                </ToggleGroup>
-              ) : null}
-              <span className="truncate font-mono text-muted-foreground text-xs">{remoteUrl}</span>
-            </div>
+            {existingClone ? null : (
+              <div className="flex flex-col gap-1.5">
+                <Label>
+                  <T>Clone over</T>
+                </Label>
+                {sshUrl && httpsUrl ? (
+                  <ToggleGroup
+                    aria-label={gt`Clone protocol`}
+                    value={protocol ? [protocol] : []}
+                    onValueChange={(next) => {
+                      const value = next[0];
+                      if (value !== "ssh" && value !== "https") return;
+                      setProtocol(value);
+                      setError(null);
+                    }}
+                  >
+                    <Toggle value="ssh">SSH</Toggle>
+                    <Toggle value="https">HTTPS</Toggle>
+                  </ToggleGroup>
+                ) : null}
+                <span className="truncate font-mono text-muted-foreground text-xs">
+                  {remoteUrl}
+                </span>
+              </div>
+            )}
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${id}-path`}>
@@ -416,13 +430,20 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                 onChange={(event) => {
                   setPathOverride(resolvePastedPath(destinationPath, event.target.value));
                   setError(null);
+                  setExistingClone(false);
                 }}
                 spellCheck={false}
                 autoComplete="off"
               />
+              {existingClone ? (
+                <p className="text-sm">
+                  This folder already has the repository. It will be added as it is, without cloning
+                  or copying files.
+                </p>
+              ) : null}
             </div>
 
-            {canListFiles ? (
+            {canListFiles && !existingClone ? (
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center gap-2">
                   <Label className="flex-1">
@@ -529,9 +550,11 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
             <Button type="submit" disabled={unavailable || submitting}>
               {submitting
                 ? gt`Starting…`
-                : target
-                  ? gt`Clone to ${{ machine: target.label }}`
-                  : gt`Clone to machine`}
+                : existingClone
+                  ? "Use existing folder"
+                  : target
+                    ? gt`Clone to ${{ machine: target.label }}`
+                    : gt`Clone to machine`}
             </Button>
           </DialogFooter>
         </form>

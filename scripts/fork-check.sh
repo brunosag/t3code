@@ -71,6 +71,8 @@ fi
 
 vp test run "${test_scope[@]}" \
   apps/server/src/provider/ProviderRegistry.test.ts \
+  apps/server/src/project/ProjectCloneTracker.test.ts \
+  apps/server/src/sourceControl/SourceControlRepositoryService.test.ts \
   apps/server/src/textGeneration/CodexTextGeneration.test.ts \
   packages/shared/src/model.test.ts \
   apps/server/src/orchestration-v2/ProviderSessionManager.test.ts \
