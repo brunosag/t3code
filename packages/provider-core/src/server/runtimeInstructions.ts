@@ -1,4 +1,5 @@
-import type { AgentFeedbackMode, DisabledAgentFeatures } from "@t3tools/contracts";
+import type { DisabledAgentFeatures } from "@t3tools/contracts/agentFeatures";
+import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 
 import type { ProviderAdapterRuntimePolicy } from "./ProviderAdapter.ts";
 

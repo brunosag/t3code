@@ -1,11 +1,11 @@
 import type {
   ResetPlan,
   ResetPlanKind,
-  ResetPlanOffer,
   ResetPlans,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerUsageLimits";
+import type { ResetPlanOffer } from "@t3tools/contracts/usagePage";
 
 import { lastOffScheduleRefill } from "./usageLimitRunway.ts";
 

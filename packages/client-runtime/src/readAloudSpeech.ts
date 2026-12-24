@@ -1,4 +1,8 @@
-import { SpeechSynthesisError, type SpeechSynthesisEvent, WS_METHODS } from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import {
+  SpeechSynthesisError,
+  type SpeechSynthesisEvent,
+} from "@t3tools/contracts/speechSynthesis";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

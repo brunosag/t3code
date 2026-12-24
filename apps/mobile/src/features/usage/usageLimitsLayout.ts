@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { orderedProviders } from "@t3tools/client-runtime/usage-limit-controls";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { UsageLimitsLayout } from "../../persistence/mobile-preferences";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";

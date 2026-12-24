@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { READ_ALOUD_SPEEDS } from "@t3tools/client-runtime/read-aloud-controller";
-import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 
 import { getClientSettings } from "~/hooks/useSettings";
 import { shortcutLabelForCommand } from "~/keybindings";

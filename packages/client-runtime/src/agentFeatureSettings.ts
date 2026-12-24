@@ -2,7 +2,7 @@
  * Settings → T3 tools, shared by web and mobile: how the switchable agent features are grouped and
  * named, and how a switch edits the `disabledAgentFeatures` list of each selected machine.
  */
-import { AGENT_FEATURES, type AgentFeature } from "@t3tools/contracts";
+import { AGENT_FEATURES, type AgentFeature } from "@t3tools/contracts/agentFeatures";
 import { msg, type Msg } from "gt-i18n";
 
 export interface AgentFeatureCopy {

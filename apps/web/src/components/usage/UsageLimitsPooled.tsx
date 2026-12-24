@@ -54,7 +54,8 @@ import {
 } from "@t3tools/shared/usageLimitsCopy";
 import { limitRunway } from "@t3tools/shared/usageLimitRunway";
 import { buildUsagePage, toUsagePageProviderInput } from "@t3tools/shared/usagePage";
-import { ProviderDriverKind, type UsageProviderKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import {
   AlertTriangleIcon,
   ArrowDownIcon,

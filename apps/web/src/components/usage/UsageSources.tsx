@@ -1,4 +1,4 @@
-import type { UsageSubscription } from "@t3tools/contracts";
+import type { UsageSubscription } from "@t3tools/contracts/usage";
 import { formatCount, formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon, FolderIcon, MessagesSquareIcon } from "lucide-react";

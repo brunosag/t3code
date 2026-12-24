@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ModelCapabilities,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import type { ModelCapabilities } from "@t3tools/contracts/model";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 
 import {
   applyClaudePromptEffortPrefix,

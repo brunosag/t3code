@@ -1,9 +1,10 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { ReadAloudController } from "@t3tools/client-runtime/read-aloud-controller";
 import { environmentSpeechGenerator } from "@t3tools/client-runtime/read-aloud-speech";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Effect from "effect/Effect";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createAudioPlayer } from "expo-audio";
 import { Directory, File, Paths } from "expo-file-system";
 import { Platform } from "react-native";

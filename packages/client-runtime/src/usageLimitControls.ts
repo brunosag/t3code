@@ -1,4 +1,4 @@
-import type { UsageLimitSourceConfig } from "@t3tools/contracts";
+import type { UsageLimitSourceConfig } from "@t3tools/contracts/settings";
 import {
   type BankedReset,
   bankedResets,

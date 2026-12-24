@@ -1,6 +1,7 @@
 // fork: the Android app registers its FCM token with every server it connects to, and each
 // server sends the agent activity pushes upstream's T3 Connect relay would have sent.
-import type { EnvironmentId, MobilePushDeviceRegistration } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MobilePushDeviceRegistration } from "@t3tools/contracts/mobilePush";
 
 /** The account servers name in their pushes; the native handler drops any other. */
 export const SERVER_PUSH_USER_ID = "t3-local";

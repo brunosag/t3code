@@ -1,12 +1,12 @@
-import {
-  type ColabUsageSnapshot,
-  type ElevenLabsCreditsSnapshot,
-  type GoogleCloudCreditsSnapshot,
-  ProviderDriverKind,
-  type ResetPlans,
-  type UsagePageExtraEnvironment,
-  type UsagePageProviderInput,
-} from "@t3tools/contracts";
+import type { ColabUsageSnapshot } from "@t3tools/contracts/colabUsage";
+import type { ElevenLabsCreditsSnapshot } from "@t3tools/contracts/elevenLabsCredits";
+import type { GoogleCloudCreditsSnapshot } from "@t3tools/contracts/googleCloudCredits";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ResetPlans } from "@t3tools/contracts/providerUsageLimits";
+import type {
+  UsagePageExtraEnvironment,
+  UsagePageProviderInput,
+} from "@t3tools/contracts/usagePage";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

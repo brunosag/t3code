@@ -1,4 +1,5 @@
-import type { EnvironmentId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useGT } from "gt-react";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import type { KeyboardEvent } from "react";

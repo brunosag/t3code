@@ -1,16 +1,15 @@
 // fork: the fork's Android app can't use T3 Connect, so this server pushes agent activity to the
 // devices that register with it, with the data upstream's relay sends (FcmDeliveries.process).
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
-  MobilePushError,
   type MobilePushDeviceRegistration,
+  MobilePushError,
   type MobilePushRegistrationResult,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/mobilePush";
 import {
-  RelayAgentAwarenessPreferences,
   type RelayAgentActivityAggregateState,
   type RelayAgentActivityState,
+  RelayAgentAwarenessPreferences,
 } from "@t3tools/contracts/relay";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";

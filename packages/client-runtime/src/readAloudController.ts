@@ -1,4 +1,5 @@
-import type { EnvironmentId, ReadAloudModel, ReadAloudVoice } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ReadAloudModel, ReadAloudVoice } from "@t3tools/contracts/settings";
 
 export interface SpeechRequest {
   /** The environment whose host generates the speech, normally the thread's own. */

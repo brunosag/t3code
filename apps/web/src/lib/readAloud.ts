@@ -1,7 +1,7 @@
 import { ReadAloudController } from "@t3tools/client-runtime/read-aloud-controller";
 import { environmentSpeechGenerator } from "@t3tools/client-runtime/read-aloud-speech";
 import * as Effect from "effect/Effect";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";

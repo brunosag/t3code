@@ -1,7 +1,7 @@
 import type { LimitRunway, RunwayPoint } from "@t3tools/shared/usageLimitRunway";
 import type { LimitPoolWindow } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
-import type { TimestampFormat } from "@t3tools/contracts";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { RotateCwIcon, TicketIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 

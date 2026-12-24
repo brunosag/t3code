@@ -8,21 +8,21 @@ import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import {
-  CloudSpeechError,
   EnvironmentInternalError,
   EnvironmentRequestInvalidError,
+} from "@t3tools/contracts/environmentHttp";
+import type { SettingsSecretValue } from "@t3tools/contracts/settingsSecretValue";
+import {
+  CloudSpeechError,
+  type CloudSpeechModelId,
+  type CloudSpeechProvider,
+  type EnvironmentSpeechModelDownload,
   SPEECH_STREAM_PATH,
-} from "@t3tools/contracts";
-import type {
-  CloudSpeechModelId,
-  CloudSpeechProvider,
-  EnvironmentSpeechModelDownload,
-  SettingsSecretValue,
-  SpeechAcceleration,
-  SpeechModelUnloadTimeout,
-  SpeechTranscriptionOptions,
-  SpeechPostProcessingOptions,
-} from "@t3tools/contracts";
+  type SpeechAcceleration,
+  type SpeechModelUnloadTimeout,
+  type SpeechPostProcessingOptions,
+  type SpeechTranscriptionOptions,
+} from "@t3tools/contracts/speech";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import type { PreparedConnection } from "../connection/model.ts";

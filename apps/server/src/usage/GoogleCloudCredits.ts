@@ -1,6 +1,6 @@
 import * as NodeOS from "node:os";
 
-import { GoogleCloudCreditsSnapshot } from "@t3tools/contracts";
+import { GoogleCloudCreditsSnapshot } from "@t3tools/contracts/googleCloudCredits";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

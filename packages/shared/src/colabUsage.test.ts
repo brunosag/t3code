@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { ColabUsageReading, ColabUsageSnapshot } from "@t3tools/contracts";
+import type { ColabUsageReading, ColabUsageSnapshot } from "@t3tools/contracts/colabUsage";
 import * as DateTime from "effect/DateTime";
 
 import {

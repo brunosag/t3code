@@ -2,10 +2,12 @@ import type {
   ProviderInstanceConfig,
   ProviderInstanceId,
   ProviderInstanceMutation,
+} from "@t3tools/contracts/providerInstance";
+import type {
   ServerSettings,
   ServerSettingsPatch,
   UsageLimitSourceConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import * as Equal from "effect/Equal";
 
 // Paths, setup and credentials differ per machine, and secrets reach clients redacted.

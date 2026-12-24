@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import type { ReadAloudModel, ReadAloudVoice, SpeechSynthesisEvent } from "@t3tools/contracts";
+import type { ReadAloudModel, ReadAloudVoice } from "@t3tools/contracts/settings";
+import type { SpeechSynthesisEvent } from "@t3tools/contracts/speechSynthesis";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

@@ -1,4 +1,4 @@
-import { AGENT_FEATURES, type AgentFeature } from "@t3tools/contracts";
+import { AGENT_FEATURES, type AgentFeature } from "@t3tools/contracts/agentFeatures";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

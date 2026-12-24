@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ColabUsageSnapshot, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ColabUsageSnapshot } from "@t3tools/contracts/colabUsage";
 import {
   analyzeColabUsage,
   type ColabAnalysis,

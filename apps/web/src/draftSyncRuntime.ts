@@ -1,9 +1,6 @@
-import {
-  AuthOrchestrationOperateScope,
-  EnvironmentId,
-  ThreadId,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -11,7 +8,8 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { AsyncResult, type AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { resolveAssetUrl } from "./assets/assetUrls";
 import { beforeComposerDraftsEnvironmentClears } from "./composerDraftStore";

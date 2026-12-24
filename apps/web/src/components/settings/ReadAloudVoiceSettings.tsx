@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { PlayIcon, SquareIcon, XIcon } from "lucide-react";
-import { DEFAULT_UNIFIED_SETTINGS, isGeminiVoice } from "@t3tools/contracts";
+import { DEFAULT_UNIFIED_SETTINGS, isGeminiVoice } from "@t3tools/contracts/settings";
 
 import { readAloud } from "~/lib/readAloud";
 import { usePrimaryEnvironmentId } from "~/state/environments";

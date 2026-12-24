@@ -1,12 +1,10 @@
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
   type SharedDraft,
   type SharedDraftContent,
   sharedThreadDraftId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sharedDraft";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { DraftId, useComposerDraftStore } from "./composerDraftStore";

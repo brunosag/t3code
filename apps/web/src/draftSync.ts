@@ -1,16 +1,15 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
-  sharedThreadDraftId,
-  type ChatAttachment,
-  type EnvironmentId,
-  type ModelSelection,
   type SharedDraft,
   type SharedDraftAttachment,
   type SharedDraftBase,
   type SharedDraftContent,
   type SharedDraftRemoveInput,
   type SharedDraftSaveInput,
-  type ThreadId,
-} from "@t3tools/contracts";
+  sharedThreadDraftId,
+} from "@t3tools/contracts/sharedDraft";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { SharedDraftsState } from "@t3tools/client-runtime/state/shared-drafts";
 

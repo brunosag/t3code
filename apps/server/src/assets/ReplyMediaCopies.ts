@@ -7,7 +7,7 @@ import { chatMarkdownImageSources } from "@t3tools/shared/markdownPipeline";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { isNetworkPath } from "@t3tools/shared/path";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

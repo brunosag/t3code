@@ -1,16 +1,14 @@
 import * as NodeOS from "node:os";
 
+import { DEFAULT_READ_ALOUD_MODEL, type ReadAloudModel } from "@t3tools/contracts/settings";
+import { isSecretReference } from "@t3tools/contracts/settingsSecretValue";
+import { CloudSpeechApiKey, type SpeechCustomWords } from "@t3tools/contracts/speech";
 import {
-  CloudSpeechApiKey,
-  DEFAULT_READ_ALOUD_MODEL,
-  isSecretReference,
-  type ReadAloudModel,
   SharedVoice,
-  type SpeechCustomWords,
   VoiceDictionaryEntry,
   type VoiceSettings,
   type VoiceSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/speechSynthesis";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -22,7 +20,10 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ServerSettings from "../serverSettings.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";

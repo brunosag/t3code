@@ -1,4 +1,7 @@
-import type { GoogleCloudCredit, GoogleCloudCreditsSnapshot } from "@t3tools/contracts";
+import type {
+  GoogleCloudCredit,
+  GoogleCloudCreditsSnapshot,
+} from "@t3tools/contracts/googleCloudCredits";
 import { type PaceStanding, paceStanding } from "@t3tools/client-runtime/usage-limit-controls";
 
 const DAY = 86_400_000;

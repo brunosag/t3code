@@ -7,7 +7,7 @@ import {
   type SharedDraftRemoveInput,
   type SharedDraftRemoveResult,
   type SharedDraftSaveInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sharedDraft";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";

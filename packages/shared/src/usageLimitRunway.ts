@@ -1,4 +1,4 @@
-import type { ServerProviderUsageWindow } from "@t3tools/contracts";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
 
 import type { LimitWindow } from "./resetPlan.ts";
 import type { LimitPace } from "./usageLimits.ts";

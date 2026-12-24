@@ -1,4 +1,8 @@
-import type { ColabUsageConfig, ColabUsageReading, ColabUsageSnapshot } from "@t3tools/contracts";
+import type {
+  ColabUsageConfig,
+  ColabUsageReading,
+  ColabUsageSnapshot,
+} from "@t3tools/contracts/colabUsage";
 import * as DateTime from "effect/DateTime";
 
 const HOUR = 3_600_000;

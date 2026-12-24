@@ -1,6 +1,7 @@
 import { speechInputFromMarkdown } from "@t3tools/client-runtime/read-aloud";
-import { DEFAULT_UNIFIED_SETTINGS, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { memo, useSyncExternalStore } from "react";
 import { Pressable, type ColorValue } from "react-native";
 

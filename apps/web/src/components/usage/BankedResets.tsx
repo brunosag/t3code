@@ -1,9 +1,7 @@
-import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type ResetPlanKind,
-  type ResetPlanOffer,
-} from "@t3tools/contracts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ResetPlanKind } from "@t3tools/contracts/providerUsageLimits";
+import type { ResetPlanOffer } from "@t3tools/contracts/usagePage";
 import { resetPlanOffer } from "@t3tools/shared/resetPlan";
 import {
   type BankedReset,

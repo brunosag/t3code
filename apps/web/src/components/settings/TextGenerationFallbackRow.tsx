@@ -58,7 +58,11 @@ export function TextGenerationFallbackRow() {
     selection.instanceId,
     selection.model,
   );
-  const modelDisabledReason = useScopedModelDisabledReason(settings, entries, true);
+  const modelDisabledReason = useScopedModelDisabledReason(
+    "textGenerationFallbackModelSelection",
+    settings,
+    entries,
+  );
   const setModel = (next: ReturnType<typeof createModelSelection>) => {
     const reason = modelDisabledReason(next.instanceId, next.model);
     if (reason) {

@@ -1,11 +1,11 @@
 // logind ignores sleep locks on lid close unless handle-lid-switch is also inhibited.
 // Other platforms use a no-op layer.
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadShell,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   isBackgroundTurnItem,

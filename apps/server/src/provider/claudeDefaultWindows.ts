@@ -1,4 +1,4 @@
-import type { ClaudeSettings } from "@t3tools/contracts";
+import type { ClaudeSettings } from "@t3tools/contracts/settings";
 import {
   providerProbeEnvironment,
   spawnAndCollect,
@@ -14,7 +14,7 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { ChildProcess } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
 
 import { makeClaudeEnvironment } from "./Drivers/ClaudeHome.ts";
 import { readClaudeSettingsEnv } from "./Drivers/ClaudeSkills.ts";

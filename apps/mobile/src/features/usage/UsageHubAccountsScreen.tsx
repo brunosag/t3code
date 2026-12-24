@@ -12,7 +12,8 @@ import {
   routeByResetHubs,
   withHubLabel,
 } from "@t3tools/client-runtime/usage-limit-controls";
-import { EnvironmentId, ProviderDriverKind } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { type LimitAccount, type LimitPool, limitRoutingKey } from "@t3tools/shared/usageLimits";
 import { useState } from "react";
 import { TextInput, View } from "react-native";

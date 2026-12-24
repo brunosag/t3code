@@ -1,10 +1,9 @@
+import { DEFAULT_READ_ALOUD_MODEL, isGeminiVoice } from "@t3tools/contracts/settings";
 import {
-  DEFAULT_READ_ALOUD_MODEL,
-  isGeminiVoice,
   SpeechSynthesisError,
   type SpeechSynthesisEvent,
   type SpeechSynthesisInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/speechSynthesis";
 import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

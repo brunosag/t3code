@@ -1,4 +1,5 @@
-import { EnvironmentId, type UsageItem } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UsageItem } from "@t3tools/contracts/usage";
 import { describe, expect, it } from "vite-plus/test";
 
 import { groupSources, type SourceItem } from "./usageSources";

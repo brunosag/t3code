@@ -1,11 +1,10 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
-  type UnifiedSettings,
   USAGE_ACCOUNT_IMAGE_MAX_LENGTH,
   type UsageLimitSourceAccount,
   type UsageLimitSourceAccountProfile,
-  type UsageLimitSourceConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerUsageLimits";
+import type { UnifiedSettings, UsageLimitSourceConfig } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 import { withHubLabel } from "@t3tools/client-runtime/usage-limit-controls";
 import { T, useGT, Var } from "gt-react";

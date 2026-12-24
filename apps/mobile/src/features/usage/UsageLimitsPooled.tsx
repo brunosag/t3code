@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, type UsageProviderKind } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { environmentIdsKey } from "@t3tools/client-runtime/state/usage";
 import {

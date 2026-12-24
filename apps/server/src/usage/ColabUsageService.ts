@@ -2,11 +2,11 @@ import * as NodeOS from "node:os";
 
 import {
   ColabUsageConfig,
-  ColabUsageReading,
   type ColabUsageGetInput,
+  ColabUsageReading,
   type ColabUsageSnapshot,
   type ColabUsageUpdateConfigInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/colabUsage";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
@@ -18,7 +18,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";

@@ -2,13 +2,11 @@
 // server sends the agent activity pushes upstream's T3 Connect relay would have sent.
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Platform } from "react-native";
-import {
-  type EnvironmentId,
-  type MobilePushDeviceRegistration,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { MobilePushDeviceRegistration } from "@t3tools/contracts/mobilePush";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   createEnvironmentRpcCommand,
   runAtomCommand,

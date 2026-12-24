@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, GoogleCloudCreditsSnapshot } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { GoogleCloudCreditsSnapshot } from "@t3tools/contracts/googleCloudCredits";
 import { paceStandingLabel, paceStretchLabel } from "@t3tools/client-runtime/usage-limit-controls";
 import { latestReading } from "@t3tools/shared/usagePage";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";

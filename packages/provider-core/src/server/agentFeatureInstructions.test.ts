@@ -1,5 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { AGENT_FEATURES, AGENT_TOOL_FEATURES, type AgentFeature } from "@t3tools/contracts";
+import {
+  AGENT_FEATURES,
+  AGENT_TOOL_FEATURES,
+  type AgentFeature,
+} from "@t3tools/contracts/agentFeatures";
 
 import {
   t3AcpPromptWithInstructions,

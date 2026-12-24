@@ -9,8 +9,8 @@ import {
   type PhononVoice,
   type ReadAloudModel,
   type ReadAloudVoice,
-  type SharedVoice,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import type { SharedVoice } from "@t3tools/contracts/speechSynthesis";
 
 interface SpeechNode {
   readonly type: string;

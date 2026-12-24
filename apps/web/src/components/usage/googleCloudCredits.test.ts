@@ -1,4 +1,4 @@
-import type { GoogleCloudCreditsSnapshot } from "@t3tools/contracts";
+import type { GoogleCloudCreditsSnapshot } from "@t3tools/contracts/googleCloudCredits";
 import { describe, expect, it } from "vite-plus/test";
 
 import { googleCloudCreditsView } from "./googleCloudCredits";

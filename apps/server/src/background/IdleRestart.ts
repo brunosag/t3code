@@ -1,6 +1,6 @@
 // Switches the service to a version installed with `t3 service install --defer-restart` once agent
 // work is idle, so a deploy does not cut off running turns, subagents and their processes.
-import { AGENT_WORK_MARKER_FILE } from "@t3tools/contracts";
+import { AGENT_WORK_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";

@@ -1,5 +1,5 @@
 import { READ_ALOUD_SPEEDS } from "@t3tools/client-runtime/read-aloud-controller";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 

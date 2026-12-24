@@ -1,15 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   CheckpointId,
-  IDLE_COMPACTION_TEXT,
   CheckpointScopeId,
   CommandId,
   EventId,
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -17,9 +14,13 @@ import {
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  IDLE_COMPACTION_TEXT,
   type OrchestrationV2DomainEvent,
-  type ScheduledTask,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -359,6 +360,7 @@ describe("idleCompactionWindow", () => {
       runId,
       startMs: NOW_MS + 58 * MINUTE_MS,
       endMs: NOW_MS + 60 * MINUTE_MS,
+      hasNativeBackgroundWork: false,
     });
     expect(idleCompactionWindow(settled(99_999, true), NOW_MS)).toBeNull();
     expect(idleCompactionWindow(settled(250_000, false), NOW_MS)).toBeNull();
@@ -378,7 +380,7 @@ describe("idleCompactionWindow", () => {
     expect(idleCompactionWindow(snoozed(-MINUTE_MS), NOW_MS)).toBeNull();
   });
 
-  it("waits for Claude's own background subagents but not for T3 delegates", () => {
+  it("leaves Claude's own background subagents to the live session, never T3 delegates", () => {
     const withSubagent = (origin: "provider_native" | "app_owned") => {
       const value = records({ cacheExpiresInMs: 60 * MINUTE_MS });
       value.turnItems = [
@@ -409,11 +411,14 @@ describe("idleCompactionWindow", () => {
       ];
       return value;
     };
-    expect(idleCompactionWindow(withSubagent("provider_native"), NOW_MS)).toBeNull();
+    const window = { runId, startMs: NOW_MS + 58 * MINUTE_MS, endMs: NOW_MS + 60 * MINUTE_MS };
+    expect(idleCompactionWindow(withSubagent("provider_native"), NOW_MS)).toEqual({
+      ...window,
+      hasNativeBackgroundWork: true,
+    });
     expect(idleCompactionWindow(withSubagent("app_owned"), NOW_MS)).toEqual({
-      runId,
-      startMs: NOW_MS + 58 * MINUTE_MS,
-      endMs: NOW_MS + 60 * MINUTE_MS,
+      ...window,
+      hasNativeBackgroundWork: false,
     });
   });
 });

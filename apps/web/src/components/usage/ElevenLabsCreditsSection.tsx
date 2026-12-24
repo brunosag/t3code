@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ElevenLabsCreditsSnapshot, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ElevenLabsCreditsSnapshot } from "@t3tools/contracts/elevenLabsCredits";
 import { buildElevenLabsRow, latestReading } from "@t3tools/shared/usagePage";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 

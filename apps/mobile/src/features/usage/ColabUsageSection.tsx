@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ColabUsageSnapshot, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ColabUsageSnapshot } from "@t3tools/contracts/colabUsage";
 import { environmentIdsKey } from "@t3tools/client-runtime/state/usage";
 import {
   analyzeColabUsage,
@@ -13,7 +14,8 @@ import {
 } from "@t3tools/shared/colabUsage";
 import { paceStandingLabel, paceStretchLabel } from "@t3tools/client-runtime/usage-limit-controls";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { G, Line, Path, Polygon, Polyline, Rect, Svg } from "react-native-svg";
