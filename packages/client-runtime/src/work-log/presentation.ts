@@ -682,13 +682,6 @@ function viewedImagePathOf(entry: WorkLogPresentationEntry): string | null {
   );
 }
 
-/** Distinct images the agent opened across a tool group, in viewing order. */
-export function workEntriesViewedImagePaths(
-  entries: ReadonlyArray<WorkLogPresentationEntry>,
-): string[] {
-  return workEntriesViewedImages(entries).flatMap(({ path, pending }) => (pending ? [] : path));
-}
-
 export interface ViewedImage {
   readonly path: string;
   /** Only running Reads opened it, so its file may not exist yet; show a placeholder, not a request. */
@@ -696,7 +689,7 @@ export interface ViewedImage {
   readonly dimensions?: AssetImageDimensions;
 }
 
-/** {@link workEntriesViewedImagePaths}, plus the images a running Read is opening. */
+/** Distinct images the agent opened across a tool group, in viewing order. */
 export function workEntriesViewedImages(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
 ): ViewedImage[] {
@@ -747,7 +740,7 @@ export function resolveViewedImageAsset(
   return { resource: media.resource, alt: media.name, srcFragment: media.srcFragment };
 }
 
-function toolGroupEntryFiles(
+export function toolGroupEntryFiles(
   action: "edit" | "read",
   entry: WorkLogPresentationEntry,
 ): ReadonlyArray<string> {

@@ -19,6 +19,7 @@ import {
 } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as Predicate from "effect/Predicate";
 import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@t3tools/shared/mcpApp";
+import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import {
   commandIndicatesFailure,
   compactDynamicToolOutput,
@@ -509,11 +510,19 @@ function projectTurnItemForWireBase(item: OrchestrationV2TurnItem): Orchestratio
     case "dynamic_tool": {
       const { output: rawOutput, ...projected } = item;
       const output = compactDynamicToolOutput(rawOutput, item.toolName);
+      // A viewedImagePath previews the file itself, so clients never ask for the output's copy.
+      const outputImageIndexes =
+        viewedImagePreviewPath(item.viewedImagePath) === undefined
+          ? toolOutputImages(rawOutput).flatMap((image, index) =>
+              image.data === undefined ? [] : index,
+            )
+          : [];
       return {
         ...projected,
         input: summarizeDynamicValue(item.input),
         ...(output === undefined ? {} : { output }),
         ...(hasDynamicValue(rawOutput) || item.outputExpired ? { outputOmitted: true } : {}),
+        ...(outputImageIndexes.length > 0 ? { outputImageIndexes } : {}),
       };
     }
     default:

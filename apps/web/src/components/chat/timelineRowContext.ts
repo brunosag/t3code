@@ -134,9 +134,9 @@ export interface WorkGroupViewState {
   expandedEntries: Set<string>;
 }
 
-/** One image the group's agent viewed; `item` is null until its URL resolves. */
+/** One image the group's agent viewed, by its `SeenMedia` key; `item` is null until its URL resolves. */
 export interface WorkGroupViewedImage {
-  readonly path: string;
+  readonly key: string;
   readonly item: ExpandedImageItem | null;
 }
 

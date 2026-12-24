@@ -55,7 +55,7 @@ import {
   type PendingApproval,
   deriveTimelineEntriesFromVisibleTurnItems,
 } from "../../session-logic";
-import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
+import { SeenMediaTimelineRow } from "./SeenMediaTimelineRow";
 import { thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
 import { TimelineRowCtx } from "./timelineRowContext";
@@ -2082,12 +2082,14 @@ describe("MessagesTimeline attachments", () => {
           } as never
         }
       >
-        <ViewedImagesTimelineRow
+        <SeenMediaTimelineRow
           row={{
-            kind: "viewed-images",
+            kind: "seen-media",
             id: "viewed",
             createdAt: CREATED_AT,
-            images: ["/repo/first.png", "/repo/second.png", "/repo/third.png"].map((path) => ({
+            media: ["/repo/first.png", "/repo/second.png", "/repo/third.png"].map((path) => ({
+              key: path,
+              kind: "image" as const,
               path,
               pending: false,
             })),

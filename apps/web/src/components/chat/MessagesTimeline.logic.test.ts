@@ -1237,9 +1237,9 @@ describe("deriveMessagesTimelineRows", () => {
     ]);
   });
 
-  it("shows images the agent viewed outside their collapsed tool group", () => {
-    const threadId = ThreadId.make("viewed-images-thread");
-    const runId = RunId.make("viewed-images-run");
+  it("shows what the agent saw and heard outside its collapsed tool group", () => {
+    const threadId = ThreadId.make("seen-media-thread");
+    const runId = RunId.make("seen-media-run");
     const at = (second: number) =>
       DateTime.makeUnsafe(new Date(Date.UTC(2026, 10, 4, 12, 0, second)).toISOString());
     const base = (id: string, ordinal: number) => ({
@@ -1289,17 +1289,28 @@ describe("deriveMessagesTimelineRows", () => {
         read("read-notes", 2, "/repo/docs/notes.md"),
         read("read-missing", 3, "/repo/docs/missing.png", "failed"),
         read("read-sidebar-again", 4, "/repo/docs/sidebar.png"),
-        read("read-topbar", 5, "/repo/docs/topbar.png"),
+        {
+          ...base("screenshot", 5),
+          type: "dynamic_tool" as const,
+          toolName: "mcp__browser__screenshot",
+          input: {},
+          outputOmitted: true,
+          outputImageIndexes: [0, 2],
+        },
+        read("read-topbar", 6, "/repo/docs/topbar.png"),
+        read("read-demo", 7, "/repo/docs/demo.mp4"),
+        read("read-missing-demo", 8, "/repo/docs/missing.mp4", "failed"),
+        read("read-voice", 9, "/repo/docs/voice.mp3"),
         settled
           ? {
-              ...base("answer", 6),
+              ...base("answer", 10),
               type: "assistant_message" as const,
               messageId: MessageId.make("answer"),
               text: "Here are both layouts",
               streaming: false,
             }
           : {
-              ...base("ask-again", 6),
+              ...base("ask-again", 10),
               status: "waiting" as const,
               completedAt: null,
               type: "user_input_request" as const,
@@ -1313,7 +1324,7 @@ describe("deriveMessagesTimelineRows", () => {
         sourceItemId: item.id,
         item,
       }));
-    const viewedImages = (settled: boolean, expandedRunIds?: ReadonlySet<RunId>) => {
+    const seenMedia = (settled: boolean, expandedRunIds?: ReadonlySet<RunId>) => {
       const rows = deriveMessagesTimelineRows({
         timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
           visibleTurnItems: items(settled),
@@ -1333,17 +1344,24 @@ describe("deriveMessagesTimelineRows", () => {
         supportsConversationRollback: false,
       });
       return rows.flatMap((row, index) =>
-        row.kind === "viewed-images"
-          ? [{ after: rows[index - 1]?.kind, paths: row.images.map(({ path }) => path) }]
+        row.kind === "seen-media"
+          ? [{ after: rows[index - 1]?.kind, media: row.media.map(({ kind, key }) => [kind, key]) }]
           : [],
       );
     };
-    const paths = ["/repo/docs/sidebar.png", "/repo/docs/topbar.png"];
+    const media = [
+      ["image", "/repo/docs/sidebar.png"],
+      ["tool-image", "screenshot:0"],
+      ["tool-image", "screenshot:2"],
+      ["image", "/repo/docs/topbar.png"],
+      ["video", "/repo/docs/demo.mp4"],
+      ["audio", "/repo/docs/voice.mp3"],
+    ];
 
-    expect(viewedImages(false)).toEqual([{ after: "work-live", paths }]);
-    // A settled turn's fold keeps hiding its work, images included, until it is opened.
-    expect(viewedImages(true)).toEqual([]);
-    expect(viewedImages(true, new Set([runId]))).toEqual([{ after: "work-toggle", paths }]);
+    expect(seenMedia(false)).toEqual([{ after: "work-live", media }]);
+    // A settled turn's fold keeps hiding its work, media included, until it is opened.
+    expect(seenMedia(true)).toEqual([]);
+    expect(seenMedia(true, new Set([runId]))).toEqual([{ after: "work-toggle", media }]);
   });
 
   it("reuses one activity row for initial thinking and the latest tool", () => {

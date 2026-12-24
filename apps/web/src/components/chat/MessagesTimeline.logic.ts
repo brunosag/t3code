@@ -45,13 +45,12 @@ import {
   toolGroupSummaryKind,
   contextCompactionTokenCounts,
   latestRunningWork,
-  workEntriesViewedImages,
   type ToolGroupSummaryKind,
-  type ViewedImage,
   liveThoughtLine,
   workEntryHiddenByToolCallVisibility,
   workEntryIsFoldableTrailingActivity,
 } from "@t3tools/client-runtime/work-log/presentation";
+import { workEntriesSeenMedia, type SeenMedia } from "@t3tools/client-runtime/work-log/seen-media";
 import {
   deriveRevertTurnCountByUserMessageId,
   isStreamingMessageTextUpdate,
@@ -662,10 +661,10 @@ type MessagesTimelineRowContent =
     }
   | {
       /** Images the agent opened in the tool group above, kept visible while the group is collapsed. */
-      kind: "viewed-images";
+      kind: "seen-media";
       id: string;
       createdAt: string;
-      images: ReadonlyArray<ViewedImage>;
+      media: ReadonlyArray<SeenMedia>;
     }
   | {
       kind: "turn-fold";
@@ -803,15 +802,15 @@ function expandedWorkGroupRow(
   };
 }
 
-function viewedImagesRows(
+function seenMediaRows(
   groupId: string,
   createdAt: string,
   groupedEntries: ReadonlyArray<WorkLogEntry>,
-): Array<Extract<MessagesTimelineRow, { kind: "viewed-images" }>> {
-  const images = workEntriesViewedImages(groupedEntries);
-  return images.length === 0
+): Array<Extract<MessagesTimelineRow, { kind: "seen-media" }>> {
+  const media = workEntriesSeenMedia(groupedEntries);
+  return media.length === 0
     ? []
-    : [{ kind: "viewed-images", id: `${groupId}:viewed-images`, createdAt, images }];
+    : [{ kind: "seen-media", id: `${groupId}:seen-media`, createdAt, media }];
 }
 
 export function resolveAssistantMessageCopyState({
@@ -2400,7 +2399,7 @@ export function deriveMessagesTimelineRows(
       );
     }
     nextRows.push(
-      ...viewedImagesRows(
+      ...seenMediaRows(
         activeWorkRow.groupId,
         activeWorkRow.createdAt,
         activeWorkRow.groupedEntries,
@@ -2720,7 +2719,7 @@ export function deriveMessagesTimelineRows(
           }
         }
         nextRows.push(
-          ...viewedImagesRows(
+          ...seenMediaRows(
             workGroupId(timelineEntry.id),
             timelineEntry.createdAt,
             visibleGroupedEntries,
@@ -2983,7 +2982,7 @@ export function deriveMessagesTimelineRows(
       if (expanded) {
         nextRows.push(expandedWorkGroupRow(groupId, failedGroupAnchor.createdAt, groupedEntries));
       }
-      nextRows.push(...viewedImagesRows(groupId, failedGroupAnchor.createdAt, groupedEntries));
+      nextRows.push(...seenMediaRows(groupId, failedGroupAnchor.createdAt, groupedEntries));
     } else {
       const waitingOn =
         unsettledRunId === null
@@ -3468,17 +3467,21 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "proposed-plan":
       return a.proposedPlan === (b as typeof a).proposedPlan;
 
-    case "viewed-images": {
+    case "seen-media": {
       const bv = b as typeof a;
       return (
         a.createdAt === bv.createdAt &&
-        a.images.length === bv.images.length &&
-        a.images.every(
-          (image, index) =>
-            image.path === bv.images[index]?.path &&
-            image.pending === bv.images[index]?.pending &&
-            image.dimensions === bv.images[index]?.dimensions,
-        )
+        a.media.length === bv.media.length &&
+        a.media.every((media, index) => {
+          const other = bv.media[index];
+          if (media.key !== other?.key || media.kind !== other.kind) return false;
+          return (
+            media.kind !== "image" ||
+            (other.kind === "image" &&
+              media.pending === other.pending &&
+              media.dimensions === other.dimensions)
+          );
+        })
       );
     }
 

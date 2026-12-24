@@ -10,8 +10,9 @@ import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import {
   liveThoughtLine,
   resolveViewedImageAsset,
-  workEntriesViewedImagePaths,
+  type ViewedImageAsset,
 } from "@t3tools/client-runtime/work-log/presentation";
+import { workEntriesSeenMedia, type ToolImage } from "@t3tools/client-runtime/work-log/seen-media";
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
 import { useAssetUrls } from "~/assets/assetUrls";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -137,6 +138,13 @@ const groupedWorkEntryHeight = 28;
 const workGroupOverflowAllowance = 2 * groupedWorkEntryHeight;
 const workGroupOverflowAllowanceVar = "--work-group-overflow-allowance";
 
+interface ViewedGroupImage {
+  readonly key: string;
+  readonly asset: Pick<ViewedImageAsset, "alt" | "srcFragment"> & {
+    readonly resource: ViewedImageAsset["resource"] | ToolImage["resource"];
+  };
+}
+
 // The thumbnail strip below the group is its own virtualized row, so the gallery an expanded
 // entry opens is built from the same entries rather than from the strip's mounted images.
 function useWorkGroupViewedImages(
@@ -146,12 +154,17 @@ function useWorkGroupViewedImages(
   const gt = useGT();
   const fallbackName = gt({ context: "fallback name of an image without alt text" })`image`;
   const viewed = threadRef
-    ? workEntriesViewedImagePaths(groupedEntries).flatMap((path) => {
-        const asset = resolveViewedImageAsset(path, {
+    ? workEntriesSeenMedia(groupedEntries).flatMap((media): ViewedGroupImage[] => {
+        if (media.kind === "tool-image") {
+          const { key, resource } = media;
+          return [{ key, asset: { resource, alt: gt`Tool output image`, srcFragment: "" } }];
+        }
+        if (media.kind !== "image" || media.pending) return [];
+        const asset = resolveViewedImageAsset(media.path, {
           threadId: threadRef.threadId,
           workspaceRoot,
         });
-        return asset ? [{ path, asset }] : [];
+        return asset ? [{ key: media.key, asset }] : [];
       })
     : [];
   const environmentId = threadRef?.environmentId ?? activeThreadEnvironmentId;
@@ -159,13 +172,13 @@ function useWorkGroupViewedImages(
     environmentId,
     viewed.map(({ asset }) => asset.resource),
   );
-  return viewed.map(({ path, asset }, index) => {
+  return viewed.map(({ key, asset }, index) => {
     const url = urls[index];
-    if (!url) return { path, item: null };
+    if (!url) return { key, item: null };
     const src = url + asset.srcFragment;
     const name = asset.alt.trim() || fallbackName;
     return {
-      path,
+      key,
       item: {
         src,
         name,

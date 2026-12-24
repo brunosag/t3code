@@ -15,6 +15,7 @@ import {
   toolCallLines,
   turnItemDetailRevision,
   turnItemNeedsDetailFetch,
+  toolImageKey,
   turnItemOutputImages,
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
@@ -45,7 +46,8 @@ import {
 import { resolveExternalWebLinkHref } from "./externalLinkContextMenu";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { ShellCommandBlock } from "./ShellCommandBlock";
-import type { TurnItemSource } from "./timelineRowContext";
+import { workGroupImageGallery } from "./markdownImageGallery";
+import { WorkGroupViewCtx, type TurnItemSource } from "./timelineRowContext";
 import {
   fileChangeInspectorPaths,
   fileReadNotFoundText,
@@ -186,6 +188,8 @@ interface ToolOutputState {
 
 function ToolOutputImages(props: ToolOutputState) {
   const gt = useGT();
+  const groupImages = use(WorkGroupViewCtx)?.viewedImages;
+  const { onImageExpand } = props;
   return props.images.map((resource) => (
     <ChatMarkdownAssetImage
       key={resource.index}
@@ -193,7 +197,12 @@ function ToolOutputImages(props: ToolOutputState) {
       resource={resource}
       alt={gt`Tool output image`}
       maxHeightRem={16}
-      onImageExpand={props.onImageExpand}
+      onImageExpand={
+        onImageExpand && groupImages
+          ? (preview) =>
+              onImageExpand(workGroupImageGallery(groupImages, toolImageKey(resource), preview))
+          : onImageExpand
+      }
     />
   ));
 }

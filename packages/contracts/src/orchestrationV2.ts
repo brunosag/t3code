@@ -2503,6 +2503,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       output: Schema.optional(Schema.Unknown),
       /** Set on the wire when output was withheld; fetch it with getTurnItem. */
       outputOmitted: Schema.optional(Schema.Boolean),
+      /** The withheld output's images, each a `tool-output-image` asset at this index. */
+      outputImageIndexes: Schema.optional(Schema.Array(NonNegativeInt)),
       /** The result was deleted from history. Fetching the item does not return it. */
       outputExpired: Schema.optional(Schema.Literal(true)),
     }),

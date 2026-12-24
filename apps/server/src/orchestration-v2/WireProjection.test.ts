@@ -300,6 +300,21 @@ describe("orchestration V2 wire projection", () => {
     expect(Buffer.byteLength(JSON.stringify(escapedResult), "utf8")).toBeLessThanOrEqual(262_144);
   });
 
+  it("names the images a withheld output can serve", () => {
+    const image = { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" };
+    const output = [{ type: "text", text: "Saved" }, image, { ...image, data: undefined }, image];
+    expect(projectTurnItemForWire({ ...base, output })).toMatchObject({
+      outputOmitted: true,
+      outputImageIndexes: [0, 2],
+    });
+    for (const item of [
+      { ...base, output: "Saved" },
+      { ...base, output, viewedImagePath: "/repo/shot.png" },
+    ]) {
+      expect(projectTurnItemForWire(item)).not.toHaveProperty("outputImageIndexes");
+    }
+  });
+
   it("keeps failure evidence without retaining command output", () => {
     const item = {
       ...base,
