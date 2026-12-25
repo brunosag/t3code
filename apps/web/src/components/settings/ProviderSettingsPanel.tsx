@@ -126,11 +126,7 @@ import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSectio
 import { providerClients } from "./providerDriverMeta";
 import { useSearchableSetting } from "./settingsSearch";
 import { CompactIdleThreadsRow, DisableFastModeRow, DisableMaxEffortRow } from "./SettingsPanels";
-import {
-  backgroundActivityOverrideSettings,
-  durationToSeconds,
-  PROVIDER_HEALTH_INTERVAL_STEP_SECONDS,
-} from "./SettingsPanels.logic";
+import { durationToSeconds, PROVIDER_HEALTH_INTERVAL_STEP_SECONDS } from "./SettingsPanels.logic";
 import {
   PolicyTooltip,
   SettingResetButton,

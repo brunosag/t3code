@@ -177,12 +177,12 @@ export interface ThreadRightPanelState {
   proactivePullRequestsKey?: string;
 }
 
-export interface ThreadPanelVisibility {
+export type ThreadPanelVisibility = {
   /** The details toggle, shared by every thread. */
   inlineOpen: boolean;
   /** The thread whose details popover is open; it never follows a thread switch. */
   popoverThreadKey: string | null;
-}
+};
 
 interface RightPanelStoreState {
   byThreadKey: Record<string, ThreadRightPanelState>;

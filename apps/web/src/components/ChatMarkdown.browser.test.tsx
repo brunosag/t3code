@@ -1,5 +1,4 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type ReactElement } from "react";
 import { createPortal } from "react-dom";
