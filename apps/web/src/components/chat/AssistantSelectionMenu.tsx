@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
+import { MessagesSquareIcon, QuoteIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { use, type ComponentPropsWithRef, type MouseEventHandler, type Ref } from "react";
 import { HiddenThreadContext } from "./backgroundThread";
@@ -13,14 +13,12 @@ export function AssistantSelectionMenu({
   tooLong,
   onCite,
   onAskInSideChat,
-  onRead,
   dismiss,
 }: Pick<ComponentPropsWithRef<"div">, "ref" | "className" | "onBlur" | "onKeyUp"> & {
   citeButtonRef?: Ref<HTMLButtonElement>;
   tooLong: boolean;
   onCite: MouseEventHandler<HTMLButtonElement> | undefined;
   onAskInSideChat: (() => void) | undefined;
-  onRead?: (() => void) | undefined;
   dismiss: () => void;
 }) {
   const hiddenThread = use(HiddenThreadContext);
@@ -70,12 +68,6 @@ export function AssistantSelectionMenu({
         >
           <MessagesSquareIcon aria-hidden="true" />
           {gt`Ask in side chat`}
-        </Button>
-      ) : null}
-      {onRead ? (
-        <Button type="button" size="sm" variant="ghost" onClick={onRead}>
-          <Volume2Icon aria-hidden="true" />
-          {gt`Read from here`}
         </Button>
       ) : null}
     </div>
