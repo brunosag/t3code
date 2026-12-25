@@ -6,7 +6,7 @@ import type { KeyboardEvent } from "react";
 
 import { useEnvironmentModelPreferences } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
-import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
+import { providerModelKey, sortProviderModelItems } from "@t3tools/client-runtime/model-ordering";
 import {
   isProviderInstancePickerVisible,
   type ProviderInstanceEntry,
