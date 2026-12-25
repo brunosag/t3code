@@ -34,6 +34,12 @@ grep -qF 'data-slot="sidebar-peek-edge"' apps/web/src/components/ui/sidebar.tsx 
   exit 1
 }
 
+# Inline audio pills seek in place; MessagesTimeline.browser.test.tsx covers the behavior.
+[ "$(grep -cF '<AudioSeek' apps/web/src/components/files/AudioPreview.tsx)" = 2 ] || {
+  echo "fork-check: inline audio pills must keep seeking in place (AudioPreview.tsx)" >&2
+  exit 1
+}
+
 # Side chats keep a model of their own; ChatView.browser.test.tsx covers the behavior.
 grep -qF 'sideChatSelection: composesSideChat ? sideChatModel.selection : null' apps/web/src/components/chat/ChatComposer.tsx &&
   grep -qF 'modelSelection: sendCtx.selectedModelSelection' apps/web/src/components/chat/useComposerSend.ts || {

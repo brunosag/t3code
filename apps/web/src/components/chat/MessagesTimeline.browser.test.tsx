@@ -1962,6 +1962,10 @@ describe("MessagesTimeline attachments", () => {
           .direction,
       ).toBe("ltr");
       expect(progress.style.width).toBe("30%");
+      const seeked = vi.spyOn(audio, "currentTime", "set").mockImplementation(() => {});
+      await page.getByRole("slider", { name: "Recording playback position" }).fill("7");
+      expect(seeked).toHaveBeenLastCalledWith(7);
+      expect(onOpen).not.toHaveBeenCalled();
       await act(() => {
         duration.mockReturnValue(NaN);
         audio.dispatchEvent(new Event("durationchange"));

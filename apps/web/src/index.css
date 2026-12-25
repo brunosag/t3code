@@ -1322,6 +1322,38 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     }
   }
 
+  .audio-seek {
+    appearance: none;
+    background: transparent;
+  }
+
+  .audio-seek::-webkit-slider-runnable-track {
+    height: 100%;
+  }
+
+  .audio-seek::-webkit-slider-thumb {
+    appearance: none;
+    width: 2px;
+    height: 100%;
+    background: transparent;
+  }
+
+  .audio-seek::-moz-range-thumb {
+    width: 2px;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .audio-seek:is(:hover, :active, :focus-visible)::-webkit-slider-thumb {
+    background: currentColor;
+  }
+
+  .audio-seek:is(:hover, :active, :focus-visible)::-moz-range-thumb {
+    background: currentColor;
+  }
+
   .read-aloud-slider {
     --read-aloud-progress: 0%;
     --read-aloud-fill-offset: 0.3125rem;

@@ -108,6 +108,38 @@ function audioTime(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 }
 
+function AudioSeek(props: {
+  readonly total: number;
+  readonly position: number;
+  readonly disabled: boolean;
+  readonly onSeek: (seconds: number) => void;
+  readonly className?: string;
+}) {
+  const gt = useGT();
+  return (
+    <input
+      type="range"
+      dir="ltr"
+      aria-label={gt`Recording playback position`}
+      aria-valuetext={`${audioTime(props.position)} / ${audioTime(props.total)}`}
+      max={props.total}
+      step={0.01}
+      value={props.position}
+      disabled={props.disabled}
+      className={cn("audio-seek absolute inset-0 m-0 size-full cursor-pointer", props.className)}
+      onKeyDown={(event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const delta = event.key === "ArrowRight" ? 5 : event.key === "ArrowLeft" ? -5 : 0;
+        if (!delta) return;
+        event.preventDefault();
+        // Step from the shown position: a finished recording shows its start.
+        props.onSeek(Math.max(0, Math.min(props.total, props.position + delta)));
+      }}
+      onChange={(event) => props.onSeek(event.target.valueAsNumber)}
+    />
+  );
+}
+
 function AudioChip(props: AudioPreviewProps) {
   const gt = useGT();
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -146,6 +178,11 @@ function AudioChip(props: AudioPreviewProps) {
         if (!(error instanceof DOMException && error.name === "AbortError")) props.onError?.();
       });
     }
+  };
+  const seek = (seconds: number) => {
+    if (!audio.current) return;
+    audio.current.currentTime = seconds;
+    setElapsed(audio.current.currentTime);
   };
   const player =
     props.src && !props.failed ? (
@@ -239,44 +276,17 @@ function AudioChip(props: AudioPreviewProps) {
               }}
             />
           ))}
-          <input
-            type="range"
-            aria-label={gt`Recording playback position`}
-            max={total}
-            step={0.01}
-            value={position}
+          <AudioSeek
+            total={total}
+            position={position}
             disabled={!ready}
-            className="absolute inset-0 m-0 w-full cursor-pointer opacity-0"
-            onKeyDown={(event) => {
-              const player = audio.current;
-              if (!player || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
-                return;
-              const delta = event.key === "ArrowRight" ? 5 : event.key === "ArrowLeft" ? -5 : 0;
-              if (!delta) return;
-              event.preventDefault();
-              // Step from the shown position: a finished recording shows its start.
-              player.currentTime = Math.max(0, Math.min(total, position + delta));
-              setElapsed(player.currentTime);
-            }}
-            onChange={(event) => {
-              if (!audio.current) return;
-              audio.current.currentTime = event.target.valueAsNumber;
-              setElapsed(audio.current.currentTime);
-            }}
+            onSeek={seek}
+            className="opacity-0"
           />
         </span>
-        <button
-          type="button"
-          onClick={() => {
-            audio.current?.pause();
-            open?.();
-          }}
-          disabled={!open}
-          aria-label={gt`Audio preview`}
-          className="shrink-0 cursor-pointer rounded-sm text-xs tabular-nums"
-        >
+        <span className="shrink-0 text-xs tabular-nums">
           {props.failed ? gt`Unavailable` : audioTime(Math.max(1, Math.round(total - position)))}
-        </button>
+        </span>
         {remove && (
           <button
             type="button"
@@ -312,33 +322,34 @@ function AudioChip(props: AudioPreviewProps) {
       kind="file"
       {...(props.failed ? { state: "invalid" as const } : {})}
       {...(props.variant === "bubble" ? { shape: "bubble" as const } : {})}
-      className="relative isolate overflow-hidden"
+      dir="ltr"
+      className={cn(
+        "relative isolate overflow-hidden",
+        props.variant !== "bubble" && "min-w-56 rounded-full bg-current/8 px-2 py-0.5",
+      )}
       title={props.failed ? gt`Audio unavailable. Open the file or retry playback.` : props.name}
     >
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-y-0 left-0 -z-10 bg-(--context-chip-accent)/17"
+        className="pointer-events-none absolute inset-y-0 left-0 -z-10 bg-current/20"
         style={{ width: `${duration > 0 ? Math.min(100, (elapsed / duration) * 100) : 0}%` }}
       />
       <ContextChipAction
-        className="ml-0 [&_svg]:size-[1em]"
+        className="relative z-10 ml-0 [&_svg]:size-[1em]"
         aria-label={actionLabel}
         disabled={loading}
         onClick={toggle}
       >
         {loading && props.src ? <Spinner aria-hidden /> : <Icon aria-hidden />}
       </ContextChipAction>
-      <ContextChipLabel className={props.variant === "bubble" ? "flex-1" : "max-w-72"}>
-        {open ? (
+      <ContextChipLabel className={props.variant === "bubble" ? "flex-1" : "max-w-72 flex-1"}>
+        {props.failed && open ? (
           <button
             type="button"
-            dir="ltr"
             className="block max-w-full cursor-pointer truncate rounded-sm text-left focus-visible:outline-2 focus-visible:outline-foreground"
             onClick={open}
             aria-label={
-              props.failed && !props.onOpen
-                ? gt`Retry ${{ name: props.name }}`
-                : gt`Preview ${{ name: props.name }}`
+              props.onOpen ? gt`Preview ${{ name: props.name }}` : gt`Retry ${{ name: props.name }}`
             }
           >
             {middleTruncateAttachmentName(props.name)}
@@ -347,18 +358,24 @@ function AudioChip(props: AudioPreviewProps) {
           middleTruncateAttachmentName(props.name)
         )}
       </ContextChipLabel>
-      <span dir="ltr" className="shrink-0 self-baseline text-3xs text-current">
+      <span className="shrink-0 self-baseline text-3xs text-current tabular-nums">
         {props.failed
           ? gt`Unavailable`
           : loading
             ? "..."
             : duration > 0
-              ? elapsed > 0 || playing
-                ? `${audioTime(elapsed)} / ${audioTime(duration)}`
-                : audioTime(duration)
+              ? `${audioTime(elapsed)} / ${audioTime(duration)}`
               : audioTime(elapsed)}
       </span>
       {player}
+      {ready && !props.failed && duration > 0 && (
+        <AudioSeek
+          total={duration}
+          position={Math.min(elapsed, duration)}
+          disabled={false}
+          onSeek={seek}
+        />
+      )}
     </ContextChip>
   );
 }
