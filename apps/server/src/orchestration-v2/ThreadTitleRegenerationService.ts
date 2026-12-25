@@ -243,6 +243,12 @@ const make = Effect.gen(function* () {
           ? { responseTimeout: INITIAL_TITLE_ATTEMPT_TIMEOUT }
           : {}),
       });
+      if (result.declined) {
+        return {
+          status: "failed" as const,
+          message: "The model declined to write a title for this thread.",
+        };
+      }
       const generatedTitle = result.title.trim();
       return generatedTitle === "New thread" ||
         (input.kind.type === "regenerate" && generatedTitle === projection.thread.title.trim())

@@ -24,6 +24,7 @@ export const UsageProviderKind = Schema.Literals([
   "muse",
   // Apps that reach a subscription through a local CLIProxyAPI hub, from the hub's request log.
   "hub",
+  "githubCopilot",
 ]);
 export type UsageProviderKind = typeof UsageProviderKind.Type;
 

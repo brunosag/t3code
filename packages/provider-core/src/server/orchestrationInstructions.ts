@@ -231,6 +231,28 @@ export const hasBrowserGuidance = (
   disabled: DisabledAgentFeatures | undefined,
 ): boolean => hasBrowserTools && disabled?.has("browser") !== true;
 
+export function t3AcpInstructions(state: T3AcpInstructionState): string {
+  const disabled = state.disabledAgentFeatures ?? NO_DISABLED_FEATURES;
+  return [
+    state.interactionMode === "plan"
+      ? T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS
+      : T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
+    ...(hasT3Tools(state.hasT3Mcp, disabled)
+      ? [
+          ...(hasBrowserGuidance(state.hasBrowserTools, disabled)
+            ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()]
+            : []),
+          ...(hasDeviceGuidance(state.hasDeviceTools, disabled)
+            ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS]
+            : []),
+          t3CodeOrchestrationInstructions(disabled).trim(),
+          ...(state.toolExposure === "deferred-proxy" ? [deferredProxyInstructions(disabled)] : []),
+          ...(on(disabled, "delegation") ? [T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS] : []),
+        ]
+      : []),
+  ].join("\n\n");
+}
+
 /** ACP lacks system/developer fields; inject context on first prompt and tool/mode changes. */
 export function t3AcpPromptWithInstructions(input: {
   readonly prompt: string;
@@ -248,28 +270,7 @@ export function t3AcpPromptWithInstructions(input: {
   ) {
     return input.prompt;
   }
-  const disabled = input.state.disabledAgentFeatures ?? NO_DISABLED_FEATURES;
-  const instructions = [
-    input.state.interactionMode === "plan"
-      ? T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS
-      : T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
-    ...(hasT3Tools(input.state.hasT3Mcp, disabled)
-      ? [
-          ...(hasBrowserGuidance(input.state.hasBrowserTools, disabled)
-            ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()]
-            : []),
-          ...(hasDeviceGuidance(input.state.hasDeviceTools, disabled)
-            ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS]
-            : []),
-          t3CodeOrchestrationInstructions(disabled).trim(),
-          ...(input.state.toolExposure === "deferred-proxy"
-            ? [deferredProxyInstructions(disabled)]
-            : []),
-          ...(on(disabled, "delegation") ? [T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS] : []),
-        ]
-      : []),
-  ];
-  return `<t3_code_instructions>\n${instructions.join("\n\n")}\n</t3_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
+  return `<t3_code_instructions>\n${t3AcpInstructions(input.state)}\n</t3_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
 const T3_PROMPT_START = /^<t3_code(?:_orchestration)?_instructions>/;

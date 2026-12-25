@@ -20,11 +20,8 @@ import {
 type AutoUpdater = typeof autoUpdater;
 type SpawnLog = (cmd: string, args?: Array<string>, ...rest: Array<unknown>) => Promise<boolean>;
 
-// Electron holds the AppImage runtime's keepalive pipe and some files without O_CLOEXEC; a
-// relaunched AppImage inherits them, so old runtimes and FUSE mounts never exit. bash (AppRun
-// already needs it; dash cannot close multi-digit fds) closes them before exec'ing the AppImage.
-// -p skips BASH_ENV and exported functions in the helper only; the AppImage still receives both.
-const CLOSE_INHERITED_FDS_THEN_EXEC =
+// Like CLOSE_INHERITED_FDS_THEN_EXEC, but first waits for the pid in $1 to exit.
+const CLOSE_INHERITED_FDS_WAIT_THEN_EXEC =
   'for fd in /proc/self/fd/*; do fd=${fd##*/}; case $fd in *[!0-9]*|[012]) ;; *) eval "exec $fd>&-" ;; esac; done; while kill -0 "$1" 2>/dev/null; do sleep 0.1; done; shift; exec "$@"';
 
 const relaunchWithoutInheritedDescriptors = (
@@ -44,7 +41,7 @@ const relaunchWithoutInheritedDescriptors = (
       [
         "-p",
         "-c",
-        CLOSE_INHERITED_FDS_THEN_EXEC,
+        CLOSE_INHERITED_FDS_WAIT_THEN_EXEC,
         target,
         String(process.pid),
         target,
