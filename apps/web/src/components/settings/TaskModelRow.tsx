@@ -18,7 +18,7 @@ import { toastManager } from "../ui/toast";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting, type SettingsSearchItemId } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
+import { separateModelSeed, useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 /**
@@ -47,7 +47,13 @@ export function TaskModelRow({
   ) => ModelSelection;
 }) {
   const setting = useSearchableSetting();
-  const { environment, connectedEnvironments, configPending } = useSettingsScope();
+  const {
+    environment,
+    connectedEnvironments,
+    configPending,
+    targets: scopeTargets,
+    target,
+  } = useSettingsScope();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
@@ -139,11 +145,15 @@ export function TaskModelRow({
               onCheckedChange={(checked) =>
                 updateSettings({
                   [settingKey]: checked
-                    ? createModelSelection(
-                        settings.textGenerationModelSelection.instanceId,
-                        settings.textGenerationModelSelection.model,
-                        settings.textGenerationModelSelection.options,
-                      )
+                    ? separateModelSeed({
+                        key: settingKey,
+                        targets: scopeTargets,
+                        source: target,
+                        settings,
+                        providers: textGenerationProviders,
+                        entries: instanceEntries,
+                        preferred: selection,
+                      })
                     : null,
                 })
               }

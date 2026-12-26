@@ -1,4 +1,8 @@
-import { usageSourceKindLabel } from "@t3tools/client-runtime/usage-sources";
+import {
+  type UsageSourceKind,
+  usageSourceKindLabel,
+  usageSourceName,
+} from "@t3tools/client-runtime/usage-sources";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   USAGE_ACCOUNT_IMAGE_MAX_LENGTH,
@@ -6,33 +10,31 @@ import {
   type UsageLimitSourceAccountProfile,
 } from "@t3tools/contracts/providerUsageLimits";
 import type { UnifiedSettings, UsageLimitSourceConfig } from "@t3tools/contracts/settings";
-import { useAtomValue } from "@effect/atom-react";
-import { withHubLabel } from "@t3tools/client-runtime/usage-limit-controls";
+import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { PlusIcon, XIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { LinkIcon, NetworkIcon, PlusIcon, XIcon } from "lucide-react";
+import { Fragment, useRef, useState } from "react";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
-import { serverEnvironment } from "../../state/server";
-import { textDirection } from "../../textDirection";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "../ui/alert-dialog";
+import { useServerConfigs } from "../../state/entities";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AccountChip } from "../usage/AccountChip";
-import { AddUsageLimitSourceDialog } from "./AddUsageLimitSourceDialog";
+import { UsageLimitSourceDialog, type UsageSourceTarget } from "./AddUsageLimitSourceDialog";
+import {
+  RemoveSettingsItemDialog,
+  SettingsItemRow,
+  useSaveEnvironmentSettings,
+} from "./SettingsItemRow";
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
+const KIND_ICONS = { cliproxy: NetworkIcon, http: LinkIcon };
+
+/** Rows that list, add, edit, and remove the places one environment reads usage limits from. */
 export function UsageProviderSettings({
   environmentId,
   environmentLabel,
@@ -48,9 +50,17 @@ export function UsageProviderSettings({
   const m = useMessages();
   const searchableSetting = useSearchableSetting();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const [adding, setAdding] = useState<"cliproxy" | "http" | null>(null);
-  const entries = Object.entries(sources);
+  const saveSettings = useSaveEnvironmentSettings(environmentId);
+  const readings = useServerConfigs().get(environmentId)?.usageLimitSources;
+  const [editing, setEditing] = useState<UsageSourceTarget | null>(null);
+  const [removing, setRemoving] = useState<{
+    readonly id: UsageLimitSourceId;
+    readonly name: string;
+  } | null>(null);
+  const kinds: ReadonlyArray<{ readonly kind: UsageSourceKind; readonly description: string }> = [
+    { kind: "cliproxy", description: gt`Limits of every account a hub pools` },
+    { kind: "http", description: gt`Limits your own endpoint reports as JSON` },
+  ];
 
   const saveProfile = (
     id: string,
@@ -66,177 +76,110 @@ export function UsageProviderSettings({
     updateSettings({ usageLimitSources: { [id]: { ...source, accounts } } });
   };
 
-  const saveLabel = (id: string, source: UsageLimitSourceConfig, name: string) =>
-    updateSettings({ usageLimitSources: { [id]: withHubLabel(source, name) } });
-
   return (
     <>
       <SettingsSection
         {...searchableSetting("usage-providers")}
+        description={gt`Other places to read subscription limits from. They show in Usage → Limits.`}
         headerAction={
           !readOnly ? (
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button size="xs" variant="outline" onClick={() => setAdding("cliproxy")}>
+            <Menu>
+              <MenuTrigger render={<Button size="xs" variant="outline" />}>
                 <PlusIcon className="size-3" aria-hidden />
-                <T>Add hub</T>
-              </Button>
-              <Button size="xs" variant="outline" onClick={() => setAdding("http")}>
-                <PlusIcon className="size-3" aria-hidden />
-                <T>Add HTTP source</T>
-              </Button>
-            </div>
+                <T>Add source</T>
+              </MenuTrigger>
+              <MenuPopup align="end">
+                {kinds.map(({ kind, description }) => {
+                  const Icon = KIND_ICONS[kind];
+                  return (
+                    <MenuItem key={kind} onClick={() => setEditing({ kind, saved: null })}>
+                      <Icon aria-hidden />
+                      <span className="grid py-0.5">
+                        <span>{usageSourceKindLabel(kind, m)}</span>
+                        <span className="text-xs text-muted-foreground">{description}</span>
+                      </span>
+                    </MenuItem>
+                  );
+                })}
+              </MenuPopup>
+            </Menu>
           ) : null
         }
       >
-        {entries.length === 0 ? (
-          <SettingsRow title={gt`No usage sources configured.`} />
-        ) : (
-          entries.map(([id, source]) => {
-            const kindLabel = usageSourceKindLabel(source.kind, m);
-            const label = source.label?.trim() || source.url;
-            const accounts =
-              serverConfig?.usageLimitSources?.find((snapshot) => snapshot.id === id)?.accounts ??
-              [];
-            return (
-              <SettingsRow
-                key={id}
-                title={
-                  readOnly ? (
-                    <span dir={label === source.url ? undefined : textDirection(label)}>
-                      {label}
-                    </span>
-                  ) : (
-                    <span className="block w-56 max-w-full">
-                      <UsageHubNameInput
-                        key={source.label ?? ""}
-                        name={source.label ?? ""}
-                        url={source.url}
-                        onSave={(name) => saveLabel(id, source, name)}
+        {Object.keys(sources).length === 0 ? (
+          <SettingsRow title={gt`No usage sources yet`} />
+        ) : null}
+        {Object.entries(sources).map(([key, source]) => {
+          const id = UsageLimitSourceId.make(key);
+          const name = usageSourceName(source);
+          const Icon = KIND_ICONS[source.kind];
+          const accounts = readings?.find((reading) => reading.id === id)?.accounts ?? [];
+          return (
+            <Fragment key={id}>
+              <SettingsItemRow
+                environmentId={environmentId}
+                settingPath={`usageLimitSources.${id}`}
+                icon={<Icon aria-hidden />}
+                name={name}
+                detail={
+                  <>
+                    {usageSourceKindLabel(source.kind, m)} · <bdi dir="ltr">{source.url}</bdi>
+                  </>
+                }
+                problem={
+                  source.enabled ? readings?.find((reading) => reading.id === id)?.error : undefined
+                }
+                enabled={source.enabled}
+                readOnly={readOnly}
+                onEnabledChange={(enabled) =>
+                  updateSettings({ usageLimitSources: { [id]: { ...source, enabled } } })
+                }
+                onEdit={() => setEditing({ kind: source.kind, saved: { id, source } })}
+                onRemove={() => setRemoving({ id, name })}
+              />
+              {accounts.length > 0 ? (
+                <div className="flex flex-col py-1 pr-3 pl-11 sm:pr-4">
+                  {accounts.map((account) => {
+                    const profile = source.accounts?.[account.id] ?? {};
+                    return (
+                      <UsageAccountProfileEditor
+                        key={`${account.id}:${profile.name ?? ""}`}
+                        account={account}
+                        profile={profile}
+                        readOnly={readOnly}
+                        onSave={(next) => saveProfile(id, source, account.id, next)}
                       />
-                    </span>
-                  )
-                }
-                description={
-                  <span className="break-all">
-                    {source.enabled ? kindLabel : gt`${{ name: kindLabel }} · Disabled`}
-                    {label !== source.url ? ` · ${source.url}` : ""}
-                  </span>
-                }
-                control={
-                  !readOnly ? (
-                    <RemoveUsageProviderButton
-                      label={label}
-                      onConfirm={() => updateSettings({ usageLimitSources: { [id]: null } })}
-                    />
-                  ) : null
-                }
-              >
-                {accounts.length > 0 ? (
-                  <div className="mt-3 flex flex-col border-t border-border/60 py-1">
-                    {accounts.map((account) => {
-                      const profile = source.accounts?.[account.id] ?? {};
-                      return (
-                        <UsageAccountProfileEditor
-                          key={`${account.id}:${profile.name ?? ""}`}
-                          account={account}
-                          profile={profile}
-                          readOnly={readOnly}
-                          onSave={(next) => saveProfile(id, source, account.id, next)}
-                        />
-                      );
-                    })}
-                  </div>
-                ) : null}
-              </SettingsRow>
-            );
-          })
-        )}
+                    );
+                  })}
+                </div>
+              ) : null}
+            </Fragment>
+          );
+        })}
       </SettingsSection>
-      {adding && !readOnly ? (
-        <AddUsageLimitSourceDialog
-          open
-          kind={adding}
-          onOpenChange={(open) => {
-            if (!open) setAdding(null);
-          }}
+      {editing !== null && !readOnly ? (
+        <UsageLimitSourceDialog
+          target={editing}
           environmentId={environmentId}
           environmentLabel={environmentLabel}
           sources={sources}
+          // A save that finishes after another dialog opened leaves that one open.
+          onClose={() => setEditing((current) => (current === editing ? null : current))}
         />
       ) : null}
-    </>
-  );
-}
-
-function UsageHubNameInput({
-  name,
-  url,
-  onSave,
-}: {
-  readonly name: string;
-  readonly url: string;
-  readonly onSave: (name: string) => void;
-}) {
-  const [draft, setDraft] = useState(name);
-  return (
-    <Input
-      size="sm"
-      value={draft}
-      dir={textDirection(draft) ?? "auto"}
-      placeholder={url}
-      aria-label="Hub name"
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => {
-        if (draft.trim() !== name) onSave(draft);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
-      }}
-    />
-  );
-}
-
-function RemoveUsageProviderButton({
-  label,
-  onConfirm,
-}: {
-  readonly label: string;
-  readonly onConfirm: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>
-        <T>Remove</T>
-      </Button>
-      <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              <T>
-                Remove <Var>{label}</Var>?
-              </T>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <T>The saved connection and its credentials are removed from this environment.</T>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>
-              <T>Cancel</T>
-            </AlertDialogClose>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                setOpen(false);
-                onConfirm();
-              }}
-            >
-              <T>Remove</T>
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+      {removing !== null && !readOnly ? (
+        <RemoveSettingsItemDialog
+          name={removing.name}
+          description={
+            <T>
+              Its limits no longer show in Usage. Any key stored on <Var>{environmentLabel}</Var> is
+              deleted.
+            </T>
+          }
+          onRemove={() => saveSettings({ usageLimitSources: { [removing.id]: null } })}
+          onClose={() => setRemoving((current) => (current === removing ? null : current))}
+        />
+      ) : null}
     </>
   );
 }

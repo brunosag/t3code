@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import { cn } from "~/lib/utils";
 
 import { DraftInput, type DraftInputProps } from "../ui/draft-input";
 import { Input, type InputProps } from "../ui/input";
@@ -22,9 +23,16 @@ export function SecretInput({
     type: "password" as const,
     autoComplete: "off",
     spellCheck: false,
-    placeholder: configured
-      ? gt`Stored secret, enter a new value to replace`
-      : (placeholder ?? gt`Not set`),
+    autoCapitalize: "off",
+    autoCorrect: "off",
+    "data-1p-ignore": true,
+    "data-lpignore": "true",
+    "data-bwignore": true,
+    className: cn(
+      "[&:has(input:not(:placeholder-shown))]:[-webkit-text-security:disc] [&:has(input:not(:placeholder-shown))]:[text-security:disc]",
+      props.className,
+    ),
+    placeholder: configured ? gt`Saved, type to replace` : (placeholder ?? gt`Not set`),
   };
   if (onCommit) {
     return (

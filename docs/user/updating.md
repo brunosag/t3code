@@ -44,7 +44,7 @@ for you to download it again.
 
 ## Update providers
 
-Each server installs a provider's new release by itself once none of that provider's threads is working; turning off provider update checks in **Settings → Maintenance** stops this. To update by hand, open **Settings → Providers** and click **Update now** on individual providers or **Update all** across connected environments. Running chats keep using their current CLI until they end; new sessions and model catalogs refresh automatically. (Provider update checks in **Settings → Maintenance** must be enabled to fetch model catalog updates.)
+Each server installs a provider's new release by itself once none of that provider's threads is working; turning off provider update checks in **Settings → Maintenance** stops this. To update by hand, open **Settings → Providers** and click **Update** on a provider or **Update all** across connected environments. Running chats keep using their current CLI until they end; new sessions and model catalogs refresh automatically. (Provider update checks in **Settings → Maintenance** must be enabled to fetch model catalog updates.)
 
 Turn on **Automatically update provider CLIs** (**Automatic updates** on mobile) in **Settings → Providers → Advanced** to install compatible updates per environment when no agent is working or waiting for your approval. A new release is installed once it has been out for a day, and a failed update is retried once a day later (requires provider update checks).
 

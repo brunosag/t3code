@@ -476,6 +476,7 @@ import {
   UsageLimitSourceSetRouteByResetInput,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -754,6 +755,7 @@ export const WS_METHODS = {
   serverGetGoogleCloudCredits: "server.getGoogleCloudCredits",
   serverGetElevenLabsCredits: "server.getElevenLabsCredits",
   serverGetUsagePage: "server.getUsagePage",
+  serverGetWrappedHistory: "server.getWrappedHistory",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -1495,6 +1497,12 @@ const WsServerGetUsagePageRpc = Rpc.make(WS_METHODS.serverGetUsagePage, {
   payload: UsagePageGetInput,
   success: UsagePageSnapshot,
   error: EnvironmentAuthorizationError,
+});
+
+const WsServerGetWrappedHistoryRpc = Rpc.make(WS_METHODS.serverGetWrappedHistory, {
+  payload: Schema.Struct({}),
+  success: WrappedHistory,
+  error: Schema.Union([EnvironmentAuthorizationError, WrappedReadError]),
 });
 
 const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
@@ -3064,6 +3072,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetGoogleCloudCreditsRpc,
   WsServerGetElevenLabsCreditsRpc,
   WsServerGetUsagePageRpc,
+  WsServerGetWrappedHistoryRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,

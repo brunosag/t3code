@@ -1007,7 +1007,8 @@ const launchTitle = (title: Option.Option<string>, message: string) =>
     }),
   });
 
-const launchWorkspaceStrategy = Effect.fn("cli.thread.launchWorkspaceStrategy")(function* (input: {
+const launchWorkspaceStrategy = Effect.fnUntraced(function* (input: {
+  readonly local: boolean;
   readonly worktree: Option.Option<string>;
   readonly existingWorktree: Option.Option<string>;
   readonly branch: Option.Option<string>;
@@ -1016,6 +1017,18 @@ const launchWorkspaceStrategy = Effect.fn("cli.thread.launchWorkspaceStrategy")(
     onNone: () => ({}),
     onSome: (name) => ({ branch: name }),
   });
+  if (input.local) {
+    if (
+      Option.isSome(input.worktree) ||
+      Option.isSome(input.existingWorktree) ||
+      Option.isSome(input.branch)
+    ) {
+      return yield* new ThreadUsageError({
+        detail: "--local can't be combined with --worktree, --existing-worktree or --branch.",
+      });
+    }
+    return { type: "root" as const };
+  }
   if (Option.isSome(input.worktree)) {
     if (Option.isSome(input.existingWorktree)) {
       return yield* new ThreadUsageError({
@@ -1039,6 +1052,7 @@ const launchWorkspaceStrategy = Effect.fn("cli.thread.launchWorkspaceStrategy")(
       detail: "--branch needs --worktree <base-ref> or --existing-worktree <path>.",
     });
   }
+  // The server applies the project's default for new threads.
   return undefined;
 });
 
@@ -1225,6 +1239,10 @@ const threadStartCommand = Command.make("start", {
       "Branch name for the new worktree. With --existing-worktree, the branch the thread shows, which should be the one checked out there: nothing is checked out or created.",
     ),
     Flag.optional,
+  ),
+  local: Flag.Boolean("local").pipe(
+    Flag.withDescription("Run in the project folder, even when new threads default to a worktree."),
+    Flag.withDefault(false),
   ),
   outputSchema: outputSchemaFlag,
   wait: waitFlag,

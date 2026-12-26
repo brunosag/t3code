@@ -259,6 +259,9 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
           // Copies would overwrite the folder's own .env files.
           files: existingClone ? [] : [...selectedFiles.keys()],
           useExisting: existingClone,
+          base64:
+            capabilities?.base64FileTransfer === true &&
+            targetEnvironment?.serverConfig?.environment.capabilities.base64FileTransfer === true,
         },
         request.onReady ? { waitUntilReady: true } : undefined,
       );
