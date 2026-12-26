@@ -184,6 +184,7 @@ import {
   type AssistantCitationOccurrence,
 } from "./chat/assistantCitationCommentDismissal";
 import { composerCodeBlockHighlight } from "./composerCodeBlockHighlight";
+import { ComposerLinkExtension } from "./composerLinkDecorations";
 import {
   importPastedComposerText,
   type PastedComposerClipboard,
@@ -1311,6 +1312,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
+    ComposerLinkExtension,
     ComposerImeSelectAll,
     ...(richText
       ? [

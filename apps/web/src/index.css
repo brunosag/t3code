@@ -3088,6 +3088,32 @@ code {
   display: inline-block;
 }
 
+/* Links in the draft wear a sent message's colour and site icon. */
+.composer-tiptap .composer-link {
+  color: var(--info-foreground);
+}
+
+.composer-tiptap .composer-link-start {
+  white-space: nowrap;
+}
+
+.composer-tiptap .composer-link-start::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-inline: 0.25em 0.2em;
+  vertical-align: -0.125em;
+  background: currentcolor;
+  mask: var(--composer-link-mask) center / contain no-repeat;
+}
+
+.composer-tiptap .composer-link-start[data-composer-link-favicon]::before {
+  border-radius: 4px;
+  background: var(--composer-link-favicon) center / contain no-repeat;
+  mask: none;
+}
+
 /* Selected chips (node selection from arrowing into or clicking a chip). */
 .composer-tiptap .ProseMirror-selectednode {
   outline: 2px solid var(--contrast-ring);

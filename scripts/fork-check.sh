@@ -55,6 +55,12 @@ grep -qF 'sideChatSelection: composesSideChat ? sideChatModel.selection : null' 
   exit 1
 }
 
+# Links in the composer look like links in messages.
+grep -qF '    ComposerLinkExtension,' apps/web/src/components/ComposerPromptEditorTiptap.tsx || {
+  echo "fork-check: the composer must keep drawing links as messages do (composerLinkDecorations.ts)" >&2
+  exit 1
+}
+
 # Tutor's motion tokens and curves drive every transition (tutorMotion.test.ts covers their use).
 for token in "--motion-quick: 120ms" "--motion-normal: 200ms" "--motion-slow: 280ms" \
   "--motion-arrive: cubic-bezier(0.16, 1, 0.3, 1)" "--motion-leave: cubic-bezier(0.4, 0, 1, 1)" \
