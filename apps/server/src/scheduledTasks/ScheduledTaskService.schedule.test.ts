@@ -510,9 +510,9 @@ it.effect("a fixed-time slot missed while the server was off runs late once", ()
         );
       });
     expect(yield* pollAt(at(8, 0, 6))).toBe(DateTime.formatIso(DateTime.toUtc(at(9, 0, 6))));
-    expect(yield* Ref.get(launches)).toBe(3);
-    expect(yield* pollAt(at(9, 0, 6))).toBe(DateTime.formatIso(DateTime.toUtc(at(9, 0, 7))));
     expect(yield* Ref.get(launches)).toBe(4);
+    expect(yield* pollAt(at(9, 0, 6))).toBe(DateTime.formatIso(DateTime.toUtc(at(9, 0, 7))));
+    expect(yield* Ref.get(launches)).toBe(5);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 

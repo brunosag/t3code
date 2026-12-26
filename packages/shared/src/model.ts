@@ -787,6 +787,77 @@ export function normalizeSelectionOptions(
     : { instanceId: selection.instanceId, model: selection.model };
 }
 
+/** A slug without its version numbers, and those numbers: "claude-opus-5-5" is `claude-opus`, 5.5. */
+function splitModelVersion(slug: string) {
+  const parts = slug.split("-");
+  const isVersion = (part: string) => /^\d+(\.\d+)*$/.test(part);
+  return {
+    family: parts.filter((part) => !isVersion(part)).join("-"),
+    version: parts.filter(isVersion).flatMap((part) => part.split(".").map(Number)),
+  };
+}
+
+function compareVersions(left: ReadonlyArray<number>, right: ReadonlyArray<number>) {
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+/**
+ * The selection to use in place of one whose model the user has since hidden: the newest listed
+ * model of its family, else the user's default on that provider, else the provider's own, keeping
+ * the options the new model has. A listed model comes back as is; null means nothing can replace it.
+ */
+export function replaceHiddenModel(
+  selection: ModelSelection,
+  {
+    provider,
+    hiddenModels,
+    defaultSelection,
+  }: {
+    readonly provider: Pick<ServerProvider, "driver" | "models"> | undefined;
+    readonly hiddenModels: ReadonlyArray<string> | undefined;
+    readonly defaultSelection?: ModelSelection | null | undefined;
+  },
+): ModelSelection | null {
+  if (!hiddenModels?.length) return selection;
+  const models = provider?.models ?? [];
+  const find = (slug: string) =>
+    models.find((model) => model.slug === slug) ??
+    models.find((model) => model.aliases?.includes(slug));
+  const current = find(selection.model);
+  const slug = current?.slug ?? selection.model;
+  if (current?.isCustom || !hiddenModels.includes(slug)) return selection;
+
+  const listed = models.filter(
+    (model) => !model.isLegacy && (model.isCustom || !hiddenModels.includes(model.slug)),
+  );
+  const { family } = splitModelVersion(slug);
+  const [newest] = copySorted(
+    listed.filter((model) => splitModelVersion(model.slug).family === family),
+    (left, right) =>
+      compareVersions(splitModelVersion(right.slug).version, splitModelVersion(left.slug).version),
+  );
+  const preferred =
+    defaultSelection?.instanceId === selection.instanceId
+      ? find(defaultSelection.model)
+      : undefined;
+  const replacement =
+    newest ??
+    listed.find((model) => model === preferred) ??
+    listed.find((model) => model.isDefault) ??
+    listed[0];
+  return replacement === undefined
+    ? null
+    : normalizeSelectionOptions(
+        { ...selection, model: replacement.slug },
+        provider?.driver,
+        replacement.capabilities,
+      );
+}
+
 /** A model picker's pick: re-picking the current model keeps its options, another model starts without any. */
 export function pickModelSelection(
   current: ModelSelection | null | undefined,

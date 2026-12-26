@@ -11,6 +11,7 @@ import {
   managedPolicyDeniedMessage,
   managedRuntimeModeDenial,
 } from "@t3tools/contracts/managedPolicy";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   type OrchestrationV2Run,
   OrchestrationV2ThreadReference,
@@ -38,6 +39,7 @@ import {
   type ScheduledTaskThreadMode,
   type ScheduledTaskUpsertInput,
 } from "@t3tools/contracts/scheduledTask";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -47,6 +49,8 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
+import { formatModelSlugName, replaceHiddenModel } from "@t3tools/shared/model";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -76,6 +80,8 @@ import {
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -595,7 +601,69 @@ export const layer = Layer.effect(
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
     const processRunner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
+    // Tasks and their threads outlive the models they were given. A model hidden in the provider
+    // settings is replaced wherever a task is read; null means nothing can stand in for it.
+    const listedModelSelection = Effect.fnUntraced(function* (
+      selection: ModelSelection,
+      projectId: ProjectId,
+      providers: ReadonlyArray<ServerProvider>,
+    ) {
+      const settings = yield* serverSettings.getSettings;
+      return replaceHiddenModel(selection, {
+        provider: providers.find(({ instanceId }) => instanceId === selection.instanceId),
+        hiddenModels: settings.providerModelPreferences?.[selection.instanceId]?.hiddenModels,
+        defaultSelection: resolveProjectSettings(settings, projectId).settings
+          .defaultModelSelection,
+      });
+    });
+    const withListedModel = (task: ScheduledTask) =>
+      providerRegistry.getProviders.pipe(
+        Effect.flatMap((providers) =>
+          listedModelSelection(task.modelSelection, task.projectId, providers),
+        ),
+        Effect.orElseSucceed(() => null),
+        Effect.map((selection) =>
+          selection === null || selection === task.modelSelection
+            ? task
+            : { ...task, modelSelection: selection },
+        ),
+      );
+    const requireListedModel = Effect.fn("ScheduledTaskService.requireListedModel")(function* (
+      selection: ModelSelection,
+      task: ScheduledTask,
+    ) {
+      const resolve = (providers: ReadonlyArray<ServerProvider>) =>
+        listedModelSelection(selection, task.projectId, providers).pipe(
+          Effect.mapError((cause) =>
+            taskError("Could not read which models are disabled.", { taskId: task.id, cause }),
+          ),
+        );
+      // Just after a start the provider's models may not be loaded yet.
+      const listed =
+        (yield* resolve(yield* providerRegistry.getProviders)) ??
+        (yield* resolve(yield* providerRegistry.refreshInstance(selection.instanceId)));
+      if (listed === null) {
+        return yield* taskError(
+          `${formatModelSlugName(selection.model)} is disabled and its provider has no enabled model to use instead. Enable one in Settings, or pick another model for this task.`,
+          { taskId: task.id },
+        );
+      }
+      return listed;
+    });
+    /** The model to move a bound thread to, when its own was hidden. */
+    const threadModelReplacement = Effect.fn("ScheduledTaskService.threadModelReplacement")(
+      function* (threadId: ThreadId, task: ScheduledTask) {
+        const shell = yield* threadManagement
+          .getThreadShell(threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (shell === null) return undefined;
+        const listed = yield* requireListedModel(shell.modelSelection, task);
+        return listed === shell.modelSelection ? undefined : listed;
+      },
+    );
     // Scratch, and a plain folder holding no repository, cannot hold a worktree; a plain
     // folder that holds repositories gets a task folder, as a hand-started thread does.
     // Checked at fire time too: rows saved before this fallback, or whose folder has
@@ -691,7 +759,8 @@ export const layer = Layer.effect(
       const origin = yield* readWebhookOrigin;
       return yield* Effect.forEach(
         rows,
-        (row) => decodeRow(row, origin).pipe(Effect.map(withPolicy)),
+        (row) =>
+          decodeRow(row, origin).pipe(Effect.map(withPolicy), Effect.flatMap(withListedModel)),
         { concurrency: 1 },
       );
     });
@@ -743,8 +812,10 @@ export const layer = Layer.effect(
       const row = rows[0];
       if (row === undefined) return null;
       return {
-        task: withPolicy(
-          yield* decodeRow(row, origin === undefined ? yield* readWebhookOrigin : origin),
+        task: yield* withListedModel(
+          withPolicy(
+            yield* decodeRow(row, origin === undefined ? yield* readWebhookOrigin : origin),
+          ),
         ),
         pendingMessageId: row.pending_outcome_message_id,
       };
@@ -1707,6 +1778,7 @@ export const layer = Layer.effect(
           threadId: ThreadId,
           projectId: ProjectId,
           retries: number,
+          replacement: ModelSelection | undefined,
         ): ReturnType<typeof threadManagement.sendToThread> =>
           threadManagement
             .sendToThread({
@@ -1717,7 +1789,10 @@ export const layer = Layer.effect(
               scheduledTaskId: active.id,
               text: prompt,
               attachments: [],
-              mode: boundMode,
+              // A running turn keeps its model, so a replacement waits for the next one.
+              ...(replacement === undefined
+                ? { mode: boundMode }
+                : { mode: "queue" as const, modelSelection: replacement }),
               ...(threadMode === "fresh_session" ? { freshContext: true } : {}),
               createdBy: active.createdBy,
               creationSource: active.creationSource,
@@ -1732,7 +1807,7 @@ export const layer = Layer.effect(
                         Effect.flatMap((shell) =>
                           shell === null || shell.projectId === projectId
                             ? Effect.fail(error)
-                            : sendBound(threadId, shell.projectId, retries - 1),
+                            : sendBound(threadId, shell.projectId, retries - 1, replacement),
                         ),
                       ),
               }),
@@ -1742,14 +1817,17 @@ export const layer = Layer.effect(
         const dispatch =
           boundThreadId === null
             ? yield* Effect.exit(
-                resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
-                  Effect.flatMap((workspaceStrategy) =>
+                Effect.all([
+                  resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy),
+                  requireListedModel(active.modelSelection, active),
+                ]).pipe(
+                  Effect.flatMap(([workspaceStrategy, modelSelection]) =>
                     threadLaunch.launch({
                       commandId,
                       projectId: active.projectId,
                       title: active.title,
                       titleRenamed: true,
-                      modelSelection: active.modelSelection,
+                      modelSelection,
                       runtimeMode: active.runtimeMode,
                       interactionMode: active.interactionMode,
                       workspaceStrategy,
@@ -1771,9 +1849,12 @@ export const layer = Layer.effect(
                 ),
               )
             : yield* Effect.exit(
-                // The stored selection only seeds fresh threads. A bound run
-                // follows the thread's current provider, so it passes none.
-                sendBound(boundThreadId, active.projectId, 2).pipe(
+                // The stored selection only seeds fresh threads. A bound run follows the
+                // thread's current model, and names one only when that model was hidden.
+                threadModelReplacement(boundThreadId, active).pipe(
+                  Effect.flatMap((replacement) =>
+                    sendBound(boundThreadId, active.projectId, 2, replacement),
+                  ),
                   Effect.map((sent) => ({
                     threadId: boundThreadId,
                     queued: sent.delivery === "queued",
@@ -1892,7 +1973,11 @@ export const layer = Layer.effect(
           yield* watchRunOutcome(active.id, startedAtIso, threadId, messageId);
         }
         // The stored row can belong to a replacement, so report this dispatch separately.
-        return { task: recorded, threadId, dispatchFailed: !runSucceeded };
+        return {
+          task: yield* withListedModel(recorded),
+          threadId,
+          dispatchFailed: !runSucceeded,
+        };
       }).pipe(
         Effect.onError((cause) =>
           // Leave timed runs and persisted webhook windows running on shutdown so
@@ -2265,6 +2350,14 @@ export const layer = Layer.effect(
     );
 
     yield* scheduler.register("scheduled-tasks", runDueTasks());
+
+    // Hiding or showing a model changes the one a listed task names.
+    yield* serverSettings.streamChanges.pipe(
+      Stream.map((settings) => settings.providerModelPreferences),
+      Stream.changes,
+      Stream.runForEach(() => PubSub.publish(changesPubSub, undefined)),
+      Effect.forkIn(serviceScope),
+    );
 
     const list: ScheduledTaskService["Service"]["list"] = () =>
       listRows().pipe(

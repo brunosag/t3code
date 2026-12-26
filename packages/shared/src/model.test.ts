@@ -12,6 +12,7 @@ import {
   readCustomModelEntries,
   modelSelectionsEqual,
   pickModelSelection,
+  replaceHiddenModel,
   withoutFastModeProviders,
   withoutFastModeSelection,
   withoutMaxEffortProviders,
@@ -412,5 +413,70 @@ describe("withImplicitFastModeDefault", () => {
     expect(withImplicitFastModeDefault(caps, [{ id: "fastMode", value: true }])).toEqual([
       { id: "fastMode", value: true },
     ]);
+  });
+});
+
+describe("replaceHiddenModel", () => {
+  const instanceId = ProviderInstanceId.make("claude");
+  const model = (slug: string, extra: Partial<ServerProvider["models"][number]> = {}) => ({
+    slug,
+    name: slug,
+    isCustom: false,
+    capabilities: createModelCapabilities({
+      optionDescriptors: [
+        {
+          id: "effort",
+          label: "Effort",
+          type: "select",
+          options: [
+            { id: "medium", label: "Medium", isDefault: true },
+            { id: "high", label: "High" },
+          ],
+        },
+      ],
+    }),
+    ...extra,
+  });
+  const provider = {
+    driver: ProviderDriverKind.make("claudeAgent"),
+    models: [
+      model("claude-sonnet-5-6", { isDefault: true }),
+      model("claude-opus-5"),
+      model("claude-opus-5-5"),
+      model("claude-opus-5-6"),
+      model("claude-fable-5-2"),
+      model("mine", { isCustom: true }),
+    ],
+  };
+  const opus = createModelSelection(instanceId, "claude-opus-5-5", [
+    { id: "effort", value: "high" },
+  ]);
+
+  it("keeps a listed model, and a custom one even when hidden", () => {
+    expect(replaceHiddenModel(opus, { provider, hiddenModels: ["claude-opus-5"] })).toBe(opus);
+    const custom = createModelSelection(instanceId, "mine");
+    expect(replaceHiddenModel(custom, { provider, hiddenModels: ["mine"] })).toBe(custom);
+  });
+
+  it("moves to the family's newest listed model and keeps the effort", () => {
+    expect(replaceHiddenModel(opus, { provider, hiddenModels: ["claude-opus-5-5"] })).toEqual({
+      ...opus,
+      model: "claude-opus-5-6",
+    });
+  });
+
+  it("falls back to the user's default, then the provider's, when the family is hidden", () => {
+    const hiddenModels = ["claude-opus-5", "claude-opus-5-5", "claude-opus-5-6"];
+    const defaultSelection = createModelSelection(instanceId, "claude-fable-5-2");
+    expect(replaceHiddenModel(opus, { provider, hiddenModels, defaultSelection })?.model).toBe(
+      "claude-fable-5-2",
+    );
+    expect(replaceHiddenModel(opus, { provider, hiddenModels })?.model).toBe("claude-sonnet-5-6");
+  });
+
+  it("has no replacement when nothing is listed", () => {
+    expect(
+      replaceHiddenModel(opus, { provider: undefined, hiddenModels: ["claude-opus-5-5"] }),
+    ).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   ScheduledTaskError,
   type ScheduledTaskUpsertInput,
@@ -45,6 +45,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
@@ -1424,9 +1425,9 @@ it.effect("a bound run follows its thread when promotion moves it mid-send", () 
     const sends = yield* Ref.make<Array<{ projectId: ProjectId; commandId: string; mode: string }>>(
       [],
     );
-    // Saving reads it first. Then the rebind lands, and the promotion commits between the shell
+    // Saving and the model check read it first. Then the rebind lands, and the promotion commits between the shell
     // read and the retry.
-    const shellProjects = yield* Ref.make([promoted, scratch, promoted]);
+    const shellProjects = yield* Ref.make([promoted, promoted, scratch, promoted]);
     const layer = makeScheduledTaskServiceLayer({
       sql,
       decorateThreadManagement: (real) => ({
@@ -2008,4 +2009,98 @@ it.effect(
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("never runs on a model hidden in the provider settings", () =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("project:hidden-model");
+    const boundThreadId = ThreadId.make("thread:hidden-model");
+    const instanceId = ProviderInstanceId.make("codex");
+    const launched: string[] = [];
+    const catalogModel = (slug: string) => ({
+      slug,
+      name: slug,
+      isCustom: false,
+      capabilities: null,
+    });
+    const hide = (models: ReadonlyArray<string>) => ({
+      setModelsHidden: models.map((model) => ({ provider: instanceId, model, hidden: true })),
+    });
+    const task = (id: string, threadId: ThreadId | null): ScheduledTaskUpsertInput => ({
+      id: ScheduledTaskId.make(id),
+      title: "Nightly",
+      prompt: "Run nightly",
+      enabled: true,
+      schedule: { type: "fixed_time", timeOfDay: "05:00" },
+      projectId,
+      threadId,
+      threadMode: threadId === null ? "new_thread" : "continue",
+      workspaceStrategy: { type: "root" },
+      modelSelection: { instanceId, model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      yield* seedThread(boundThreadId, projectId, {
+        modelSelection: { instanceId, model: "gpt-5.4" },
+      });
+      const fresh = yield* service.upsert(task("fresh", null));
+      const bound = yield* service.upsert(task("bound", boundThreadId));
+      yield* settings.updateSettings(hide(["gpt-5.4"]));
+
+      const { tasks } = yield* service.list();
+      assert.deepEqual(
+        tasks.map(({ modelSelection }) => modelSelection.model),
+        ["gpt-5.5", "gpt-5.5"],
+      );
+      const ran = yield* service.runNow({ id: fresh.task.id });
+      assert.equal(ran.task.lastRunStatus, "succeeded");
+      assert.deepEqual(launched, ["gpt-5.5"]);
+
+      yield* service.runNow({ id: bound.task.id });
+      const { runs } = yield* threads.getThreadRecords(boundThreadId, ["runs"]);
+      assert.deepEqual(
+        runs.map(({ modelSelection }) => modelSelection.model),
+        ["gpt-5.5"],
+      );
+
+      yield* settings.updateSettings(hide(["gpt-5.5"]));
+      const refused = yield* service.runNow({ id: fresh.task.id });
+      assert.equal(refused.task.lastRunStatus, "failed");
+      assert.include(refused.task.lastRunError ?? "", "GPT-5.4 is disabled");
+      assert.deepEqual(launched, ["gpt-5.5"]);
+    }).pipe(
+      Effect.provide(
+        makeScheduledTaskServiceLayer({
+          providers: [
+            {
+              instanceId,
+              driver: ProviderDriverKind.make("codex"),
+              enabled: true,
+              installed: true,
+              version: null,
+              status: "ready",
+              auth: { status: "authenticated" },
+              checkedAt: "2026-07-01T00:00:00.000Z",
+              models: [catalogModel("gpt-5.4"), catalogModel("gpt-5.5")],
+              slashCommands: [],
+              skills: [],
+            },
+          ],
+          decorateLaunch: (real) => ({
+            ...real,
+            isNonGitProject: () => Effect.succeed(false),
+            launch: (input) =>
+              Effect.sync(() => {
+                launched.push(input.modelSelection.model);
+                return makeStubLaunchResult(ThreadId.make("thread:launched"), input);
+              }),
+          }),
+        }),
+      ),
+    );
+  }).pipe(Effect.scoped),
 );
