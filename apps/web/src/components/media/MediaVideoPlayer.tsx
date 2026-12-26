@@ -1,4 +1,5 @@
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+import { playableVideoUrl } from "@t3tools/shared/video";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { PlayIcon, RotateCwIcon, TriangleAlertIcon } from "lucide-react";
 import { useGT } from "gt-react";
@@ -8,6 +9,7 @@ import { observeIntersection } from "../../lib/observeIntersection";
 import { cn } from "../../lib/utils";
 import { prepareVideoFirstFrame } from "../../lib/videoFirstFrame";
 import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 import { OpenMediaLink } from "./OpenMediaLink";
 import { MediaActions, type MediaActionSource } from "./MediaActions";
 
@@ -62,7 +64,11 @@ export function MediaVideoPlayer({
   const [retrying, setRetrying] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [preloadedSrc, setPreloadedSrc] = useState<string | null>(null);
+  // Chromium loads a video it can't decode as sound over black, so its server's H.264 copy plays instead.
+  const [converted, setConverted] = useState<{ src: string; ready: boolean } | null>(null);
   const src = playbackSource?.src ?? latestSrc;
+  const conversion = converted !== null && converted.src === src ? converted : null;
+  const shownSrc = conversion !== null && src !== null ? (playableVideoUrl(src) ?? src) : src;
   const sourceRevision = playbackSource === null ? revision : playbackSource.revision;
   const failed = src !== null ? failedSrc === src : sourceFailed;
   const preloaded = preloadedSrc === src || typeof IntersectionObserver === "undefined";
@@ -128,6 +134,7 @@ export function MediaVideoPlayer({
     if (AsyncResult.isSuccess(result)) {
       setPlaybackSource(null);
       setFailedSrc(null);
+      setConverted(null);
       setLoadAttempt((current) => current + 1);
     } else {
       setFailedSrc(src);
@@ -173,7 +180,7 @@ export function MediaVideoPlayer({
         <video
           key={loadAttempt}
           ref={attachVideo}
-          src={src}
+          src={shownSrc ?? src}
           aria-label={label || gt`Video preview`}
           aria-hidden={onOpen ? true : undefined}
           autoPlay={onOpen ? false : autoPlay}
@@ -193,6 +200,10 @@ export function MediaVideoPlayer({
             if (video.videoWidth > 0 && video.videoHeight > 0) {
               onNaturalDimensions?.({ width: video.videoWidth, height: video.videoHeight });
             }
+            if (conversion !== null) setConverted({ src, ready: true });
+            else if (video.videoWidth === 0 && playableVideoUrl(src) !== null) {
+              setConverted({ src, ready: false });
+            }
             if (sourceRevision !== null) setPlaybackSource({ src, revision: sourceRevision });
           }}
           onPlay={() => {
@@ -201,8 +212,15 @@ export function MediaVideoPlayer({
           }}
           onPause={() => setPlaying(false)}
           onEnded={() => setPlaying(false)}
-          onError={() => {
+          onError={(event) => {
             setPlaying(false);
+            const undecodable =
+              event.currentTarget.error?.code === MediaError.MEDIA_ERR_DECODE ||
+              event.currentTarget.error?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED;
+            if (undecodable && conversion === null && playableVideoUrl(src) !== null) {
+              setConverted({ src, ready: false });
+              return;
+            }
             setPlaybackSource(null);
             if (latestSrc === null || src === latestSrc) setFailedSrc(src);
           }}
@@ -215,6 +233,15 @@ export function MediaVideoPlayer({
           style={style}
         />
       )}
+      {conversion !== null && !conversion.ready && !failed ? (
+        <span
+          data-thread-find-ignore
+          className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-black text-sm text-white/70"
+        >
+          <Spinner size="md" />
+          Converting…
+        </span>
+      ) : null}
       {onOpen ? (
         <button
           type="button"

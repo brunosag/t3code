@@ -6,9 +6,9 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
+import { pruneCacheDirectory } from "../cacheDirectory.ts";
 import * as ServerConfig from "../config.ts";
 
 /** About three hours of speech; past it the least recently read entries go first. */
@@ -32,35 +32,9 @@ export const makeAt = Effect.fn("SpeechCache.makeAt")(function* (
   const path = yield* Path.Path;
   const fileOf = (key: ReadonlyArray<unknown>) =>
     path.join(directory, NodeCrypto.createHash("sha256").update(JSON.stringify(key)).digest("hex"));
+  const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   // Unknown until the first write scans the directory.
   let totalBytes: number | null = null;
-
-  const prune = Effect.gen(function* () {
-    const names = yield* fileSystem.readDirectory(directory);
-    const entries = yield* Effect.forEach(names, (name) => {
-      const file = path.join(directory, name);
-      return fileSystem.stat(file).pipe(
-        Effect.map((info) => ({
-          file,
-          size: Number(info.size),
-          readAt: Option.match(info.mtime, { onNone: () => 0, onSome: (date) => date.getTime() }),
-        })),
-        Effect.option,
-      );
-    });
-    const files = entries.flatMap((entry) => (Option.isSome(entry) ? [entry.value] : []));
-    let total = files.reduce((sum, entry) => sum + entry.size, 0);
-    if (total > budgetBytes) {
-      // Well below the budget, so a full cache isn't rescanned on every write.
-      const target = budgetBytes * 0.75;
-      for (const entry of files.toSorted((a, b) => a.readAt - b.readAt)) {
-        if (total <= target) break;
-        yield* fileSystem.remove(entry.file, { force: true }).pipe(Effect.ignore);
-        total -= entry.size;
-      }
-    }
-    totalBytes = total;
-  });
 
   return SpeechCache.of({
     get: Effect.fn("SpeechCache.get")(function* (key) {
@@ -90,8 +64,11 @@ export const makeAt = Effect.fn("SpeechCache.makeAt")(function* (
           .rename(temporary, file)
           .pipe(Effect.tapError(() => Effect.ignore(fileSystem.remove(temporary))));
         if (totalBytes !== null) totalBytes += bytes.byteLength;
-        if (totalBytes === null || totalBytes > budgetBytes) yield* prune;
+        if (totalBytes === null || totalBytes > budgetBytes) {
+          totalBytes = yield* pruneCacheDirectory(directory, budgetBytes);
+        }
       },
+      Effect.provideContext(context),
       Effect.catchCause((cause) => Effect.logWarning("Couldn't save speech to the cache", cause)),
     ),
   });

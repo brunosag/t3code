@@ -59,7 +59,9 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as OtlpTracer from "effect/observability/OtlpTracer";
 import * as OtlpSerialization from "effect/observability/OtlpSerialization";
 
+import { PLAYABLE_VIDEO_PARAM } from "@t3tools/shared/video";
 import * as ServerConfig from "./config.ts";
+import { PlayableVideos } from "./assets/PlayableVideos.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
@@ -915,9 +917,19 @@ export const layerAssetRoute = HttpRouter.add(
         ),
       );
     }
+    let playable: { path: string; mimeType: string } | undefined;
+    if (url.value.searchParams.has(PLAYABLE_VIDEO_PARAM)) {
+      const copy = yield* (yield* PlayableVideos).copyOf(asset.path);
+      if (copy === null) {
+        return HttpServerResponse.empty({ status: 404, headers: { "cache-control": "no-store" } });
+      }
+      playable = { path: copy, mimeType: "video/mp4" };
+    }
+    const { file, ...assetWithoutFile } = asset;
     return yield* assetFileResponse(
       {
-        ...asset,
+        ...assetWithoutFile,
+        ...(playable ?? (file === undefined ? {} : { file })),
         htmlRenderScript:
           (url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM)
             ? HTML_RENDER_ESCAPE_SCRIPT

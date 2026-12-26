@@ -35,3 +35,15 @@ export function videoMimeType(attachment: {
     ? null
     : (VIDEO_MIME_TYPE_BY_EXTENSION.get(attachment.name.slice(dotIndex + 1).toLowerCase()) ?? null);
 }
+
+/** On an asset URL: serve an H.264 copy, for a browser that can't decode the original. */
+export const PLAYABLE_VIDEO_PARAM = "t3-playable";
+
+/** Where `src`'s H.264 copy is served, or null when it isn't a file a T3 server serves. */
+export function playableVideoUrl(src: string): string | null {
+  const [url = "", fragment] = src.split("#", 2);
+  if (!url.includes("/api/assets/")) return null;
+  return `${url}${url.includes("?") ? "&" : "?"}${PLAYABLE_VIDEO_PARAM}=1${
+    fragment === undefined ? "" : `#${fragment}`
+  }`;
+}

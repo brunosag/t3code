@@ -48,6 +48,12 @@ grep -qF 'data-slot="sidebar-peek-edge"' apps/web/src/components/ui/sidebar.tsx 
   exit 1
 }
 
+# Videos the browser can't decode play as the server's H.264 copy; MediaVideoPlayer.browser.test.tsx covers it.
+grep -qF 'src={shownSrc ?? src}' apps/web/src/components/media/MediaVideoPlayer.tsx || {
+  echo "fork-check: undecodable videos must play their H.264 copy (MediaVideoPlayer.tsx)" >&2
+  exit 1
+}
+
 # Side chats keep a model of their own; ChatView.browser.test.tsx covers the behavior.
 grep -qF 'sideChatSelection: composesSideChat ? sideChatModel.selection : null' apps/web/src/components/chat/ChatComposer.tsx &&
   grep -qF 'modelSelection: sendCtx.selectedModelSelection' apps/web/src/components/chat/useComposerSend.ts || {

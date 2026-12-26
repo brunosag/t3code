@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { PLAYABLE_VIDEO_PARAM } from "@t3tools/shared/video";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import {
@@ -35,6 +36,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as AssetSigner from "./AssetSigner.ts";
+import * as PlayableVideos from "./PlayableVideos.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -226,6 +228,9 @@ const layerTest = Layer.mergeAll(
     Layer.provideMerge(ServerSecretStore.layer.pipe(Layer.provide(layerConfig))),
   ),
   WorkspacePreviewRevisions.layer,
+  Layer.succeed(PlayableVideos.PlayableVideos, {
+    copyOf: (source) => Effect.succeed(source.endsWith("hevc.mp4") ? `${source}.h264` : null),
+  }),
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) => {
@@ -2157,5 +2162,44 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           expect(yield* Effect.promise(() => updatedByMtime.text())).toBe("body{color:tan}");
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("serves a video's H.264 copy only when asked, and 404s when there is none", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const shared = yield* Layer.build(
+          Layer.mergeAll(layerTest, Layer.succeed(Orchestrator.OrchestratorV2, orchestrator)),
+        );
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-asset-playable-" });
+        const { handler, dispose } = HttpRouter.toWebHandler(
+          layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+          { disableLogger: true },
+        );
+        yield* Effect.addFinalizer(() => Effect.promise(dispose));
+        const urlOf = Effect.fnUntraced(function* (name: string) {
+          const file = path.join(directory, name);
+          yield* fs.writeFileString(file, "original");
+          const issued = yield* issueAssetUrl({
+            resource: { _tag: "media-file", threadId: ThreadId.make("thread-video"), path: file },
+          }).pipe(Effect.provide(shared));
+          return `http://localhost${issued.relativeUrl}`;
+        });
+        const get = (url: string) => Effect.promise(() => handler(new Request(url)));
+
+        yield* fs.writeFileString(path.join(directory, "hevc.mp4.h264"), "converted");
+        const url = yield* urlOf("hevc.mp4");
+        const original = yield* get(url);
+        expect(yield* Effect.promise(() => original.text())).toBe("original");
+        const copy = yield* get(`${url}?${PLAYABLE_VIDEO_PARAM}=1`);
+        expect(copy.headers.get("content-type")).toBe("video/mp4");
+        expect(yield* Effect.promise(() => copy.text())).toBe("converted");
+
+        const missing = yield* get(`${yield* urlOf("broken.mp4")}?${PLAYABLE_VIDEO_PARAM}=1`);
+        expect(missing.status).toBe(404);
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
   );
 });

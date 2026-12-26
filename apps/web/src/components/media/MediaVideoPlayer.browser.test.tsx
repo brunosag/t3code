@@ -9,6 +9,7 @@ import { MediaVideoPlayer } from "./MediaVideoPlayer";
 // requests these fake URLs; the test fires the media events itself.
 class HiddenIntersectionObserver {
   observe() {}
+  unobserve() {}
   disconnect() {}
 }
 
@@ -82,5 +83,22 @@ describe("MediaVideoPlayer", () => {
       <MediaVideoPlayer src="/asset/changed-renewed/clip.mp4" label="clip" revision="file-2" />,
     );
     await expectVideoSrc(screen, "/asset/changed/clip.mp4");
+  });
+
+  it("plays the server's H.264 copy of a video that loads without a picture", async () => {
+    using _observer = stubGlobal("IntersectionObserver", HiddenIntersectionObserver);
+    await using screen = await render(
+      <MediaVideoPlayer src="/api/assets/first/clip.mp4" label="clip" revision="file-1" />,
+    );
+    await loadMetadata(screen);
+    await expectVideoSrc(screen, "/api/assets/first/clip.mp4?t3-playable=1");
+    await expect.element(screen.getByText("Converting…")).toBeVisible();
+
+    await loadMetadata(screen);
+    await expect.element(screen.getByText("Converting…")).not.toBeInTheDocument();
+    await screen.rerender(
+      <MediaVideoPlayer src="/api/assets/renewed/clip.mp4" label="clip" revision="file-1" />,
+    );
+    await expectVideoSrc(screen, "/api/assets/first/clip.mp4?t3-playable=1");
   });
 });
