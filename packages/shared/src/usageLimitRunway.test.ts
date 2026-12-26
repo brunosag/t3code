@@ -53,10 +53,12 @@ describe("limitRunway", () => {
 
   it("spends a window by its banked reset's planned use, then by its own reset", () => {
     const { window } = weekly(20, 5 * DAY);
-    const planned = (at: number) =>
+    const planned = (at: number, banked = true) =>
       limitRunway(
         {
-          members: [{ window: { ...window, plan: { at, plannedAt: now, remainingPercent: 80 } } }],
+          members: [
+            { window: { ...window, plan: { at, plannedAt: now, remainingPercent: 80, banked } } },
+          ],
         },
         now,
       );
@@ -76,6 +78,11 @@ describe("limitRunway", () => {
       [Math.round((80 / 36) * 24), true],
       [120, false],
     ]);
+    // A reset the provider is expected to give paces alike, but late, it can't be counted on.
+    const given = planned(now + 2 * DAY, false);
+    expect(given?.safe?.perDay).toBeCloseTo(40, 3);
+    expect(refills(given)?.[0]).toEqual([48, false]);
+    expect(planned(now, false)?.safe?.perDay).toBeCloseTo(16, 3);
   });
 
   it("finds when a banked reset cleared the window, not a spike, a part refill or its own reset", () => {

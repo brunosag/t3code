@@ -35,7 +35,7 @@ export const UsagePaceBar = Schema.Struct({
   capNote: Schema.optional(Schema.String),
   /** Epoch ms for the live ticking countdown under the pace tick (or bar end when no tick). */
   resetsAtMs: Schema.NullOr(Schema.Finite),
-  /** `resetsAtMs` is when a banked reset is planned for (past once due), not the limit's own reset. */
+  /** `resetsAtMs` is when a banked reset is planned for (past once due), not a reset of the limit's. */
   countsToPlannedUse: Schema.optional(Schema.Boolean),
   /** Optional bank cells replacing the single continuous fill. */
   cells: Schema.optional(Schema.Array(UsagePaceBarCell)),
@@ -85,16 +85,20 @@ export type UsageDetailAccountWindow = typeof UsageDetailAccountWindow.Type;
 const ResetPlanMoment = Schema.Struct({
   kind: ResetPlanKind,
   atMs: Schema.Finite,
-  /** The daily spend it takes, before and after. */
+  /** What it takes to spend the limit by then. */
   note: Schema.String,
+  /** The banked reset to use then. */
+  creditId: Schema.optional(Schema.String),
 });
 
-/** The moments a banked reset can be planned for, and the one it is. */
+/** When a limit resets: on its schedule, or at a moment picked before it. */
 export const ResetPlanOffer = Schema.Struct({
+  windowId: Schema.String,
+  label: Schema.String,
   selected: Schema.NullOr(ResetPlanMoment),
   choices: Schema.Array(Schema.Struct({ ...ResetPlanMoment.fields, label: Schema.String })),
-  /** The latest moment a picked time can be. */
-  untilMs: Schema.Finite,
+  /** The limit's own reset, and the latest a picked time can be. */
+  scheduledAtMs: Schema.Finite,
 });
 export type ResetPlanOffer = typeof ResetPlanOffer.Type;
 
@@ -103,8 +107,6 @@ export const UsageDetailBankedOption = Schema.Struct({
   label: Schema.String,
   availableCount: Schema.Int,
   expiresAtMs: Schema.NullOr(Schema.Finite),
-  /** Absent for logins no hub holds. */
-  plan: Schema.optional(ResetPlanOffer),
 });
 export type UsageDetailBankedOption = typeof UsageDetailBankedOption.Type;
 
@@ -120,6 +122,8 @@ export const UsageDetailAccount = Schema.Struct({
   instanceId: Schema.NullOr(Schema.String),
   windows: Schema.Array(UsageDetailAccountWindow),
   bankedOptions: Schema.Array(UsageDetailBankedOption),
+  /** Empty for logins no hub holds. */
+  resets: Schema.Array(ResetPlanOffer),
 });
 export type UsageDetailAccount = typeof UsageDetailAccount.Type;
 

@@ -657,17 +657,19 @@ function AccountDetailRow({
                 Use
               </Button>
             </div>
-            {opt.plan && opt.creditId !== null && account.accountId !== null ? (
-              <ResetPlanSelect
-                accountId={account.accountId}
-                creditId={opt.creditId}
-                offer={opt.plan}
-                now={now}
-              />
-            ) : null}
           </div>
         );
       })}
+      {account.accountId === null
+        ? null
+        : account.resets.map((offer) => (
+            <ResetPlanSelect
+              key={offer.windowId}
+              accountId={account.accountId!}
+              offer={offer}
+              now={now}
+            />
+          ))}
     </div>
   );
 }

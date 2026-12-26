@@ -103,21 +103,23 @@ export const UsageLimitSourceAccountProfile = Schema.Struct({
 });
 export type UsageLimitSourceAccountProfile = typeof UsageLimitSourceAccountProfile.Type;
 
-/** How the moment to use a banked reset was chosen; the moment itself is fixed when chosen. */
+/** How the moment was chosen, all but `custom` for a banked reset; the moment itself is fixed when chosen. */
 export const ResetPlanKind = Schema.Literals(["soon", "even", "expiry", "custom"]);
 export type ResetPlanKind = typeof ResetPlanKind.Type;
 
-/** When a banked reset is meant to be used, which its limit's pace then aims to be spent by. */
+/** When a limit is expected to reset ahead of its schedule, which its pace then aims to be spent by. */
 export const ResetPlan = Schema.Struct({
   kind: ResetPlanKind,
   at: IsoDateTime,
+  /** The banked reset meant to be used then; absent for a reset the provider is expected to give. */
+  creditId: Schema.optional(TrimmedNonEmptyString),
   /** Pace runs from what was left when the plan was made. */
   plannedAt: IsoDateTime,
   remainingPercent: Schema.Finite,
 });
 export type ResetPlan = typeof ResetPlan.Type;
 
-/** By credit id. */
+/** By window id. */
 export const ResetPlans = Schema.Record(TrimmedNonEmptyString, ResetPlan);
 export type ResetPlans = typeof ResetPlans.Type;
 
@@ -210,9 +212,15 @@ export type UsageLimitSourceSetRouteByResetInput = typeof UsageLimitSourceSetRou
 export const UsageLimitSourceSetResetPlanInput = Schema.Struct({
   sourceId: UsageLimitSourceId,
   accountId: TrimmedNonEmptyString,
-  creditId: TrimmedNonEmptyString,
+  windowId: TrimmedNonEmptyString,
   /** Null goes back to pacing by the limit's own reset. */
-  plan: Schema.NullOr(Schema.Struct({ kind: ResetPlanKind, at: IsoDateTime })),
+  plan: Schema.NullOr(
+    Schema.Struct({
+      kind: ResetPlanKind,
+      at: IsoDateTime,
+      creditId: Schema.optional(TrimmedNonEmptyString),
+    }),
+  ),
 });
 export type UsageLimitSourceSetResetPlanInput = typeof UsageLimitSourceSetResetPlanInput.Type;
 

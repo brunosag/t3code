@@ -65,16 +65,14 @@ const toLocalInput = (ms: number) => {
   return new Date(ms - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 };
 
-/** Picks when a hub login's banked reset will be used, which its limit's pace then aims at. */
+/** Moves a hub login's limit reset ahead of its schedule, which the limit's pace then aims at. */
 export function ResetPlanSelect({
   accountId,
-  creditId,
   offer,
   now,
   className,
 }: {
   readonly accountId: string;
-  readonly creditId: string;
   readonly offer: ResetPlanOffer;
   readonly now: number;
   readonly className?: string;
@@ -82,7 +80,7 @@ export function ResetPlanSelect({
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const setResetPlan = useAtomCommand(
     serverEnvironment.setUsageLimitSourceResetPlan,
-    "Plan banked reset",
+    "Change reset time",
   );
   // Each server keeps its own copy of the hub's settings and the freshest reading shows, so all change together.
   const writable = [...presentations].flatMap(([environmentId, { serverConfig }]) =>
@@ -92,15 +90,25 @@ export function ResetPlanSelect({
           .map((source) => ({ environmentId, sourceId: source.id }))
       : [],
   );
-  const { selected, choices, untilMs } = offer;
-  const save = (plan: { readonly kind: ResetPlanKind; readonly atMs: number } | null) => {
-    const input = plan && { kind: plan.kind, at: new Date(plan.atMs).toISOString() };
+  const { windowId, label, selected, choices, scheduledAtMs } = offer;
+  const save = (
+    plan: {
+      readonly kind: ResetPlanKind;
+      readonly atMs: number;
+      readonly creditId?: string | undefined;
+    } | null,
+  ) => {
+    const input = plan && {
+      kind: plan.kind,
+      at: new Date(plan.atMs).toISOString(),
+      ...(plan.creditId === undefined ? {} : { creditId: plan.creditId }),
+    };
     for (const { environmentId, sourceId } of writable) {
-      void setResetPlan({ environmentId, input: { sourceId, accountId, creditId, plan: input } });
+      void setResetPlan({ environmentId, input: { sourceId, accountId, windowId, plan: input } });
     }
   };
   const items = [
-    { value: "none", label: "No plan", atMs: null },
+    { value: "none", label: "On schedule", atMs: scheduledAtMs },
     ...choices.map(({ kind, label, atMs }) => ({
       value: kind,
       label,
@@ -112,19 +120,20 @@ export function ResetPlanSelect({
   return (
     <div className={cn("flex flex-col gap-1.5 text-xs", className)}>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-muted-foreground">Plan to use</span>
+        <span className="text-muted-foreground">{label}</span>
         <Select
           items={items}
           value={selected?.kind ?? "none"}
           disabled={writable.length === 0}
           onValueChange={(value) => {
             if (value === "custom") {
-              const start = selected && selected.atMs > now ? selected.atMs : (now + untilMs) / 2;
-              save({ kind: "custom", atMs: Math.min(start, untilMs) });
+              const start =
+                selected && selected.atMs > now ? selected.atMs : (now + scheduledAtMs) / 2;
+              save({ kind: "custom", atMs: Math.min(start, scheduledAtMs) });
             } else save(choices.find((choice) => choice.kind === value) ?? null);
           }}
         >
-          <SelectTrigger size="xs" variant="ghost" aria-label="Plan to use">
+          <SelectTrigger size="xs" variant="ghost" aria-label={label}>
             <SelectValue />
           </SelectTrigger>
           <SelectPopup align="end">
@@ -149,14 +158,14 @@ export function ResetPlanSelect({
           type="datetime-local"
           nativeInput
           size="sm"
-          aria-label="Time to use the reset"
+          aria-label={`${label} time`}
           defaultValue={toLocalInput(custom)}
           min={toLocalInput(now)}
-          max={toLocalInput(untilMs)}
+          max={toLocalInput(scheduledAtMs)}
           onBlur={(event) => {
             const at = Date.parse(event.target.value);
             if (event.target.value === toLocalInput(custom)) return;
-            if (at > now && at <= untilMs) save({ kind: "custom", atMs: at });
+            if (at > now && at <= scheduledAtMs) save({ kind: "custom", atMs: at });
             else event.target.value = toLocalInput(custom);
           }}
           onKeyDown={(event) => {
@@ -244,9 +253,10 @@ export function BankedResetButton({
   const { canManage, busy, redeem } = useRedeemBankedReset(environmentId);
   const [open, setOpen] = useState(false);
   const next = reset.expiries[0];
+  const window = account.limits.windows.find((candidate) => candidate.id === reset.windowId);
   const offer =
-    account.resetPlans && "accountId" in reset.input
-      ? resetPlanOffer(account.limits, account.resetPlans, reset.input.creditId, now)
+    account.resetPlans && window
+      ? resetPlanOffer(account.limits, account.resetPlans, window, now)
       : null;
   const rows = [
     ...reset.expiries,
@@ -302,7 +312,6 @@ export function BankedResetButton({
         {offer && "accountId" in reset.input ? (
           <ResetPlanSelect
             accountId={reset.input.accountId}
-            creditId={reset.input.creditId}
             offer={offer}
             now={now}
             className="mt-4"

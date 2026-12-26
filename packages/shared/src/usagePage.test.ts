@@ -163,7 +163,7 @@ describe("buildUsagePage", () => {
     expect(row.inlineSessions[0]!.banked?.count).toBe(1);
   });
 
-  it("aims a limit's pace at its banked reset's planned use, and offers the moments to plan", () => {
+  it("aims a limit's pace at a reset expected ahead of schedule, and offers the moments to pick", () => {
     const now = at("2026-12-22T12:00:00Z");
     const page = (used: number, plans: ResetPlans, resetsIn = 7 * DAY, expiresIn = 7 * DAY) =>
       buildUsagePage({
@@ -216,13 +216,19 @@ describe("buildUsagePage", () => {
         ],
       }).rows[0]!;
     const offer = (row: ReturnType<typeof page>) =>
-      row.detail.kind === "provider" ? row.detail.accounts[0]!.bankedOptions[0]!.plan : undefined;
-    const plan = (at: number, plannedAt: number, remainingPercent: number) => ({
-      full: {
-        kind: "custom" as const,
+      row.detail.kind === "provider" ? row.detail.accounts[0]!.resets[0] : undefined;
+    const plan = (
+      at: number,
+      plannedAt: number,
+      remainingPercent: number,
+      creditId?: string,
+    ): ResetPlans => ({
+      seven_day: {
+        kind: "custom",
         at: isoAt(at),
         plannedAt: isoAt(plannedAt),
         remainingPercent,
+        ...(creditId ? { creditId } : {}),
       },
     });
 
@@ -242,7 +248,7 @@ describe("buildUsagePage", () => {
     ]);
 
     // Planned a day ago for a day from now, with 80% left then: half of that should be left.
-    const halfway = page(40, plan(now + DAY, now - DAY, 80), 4 * DAY);
+    const halfway = page(40, plan(now + DAY, now - DAY, 80, "full"), 4 * DAY);
     expect(halfway.lead).toMatchObject({
       pace: 0.4,
       note: "+20%",
@@ -250,13 +256,13 @@ describe("buildUsagePage", () => {
       countsToPlannedUse: true,
     });
     // Once due, everything left is there to spend.
-    expect(page(40, plan(now - HOUR, now - DAY, 80), 4 * DAY).lead).toMatchObject({
+    expect(page(40, plan(now - HOUR, now - DAY, 80, "full"), 4 * DAY).lead).toMatchObject({
       pace: 0,
       note: "+60%",
     });
     // As soon as possible is due at once, even if a clock runs a little apart from the server's.
     for (const plannedAt of [now + 2 * 60_000, now - 2 * 60_000]) {
-      expect(page(40, plan(now, plannedAt, 60), 4 * DAY).lead?.pace).toBe(0);
+      expect(page(40, plan(now, plannedAt, 60, "full"), 4 * DAY).lead?.pace).toBe(0);
     }
     // A plan from before the week started, or past its reset, leaves this week's pace alone.
     for (const other of [
@@ -267,6 +273,24 @@ describe("buildUsagePage", () => {
       expect(lead).toMatchObject({ pace: 0.57, resetsAtMs: now + 4 * DAY });
       expect(lead?.countsToPlannedUse).toBeUndefined();
     }
+
+    // A reset the provider is expected to give, seven hours away: the same pace, its own countdown.
+    const soon = page(1, plan(now + 7 * HOUR, now, 99), 6 * DAY);
+    expect(soon.lead).toMatchObject({ pace: 0.99, resetsAtMs: now + 7 * HOUR });
+    expect(soon.lead?.countsToPlannedUse).toBeUndefined();
+    expect(offer(soon)?.selected?.note).toBe("99% to spend by then");
+    // It lapses hours late, with a banked reset since used, or once a week in use starts over early.
+    for (const [lapsed, resetsIn] of [
+      [plan(now - 7 * HOUR, now - DAY, 99), 6 * DAY],
+      [plan(now + HOUR, now - DAY, 99, "used"), 6 * DAY],
+      [plan(now + HOUR, now - DAY, 60), 7 * DAY - HOUR],
+    ] as const) {
+      expect(page(1, lapsed, resetsIn).lead?.resetsAtMs).toBe(now + resetsIn);
+    }
+    // An unused week only starts on first use, which isn't a reset.
+    expect(page(1, plan(now + HOUR, now - DAY, 100), 7 * DAY - HOUR).lead?.resetsAtMs).toBe(
+      now + HOUR,
+    );
   });
 
   it("models Colab as a bank of held grants with a booked downgrade affecting only future grants", () => {

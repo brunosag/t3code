@@ -40,6 +40,8 @@ import { detectColabEvents, mergeColabUsageSnapshots } from "./colabUsage.ts";
 import {
   bankedResetWindow,
   evenRemaining,
+  expectedReset,
+  type LimitWindow,
   paceLine,
   resetPlanOffer,
   withResetPlan,
@@ -303,7 +305,7 @@ function poolWindows(
 ): PooledWindow[] {
   interface MemberWin {
     readonly account: AccountEntry;
-    readonly win: ServerProviderUsageWindow;
+    readonly win: LimitWindow;
     readonly resetsAtMs: number | null;
   }
 
@@ -343,7 +345,8 @@ function poolWindows(
         list = [];
         buckets.set(bucket, list);
       }
-      list.push({ account: acc, win, resetsAtMs: parseIso(win.resetsAt) });
+      const planned = withResetPlan(acc.limits, acc.resetPlans, win, nowMs);
+      list.push({ account: acc, win: planned, resetsAtMs: expectedReset(planned) });
     }
   }
 
@@ -382,10 +385,12 @@ function poolWindows(
     for (let i = 0; i < members.length; i++) {
       const m = members[i]!;
       const w = weights[i]!;
-      const win = withResetPlan(m.account.limits, m.account.resetPlans, m.win);
+      const { win } = m;
       const line = paceLine(win);
       if (!line) continue;
-      if (line.planned) plannedUseMs = Math.min(plannedUseMs, line.to);
+      if (win.plan?.banked && line.to === win.plan.at) {
+        plannedUseMs = Math.min(plannedUseMs, line.to);
+      }
       timedWeight += w;
       elapsedSum += w * (1 - (evenRemaining(win, nowMs) ?? 0) / 100);
       // The time an even pace takes over a full window, which turns a gap into time.
@@ -695,13 +700,6 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
     }));
     const detailAccounts: UsageDetailAccount[] = allAccounts.map((acc) => {
       const credits = acc.limits.resetCredits;
-      const planOf = (creditId: string) => {
-        const plan =
-          acc.sourceId === null
-            ? null
-            : resetPlanOffer(acc.limits, acc.resetPlans, creditId, nowMs);
-        return plan ? { plan } : {};
-      };
       const bankedOptions: UsageDetailBankedOption[] =
         credits && credits.availableCount > 0
           ? (credits.options && credits.options.length > 0
@@ -724,7 +722,6 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
                 label: o.label,
                 availableCount: o.availableCount,
                 expiresAtMs: parseIso(o.expiresAt),
-                ...planOf(o.creditId),
               }))
           : [];
       return {
@@ -742,6 +739,12 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
           remainingPercent: Math.max(0, Math.min(100, Math.round(100 - w.usedPercent))),
         })),
         bankedOptions,
+        resets:
+          acc.sourceId === null
+            ? []
+            : acc.limits.windows.flatMap(
+                (window) => resetPlanOffer(acc.limits, acc.resetPlans, window, nowMs) ?? [],
+              ),
       };
     });
 

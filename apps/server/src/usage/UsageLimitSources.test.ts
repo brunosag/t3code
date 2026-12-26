@@ -442,39 +442,48 @@ it.effect("routes a provider's logins by their weekly reset while the hub is set
   );
 });
 
-it.effect("plans a login's banked reset, and drops the plan once the reset is used", () => {
+it.effect("moves a login's limit reset, and drops one for a banked reset once that is used", () => {
   const hubId = UsageLimitSourceId.make("hub");
   let banked = 1;
   return Effect.gen(function* () {
     const sources = yield* UsageLimitSources.make;
     yield* sources.refresh;
-    const plan = (at: string) =>
+    const plan = (at: string, creditId?: string, windowId = "secondary") =>
       sources.setResetPlan({
         sourceId: hubId,
         accountId: "team.json",
-        creditId: "credit",
-        plan: { kind: "custom", at },
+        windowId,
+        plan: { kind: "custom", at, ...(creditId ? { creditId } : {}) },
       });
     const plans = Effect.map(sources.current, ([source]) => source?.accounts[0]?.resetPlans);
-    yield* plan("1970-01-03T00:00:00.000Z");
-    // A later read keeps it.
-    yield* sources.refresh;
-    expect(yield* plans).toEqual({
-      credit: {
-        kind: "custom",
-        at: "1970-01-03T00:00:00.000Z",
-        plannedAt: "1970-01-01T00:00:00.000Z",
-        remainingPercent: 60,
-      },
-    });
-    yield* sources.consumeResetCredit({
+    const consume = sources.consumeResetCredit({
       sourceId: hubId,
       accountId: "team.json",
       creditId: "credit",
     });
+    yield* plan("1970-01-03T00:00:00.000Z", "credit");
+    // A later read keeps it.
+    yield* sources.refresh;
+    const saved = {
+      kind: "custom",
+      at: "1970-01-03T00:00:00.000Z",
+      plannedAt: "1970-01-01T00:00:00.000Z",
+      remainingPercent: 60,
+    };
+    expect(yield* plans).toEqual({ secondary: { ...saved, creditId: "credit" } });
+    yield* consume;
     expect(yield* plans).toEqual({});
-    expect((yield* Effect.flip(plan("1970-01-04T00:00:00.000Z"))).message).toBe(
-      "That reset is no longer banked.",
+    yield* plan("1970-01-03T00:00:00.000Z");
+    expect(yield* plans).toEqual({ secondary: saved });
+    yield* sources.setResetPlan({
+      sourceId: hubId,
+      accountId: "team.json",
+      windowId: "secondary",
+      plan: null,
+    });
+    expect(yield* plans).toEqual({});
+    expect((yield* Effect.flip(plan("1970-01-04T00:00:00.000Z", undefined, "gone"))).message).toBe(
+      "That limit is no longer reported.",
     );
   }).pipe(
     Effect.provide([

@@ -20,7 +20,6 @@ import {
 import { settingsSecretLiteral } from "@t3tools/contracts/settingsSecretValue";
 import type { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
-import { bankedCredits } from "@t3tools/shared/resetPlan";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { hubRoutes, windowLimitsModel } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
@@ -94,7 +93,7 @@ export class UsageLimitSources extends Context.Service<
     readonly setRouteByReset: (
       input: UsageLimitSourceSetRouteByResetInput,
     ) => Effect.Effect<void, UsageLimitSourceError>;
-    /** Sets when a login's banked reset is meant to be used, which its limit's pace then aims at. */
+    /** Sets when a login's limit is expected to reset ahead of schedule, which its pace then aims at. */
     readonly setResetPlan: (
       input: UsageLimitSourceSetResetPlanInput,
     ) => Effect.Effect<void, UsageLimitSourceError>;
@@ -167,16 +166,19 @@ function savedAccountFields(config: UsageLimitSourceConfig, accountId: string) {
   };
 }
 
-/** The same config when nothing was planned. */
+/** Drops the plans for a banked reset once used; the same config when it had none. */
 function withoutResetPlan(
   config: UsageLimitSourceConfig,
   accountId: string,
   creditId: string,
 ): UsageLimitSourceConfig {
-  const plans = config.resetPlans?.[accountId];
-  if (!plans?.[creditId]) return config;
-  const { [creditId]: _used, ...rest } = plans;
-  return { ...config, resetPlans: { ...config.resetPlans, [accountId]: rest } };
+  const plans = Object.entries(config.resetPlans?.[accountId] ?? {});
+  const kept = plans.filter(([, plan]) => plan.creditId !== creditId);
+  if (kept.length === plans.length) return config;
+  return {
+    ...config,
+    resetPlans: { ...config.resetPlans, [accountId]: Object.fromEntries(kept) },
+  };
 }
 
 function missingManagementKey(config: UsageLimitSourceConfig): string {
@@ -536,26 +538,25 @@ export const make = Effect.gen(function* () {
     const account = previous
       .find((source) => source.id === input.sourceId)
       ?.accounts.find((candidate) => candidate.id === input.accountId);
-    const credits = account ? bankedCredits(account.usageLimits) : [];
-    const credit = credits.find((candidate) => candidate.creditId === input.creditId);
-    if (input.plan !== null && !credit?.window) {
-      return yield* new UsageLimitSourceError({ detail: "That reset is no longer banked." });
+    const windows = account?.usageLimits.windows ?? [];
+    const window = windows.find((candidate) => candidate.id === input.windowId);
+    if (input.plan !== null && !window) {
+      return yield* new UsageLimitSourceError({ detail: "That limit is no longer reported." });
     }
-    // Plans for resets since used or expired go with the write.
+    // Plans for limits no longer reported go with the write.
     const kept = Object.entries(account?.resetPlans ?? {}).filter(
-      ([id]) =>
-        id !== input.creditId && credits.some((candidate) => String(candidate.creditId) === id),
+      ([id]) => id !== input.windowId && windows.some((candidate) => candidate.id === id),
     );
     const plans: ResetPlans = Object.fromEntries([
       ...kept,
-      ...(input.plan !== null && credit?.window
+      ...(input.plan !== null && window
         ? [
             [
-              input.creditId,
+              input.windowId,
               {
                 ...input.plan,
                 plannedAt: DateTime.formatIso(yield* DateTime.now),
-                remainingPercent: 100 - credit.window.usedPercent,
+                remainingPercent: 100 - window.usedPercent,
               },
             ] as const,
           ]

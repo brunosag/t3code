@@ -28,7 +28,13 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
-import { bankedResetWindow, evenRemaining, type LimitWindow, withResetPlan } from "./resetPlan.ts";
+import {
+  bankedResetWindow,
+  evenRemaining,
+  expectedReset,
+  type LimitWindow,
+  withResetPlan,
+} from "./resetPlan.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -424,7 +430,7 @@ export interface LimitAccount {
   readonly disabled: boolean;
   /** The hub's last read of this login failed, so `limits` is an earlier reading. */
   readonly stale: boolean;
-  /** When its banked resets are meant to be used, by credit; undefined for logins no hub holds. */
+  /** When its limits are expected to reset ahead of schedule, by window; undefined for logins no hub holds. */
   readonly resetPlans?: ResetPlans | undefined;
   readonly limits: ServerProviderUsageLimits;
 }
@@ -1024,7 +1030,7 @@ function poolMember(
   if (!spentWeekly) {
     return {
       account,
-      window: withResetPlan(account.limits, account.resetPlans, reported),
+      window: withResetPlan(account.limits, account.resetPlans, reported, now),
       refillPercent: reported.usedPercent,
     };
   }
@@ -1123,7 +1129,7 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
         : null;
     const resets = members
       .flatMap((member) => {
-        const at = resetMillis(member.window);
+        const at = expectedReset(member.window);
         return at === null
           ? []
           : [

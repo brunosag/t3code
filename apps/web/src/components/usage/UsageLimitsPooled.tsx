@@ -52,6 +52,7 @@ import {
   formatDuration,
   formatResetsIn,
 } from "@t3tools/shared/usageLimitsCopy";
+import { expectedReset } from "@t3tools/shared/resetPlan";
 import { limitRunway } from "@t3tools/shared/usageLimitRunway";
 import { buildUsagePage, toUsagePageProviderInput } from "@t3tools/shared/usagePage";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -245,7 +246,7 @@ function AccountRow({
     isDragging,
   } = useSortable({ id: account.key, disabled: grip !== "handle" });
   const name = accountName(account);
-  const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
+  const resetsAt = expectedReset(window) ?? Number.NaN;
   return (
     <RunwayRow
       ref={setNodeRef}

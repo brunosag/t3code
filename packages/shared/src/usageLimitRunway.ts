@@ -68,8 +68,10 @@ export interface LimitRunway {
 interface Account {
   balance: number;
   reset: number;
-  /** When a banked reset refills it: then, or as soon as it runs out; null without one planned. */
+  /** When a reset ahead of schedule refills it; null without one expected. */
   planned: number | null;
+  /** The planned one is banked, so it is used as soon as the account runs out. */
+  readonly banked: boolean;
   readonly period: number;
   readonly cap: number;
 }
@@ -90,6 +92,7 @@ function accountsOf(pool: Pool, now: number): Account[] | null {
         balance: 0,
         reset: reset > now ? reset : Infinity,
         planned: null,
+        banked: false,
         period: Infinity,
         cap,
       });
@@ -107,7 +110,9 @@ function accountsOf(pool: Pool, now: number): Account[] | null {
     accounts.push({
       balance: missed > 0 ? cap : ((100 - window.usedPercent) / 100) * cap,
       reset: reset + missed * period,
-      planned: window.plan?.at ?? null,
+      // A late reset the provider is expected to give has no moment left to count on.
+      planned: window.plan && (window.plan.banked || window.plan.at > now) ? window.plan.at : null,
+      banked: window.plan?.banked ?? false,
       period,
       cap,
     });
@@ -119,8 +124,8 @@ function accountsOf(pool: Pool, now: number): Account[] | null {
 const nextRefill = (account: Account) => Math.min(account.reset, account.planned ?? Infinity);
 
 /**
- * Spends from the account that refills first, since its quota is lost then. A planned banked reset
- * is used at its moment, or `early` when the account runs out before it.
+ * Spends from the account that refills first, since its quota is lost then. A planned reset comes at
+ * its moment; a banked one is used `early` when the account runs out before it.
  */
 function simulate(
   start: readonly Account[],
@@ -136,23 +141,28 @@ function simulate(
   const refills: Array<{ at: number; percent: number; banked: boolean }> = [];
   let out: { at: number; until: number } | null = null;
   let t = now;
-  const refill = (refilled: readonly Account[], banked: boolean) => {
+  const refill = (refilled: readonly Account[], planned: boolean) => {
     let restored = 0;
     for (const account of refilled) {
       restored += account.cap - account.balance;
       account.balance = account.cap;
-      if (banked) account.planned = null;
+      if (planned) account.planned = null;
       else account.reset += account.period;
     }
     if (restored <= EPSILON) return;
-    refills.push({ at: t, percent: restored, banked });
+    refills.push({
+      at: t,
+      percent: restored,
+      banked: planned && refilled.some((account) => account.banked),
+    });
     points.push({ at: t, remaining: total() });
   };
   while (t < end) {
     // One already due waits for the account to run out rather than waste what it has left.
     refill(
       accounts.filter(
-        ({ balance, planned }) => planned !== null && balance <= EPSILON && (early || planned <= t),
+        ({ balance, planned, banked }) =>
+          planned !== null && banked && balance <= EPSILON && (early || planned <= t),
       ),
       true,
     );
