@@ -183,7 +183,7 @@ jobs:
       # off that same value.
       #
       # The core is the rule the fork's desktop AppImage already uses
-      # (scripts/resolve-nightly-release.ts): one patch above the release package,
+      # (.github/scripts/release-version.cjs): one patch above the release package,
       # so a build sorts above the stable release it is based on. Both artifact
       # lines carry it so this server and those clients compare on the same core.
       # The update affordance itself is not offered for these builds at all
@@ -193,10 +193,7 @@ jobs:
         id: version
         run: |
           set -euo pipefail
-          base="$(node scripts/resolve-nightly-release.ts \
-            --date "$(date -u +%Y%m%d)" \
-            --run-number "$GITHUB_RUN_NUMBER" \
-            --sha "$GITHUB_SHA" | sed -n 's/^base_version=//p')"
+          base="$(node -e 'const { prereleaseVersion } = require("./.github/scripts/release-version.cjs"); const { version } = prereleaseVersion({ channel: "nightly", desktopVersion: require("./apps/desktop/package.json").version, date: new Date().toISOString(), runNumber: 1, sha: process.argv[1] }); console.log(version.split("-")[0]);' "$GITHUB_SHA")"
           test -n "$base"
           version="${base}-fork.$(git rev-parse --short=9 HEAD)"
           node -e 'const fs = require("node:fs"); const file = "apps/server/package.json"; const pkg = JSON.parse(fs.readFileSync(file, "utf8")); pkg.version = process.argv[1]; fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");' "$version"

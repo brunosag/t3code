@@ -21,6 +21,14 @@ for package in @ff-labs/fff-node @cursor/sdk; do
   }
 done
 
+# Upstream deletes scripts the fork's own workflows run (resolve-nightly-release.ts, Dec 2026).
+for script in $(grep -ohE '(\.github/)?scripts/[A-Za-z0-9_./-]+\.(ts|cjs|mjs|sh)' .github/workflows/*.yml | sort -u); do
+  test -e "$script" || {
+    echo "fork-check: a fork workflow runs $script, which no longer exists" >&2
+    exit 1
+  }
+done
+
 # The Linux desktop app, packaged or from source, wears T3 One's icon.
 grep -qF '"assets/prod/t3-one-universal-1024.png"' scripts/build-desktop-artifact.ts &&
   grep -qF '"t3-one-universal-1024.png"' apps/desktop/src/app/DesktopAssets.ts || {

@@ -106,11 +106,8 @@ jobs:
       - id: version
         name: Resolve build version
         run: |
-          node scripts/resolve-nightly-release.ts \
-            --date "$(date -u +%Y%m%d)" \
-            --run-number "${{ github.run_number }}" \
-            --sha "${{ github.sha }}" \
-            --github-output
+          node -e 'const { prereleaseVersion } = require("./.github/scripts/release-version.cjs"); const [sha, runNumber] = process.argv.slice(1); const { version, tag } = prereleaseVersion({ channel: "nightly", desktopVersion: require("./apps/desktop/package.json").version, date: new Date().toISOString(), runNumber, sha }); require("node:fs").appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ntag=${tag}\nshort_sha=${sha.slice(0, 12)}\n`);' \
+            "${{ github.sha }}" "${{ github.run_number }}"
 
       - name: Align package versions to build version
         run: node scripts/update-release-package-versions.ts "${{ steps.version.outputs.version }}"
