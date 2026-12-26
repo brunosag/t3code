@@ -69,6 +69,8 @@ const layerElectronTheme = Layer.succeed(ElectronTheme.ElectronTheme, {
 const layerDesktopTray = Layer.succeed(DesktopTray.DesktopTray, {
   configure: Effect.void,
   isActive: Effect.succeed(false),
+  initialize: Effect.void,
+  keepRunning: () => Effect.void,
 });
 
 function layerElectronWindow(destroyAll: Effect.Effect<void> = Effect.void) {
@@ -152,6 +154,8 @@ describe("DesktopLifecycle", () => {
           Layer.succeed(DesktopTray.DesktopTray, {
             configure: Effect.void,
             isActive: Effect.succeed(trayActive),
+            initialize: Effect.void,
+            keepRunning: () => Effect.void,
           }),
         ),
         Layer.provideMerge(DesktopShutdown.layer),
