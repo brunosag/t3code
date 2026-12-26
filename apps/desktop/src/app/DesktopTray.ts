@@ -12,6 +12,7 @@ import * as Scope from "effect/Scope";
 import * as Electron from "electron";
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopAssets from "./DesktopAssets.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
@@ -37,6 +38,10 @@ export class DesktopTray extends Context.Service<
   {
     readonly configure: Effect.Effect<void, never, Scope.Scope>;
     readonly isActive: Effect.Effect<boolean>;
+    /** Applies the saved "Keep running in tray" choice. */
+    readonly initialize: Effect.Effect<void>;
+    /** Closing the window hides it instead, while the tray shows. The app keeps running either way. */
+    readonly keepRunning: (enabled: boolean) => Effect.Effect<void>;
   }
 >()("@t3tools/desktop/app/DesktopTray") {}
 
@@ -51,7 +56,15 @@ const make = Effect.gen(function* () {
   const state = yield* DesktopState.DesktopState;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
   const active = yield* Ref.make(false);
+  const hideOnClose = yield* Ref.make(false);
+  // A hidden window needs a tray icon to come back from.
+  const syncCloseToTray = Effect.gen(function* () {
+    yield* Ref.set(state.closeToTray, (yield* Ref.get(hideOnClose)) && (yield* Ref.get(active)));
+  });
+  const setActive = (value: boolean) =>
+    Ref.set(active, value).pipe(Effect.andThen(syncCloseToTray));
   const configured = yield* Ref.make(false);
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const open = () => {
@@ -115,9 +128,9 @@ const make = Effect.gen(function* () {
         },
         catch: (cause) => new DesktopTrayCreateError({ platform: environment.platform, cause }),
       }),
-      ({ tray }) => Effect.sync(() => tray.destroy()).pipe(Effect.ensuring(Ref.set(active, false))),
+      ({ tray }) => Effect.sync(() => tray.destroy()).pipe(Effect.ensuring(setActive(false))),
     );
-    yield* Ref.set(active, true);
+    yield* setActive(true);
     if (environment.platform !== "darwin") {
       const update = () => {
         if (prefersDarkIcon() === dark) return;
@@ -163,8 +176,8 @@ const make = Effect.gen(function* () {
           }),
         catch: (cause) => new DesktopTrayCreateError({ platform: environment.platform, cause }),
       }),
-      (close) => Effect.sync(close).pipe(Effect.ensuring(Ref.set(active, false))),
-    ).pipe(Effect.andThen(Ref.set(active, true)));
+      (close) => Effect.sync(close).pipe(Effect.ensuring(setActive(false))),
+    ).pipe(Effect.andThen(setActive(true)));
     const started = yield* start.pipe(
       Effect.as(true),
       Effect.catch((error) =>
@@ -202,7 +215,25 @@ const make = Effect.gen(function* () {
     yield* configureElectronTray;
   }).pipe(Effect.withSpan("desktop.tray.configure"));
 
-  return DesktopTray.of({ configure, isActive: Ref.get(active) });
+  const keepRunning = (enabled: boolean) =>
+    Ref.set(hideOnClose, enabled).pipe(Effect.andThen(syncCloseToTray));
+
+  return DesktopTray.of({
+    configure,
+    isActive: Ref.get(active),
+    initialize: clientSettings.get.pipe(
+      Effect.flatMap((stored) =>
+        keepRunning(Option.isSome(stored) && stored.value.keepRunningInTray),
+      ),
+      Effect.catch((error) =>
+        logWarning("could not read client settings for the tray toggle", {
+          message: error.message,
+        }),
+      ),
+      Effect.withSpan("desktop.tray.initialize"),
+    ),
+    keepRunning,
+  });
 });
 
 export const layer = Layer.effect(DesktopTray, make);

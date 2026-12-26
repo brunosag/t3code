@@ -88,9 +88,11 @@ describe("scopeProjectSettingsGroup", () => {
       (member) => member.environmentId === remoteEnvironmentId,
     );
 
-    expect(group.displayName).toBe("owner/repo");
+    // The fork names a group after the title most of its members share.
+    const groupName = count > 1 ? "Remote App" : "owner/repo";
+    expect(group.displayName).toBe(groupName);
     expect(scopeProjectSettingsGroup(group, members).displayName).toBe("Remote App");
-    expect(scopeProjectSettingsGroup(group, group.memberProjects).displayName).toBe("owner/repo");
+    expect(scopeProjectSettingsGroup(group, group.memberProjects).displayName).toBe(groupName);
   });
 });
 

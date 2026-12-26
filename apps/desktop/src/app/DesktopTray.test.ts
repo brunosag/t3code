@@ -70,6 +70,7 @@ import * as DesktopAssets from "./DesktopAssets.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopTray from "./DesktopTray.ts";
+import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import type { StatusNotifierItemOptions } from "./LinuxStatusNotifierItem.ts";
 
 beforeEach(() => {
@@ -143,9 +144,35 @@ function layerTray(platform: NodeJS.Platform, activate = Effect.void, quit = Eff
         syncAppearance: Effect.void,
       }),
     ),
+    Layer.provide(
+      Layer.succeed(DesktopClientSettings.DesktopClientSettings, {
+        get: Effect.succeedNone,
+        set: () => Effect.void,
+      }),
+    ),
     Layer.provideMerge(NodeServices.layer),
   );
 }
+
+it.effect("hides the window on close only while asked to and the tray shows", () => {
+  native.startStatusNotifier.mockResolvedValue(native.closeStatusNotifier);
+  return Effect.gen(function* () {
+    const tray = yield* DesktopTray.DesktopTray;
+    const state = yield* DesktopState.DesktopState;
+    yield* tray.keepRunning(true);
+    assert.isFalse(yield* Ref.get(state.closeToTray));
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* tray.configure;
+        assert.isTrue(yield* Ref.get(state.closeToTray));
+        yield* tray.keepRunning(false);
+        assert.isFalse(yield* Ref.get(state.closeToTray));
+        yield* tray.keepRunning(true);
+      }),
+    );
+    assert.isFalse(yield* Ref.get(state.closeToTray));
+  }).pipe(Effect.provide(layerTray("linux")));
+});
 
 // Linux reaches the Electron tray only after the status notifier's retries.
 const configureAndSettle = (tray: DesktopTray.DesktopTray["Service"]) =>

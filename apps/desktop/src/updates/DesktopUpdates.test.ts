@@ -995,6 +995,8 @@ describe("DesktopUpdates", () => {
     const harness = makeHarness({
       appVersion: "1.2.4-nightly.20261027.1",
       alwaysOn: false,
+      // Elsewhere the fork downloads the offer on its own, and it stops being only offered.
+      metered: true,
       beforeSetUpdateChannel: Effect.void,
       // The updater offers an older release only while downgrades are allowed.
       checkForUpdates: Effect.sync(() => {

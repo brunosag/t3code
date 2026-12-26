@@ -1100,12 +1100,13 @@ it.layer(
           "native-package-tool",
         ]);
         const prefix = NodePath.join(tempDir, ".local");
+        writeExecutable(NodePath.join(tempDir, "bin", "npm"));
 
         const capabilities = yield* resolveProviderMaintenanceCapabilitiesEffect(
           nativePackageToolUpdate,
           {
             binaryPath: link,
-            env: { PATH: "" },
+            env: { PATH: NodePath.join(tempDir, "bin") },
           },
         ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn));
 
@@ -1124,7 +1125,7 @@ it.layer(
               "@example/native-package-tool@latest",
             ],
             lockKey: `npm-global:${normalizeCommandPath(prefix)}`,
-            env: { PATH: "" },
+            env: { PATH: NodePath.join(tempDir, "bin") },
           },
         });
       }),
