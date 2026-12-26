@@ -115,7 +115,7 @@ export const layer = Layer.effect(
             onSome: (date) => date.getTime(),
           });
           const key = NodeCrypto.createHash("sha256")
-            .update(JSON.stringify([source, String(info.size), modified]))
+            .update(`${source}\0${info.size}\0${modified}`)
             .digest("hex");
           const copy = path.join(directory, `${key}.mp4`);
           if (yield* fileSystem.exists(copy)) {

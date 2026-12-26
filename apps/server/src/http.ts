@@ -917,19 +917,17 @@ export const layerAssetRoute = HttpRouter.add(
         ),
       );
     }
-    let playable: { path: string; mimeType: string } | undefined;
+    let served: Parameters<typeof assetFileResponse>[0] = asset;
     if (url.value.searchParams.has(PLAYABLE_VIDEO_PARAM)) {
       const copy = yield* (yield* PlayableVideos).copyOf(asset.path);
       if (copy === null) {
         return HttpServerResponse.empty({ status: 404, headers: { "cache-control": "no-store" } });
       }
-      playable = { path: copy, mimeType: "video/mp4" };
+      served = { path: copy, mimeType: "video/mp4" };
     }
-    const { file, ...assetWithoutFile } = asset;
     return yield* assetFileResponse(
       {
-        ...assetWithoutFile,
-        ...(playable ?? (file === undefined ? {} : { file })),
+        ...served,
         htmlRenderScript:
           (url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM)
             ? HTML_RENDER_ESCAPE_SCRIPT
