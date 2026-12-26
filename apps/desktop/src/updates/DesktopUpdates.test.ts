@@ -1204,16 +1204,17 @@ describe("runIdleInstall", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("waits for agent work, and installs anyway after 24 hours", () =>
+  it.effect("never installs while agent work runs", () =>
     Effect.gen(function* () {
       const service = yield* start({
         pending: "2.0.0",
         agentWorkRunning: true,
         userActive: false,
       });
-      yield* TestClock.adjust(Duration.hours(23));
+      yield* TestClock.adjust(Duration.hours(72));
       assert.deepStrictEqual(yield* service.installs, []);
-      yield* TestClock.adjust(Duration.hours(1));
+      yield* Ref.set(service.agentWorkRunning, false);
+      yield* TestClock.adjust(Duration.seconds(10));
       assert.deepStrictEqual(yield* service.installs, ["2.0.0"]);
     }).pipe(Effect.scoped),
   );

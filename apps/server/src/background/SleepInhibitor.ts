@@ -14,6 +14,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -149,12 +150,11 @@ export const watchAgentWork = Effect.fn("SleepInhibitor.watchAgentWork")(functio
   yield* forkParked(
     Effect.gen(function* () {
       const snapshot = yield* threads.getShellSnapshot();
-      // Resume right after the snapshot so no run transition is missed.
+      // Resume right after the snapshot so no run transition is missed. Not the wire stream:
+      // that one fails under a burst of agent work, and busy agents would then read as idle.
       yield* run({
         initialThreads: snapshot.threads,
-        events: threads
-          .streamStoredEventsFrom({ afterSequence: snapshot.snapshotSequence })
-          .pipe(Stream.map((stored) => stored.event)),
+        events: threads.streamDomainEventsFrom(snapshot.snapshotSequence),
         getThreadShell: (threadId) =>
           threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null)),
         holdLock,
@@ -163,7 +163,9 @@ export const watchAgentWork = Effect.fn("SleepInhibitor.watchAgentWork")(functio
     }).pipe(
       // The lock lives in this scope, so it drops if the event stream fails.
       Effect.scoped,
-      Effect.catch((error) => Effect.logWarning(`${name} stopped`, { error })),
+      Effect.tapError((error) => Effect.logWarning(`${name} failed, watching again`, { error })),
+      // oxlint-disable-next-line t3code/no-unbounded-retry -- giving up would read busy agents as idle
+      Effect.retry(Schedule.spaced("1 second")),
     ),
   );
 });

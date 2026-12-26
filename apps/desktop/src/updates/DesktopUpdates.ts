@@ -82,8 +82,6 @@ const IDLE_INSTALL_CHECK_INTERVAL = Duration.seconds(5);
 // Queued runs are not agent work, so this bridges a finished turn and its queued follow-up starting.
 const IDLE_INSTALL_GRACE = Duration.seconds(5);
 // Agent work that never pauses still gets the update eventually; the user being at the machine
-// always holds it back.
-const IDLE_INSTALL_MAX_DEFERRAL = Duration.hours(24);
 // The restart closes T3's windows, so wait until no keyboard or mouse input for this long.
 const IDLE_INSTALL_USER_AWAY = Duration.seconds(30);
 // The Windows installer can take over a minute to replace the app (Defender scans the payload), and
@@ -430,8 +428,8 @@ function isArm64HostRunningIntelBuild(runtimeInfo: DesktopRuntimeInfo): boolean 
 }
 
 /**
- * Installs the pending download once agent work has been idle for IDLE_INSTALL_GRACE, or
- * IDLE_INSTALL_MAX_DEFERRAL after it was first seen, never while the user is at the machine.
+ * Installs the pending download once agent work has been idle for IDLE_INSTALL_GRACE, never
+ * while agents work or the user is at the machine.
  */
 export const runIdleInstall = Effect.fn("DesktopUpdates.runIdleInstall")(function* (input: {
   readonly pendingVersion: Effect.Effect<string | undefined>;
@@ -439,22 +437,15 @@ export const runIdleInstall = Effect.fn("DesktopUpdates.runIdleInstall")(functio
   readonly userActive: Effect.Effect<boolean>;
   readonly install: (version: string) => Effect.Effect<void>;
 }) {
-  let pending: { readonly version: string; readonly since: number } | undefined;
   let idleSince: number | undefined;
   const check = Effect.gen(function* () {
     const version = yield* input.pendingVersion;
+    if (version === undefined) return;
     const now = yield* Clock.currentTimeMillis;
-    if (version === undefined) {
-      pending = undefined;
-      return;
-    }
-    if (pending?.version !== version) pending = { version, since: now };
     idleSince = (yield* input.agentWorkRunning) ? undefined : (idleSince ?? now);
     if (yield* input.userActive) return;
-    const idle =
-      idleSince !== undefined && now - idleSince >= Duration.toMillis(IDLE_INSTALL_GRACE);
-    if (!idle && now - pending.since < Duration.toMillis(IDLE_INSTALL_MAX_DEFERRAL)) return;
-    yield* Effect.logInfo("installing the downloaded update while idle", { version, idle });
+    if (idleSince === undefined || now - idleSince < Duration.toMillis(IDLE_INSTALL_GRACE)) return;
+    yield* Effect.logInfo("installing the downloaded update while idle", { version });
     yield* input.install(version);
   });
   yield* check.pipe(Effect.repeat(Schedule.spaced(IDLE_INSTALL_CHECK_INTERVAL)));

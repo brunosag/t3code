@@ -30,8 +30,6 @@ import { watchAgentWork } from "./SleepInhibitor.ts";
 const CHECK_INTERVAL = Duration.seconds(5);
 // Queued runs are not agent work, so this bridges a finished turn and its queued follow-up starting.
 const IDLE_GRACE = Duration.seconds(5);
-// Agent work that never pauses still gets the new version eventually.
-const MAX_DEFERRAL = Duration.hours(24);
 
 /**
  * The installed version a restart would switch to, if any. Reads only the version fields: a newer
@@ -53,7 +51,7 @@ export function pendingRestartVersion(input: {
 
 /**
  * Runs `restart` once a pending version exists and agent work has been idle for
- * IDLE_GRACE, or MAX_DEFERRAL after the pending version was first seen.
+ * IDLE_GRACE. Running agents are never cut off, however long the version waits.
  */
 export const run = Effect.fn("IdleRestart.run")(function* (input: {
   readonly pendingVersion: Effect.Effect<string | undefined>;
@@ -62,19 +60,13 @@ export const run = Effect.fn("IdleRestart.run")(function* (input: {
   /** Reports whether the restart was queued. */
   readonly restart: Effect.Effect<boolean>;
 }) {
-  let pendingSince: number | undefined;
   const check = Effect.gen(function* () {
     const version = yield* input.pendingVersion;
+    if (version === undefined) return false;
     const now = yield* Clock.currentTimeMillis;
-    if (version === undefined) {
-      pendingSince = undefined;
-      return false;
-    }
-    pendingSince ??= now;
     const idleSince = yield* input.idleSince;
-    const idle = idleSince !== undefined && now - idleSince >= Duration.toMillis(IDLE_GRACE);
-    if (!idle && now - pendingSince < Duration.toMillis(MAX_DEFERRAL)) return false;
-    yield* Effect.logInfo("restarting the service onto its installed version", { version, idle });
+    if (idleSince === undefined || now - idleSince < Duration.toMillis(IDLE_GRACE)) return false;
+    yield* Effect.logInfo("restarting the service onto its installed version", { version });
     return yield* input.restart;
   });
   yield* check.pipe(

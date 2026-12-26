@@ -48,16 +48,11 @@ describe("IdleRestart", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("restarts 24 hours after first seeing the version even while work runs", () =>
+  it.effect("never restarts while work runs, however long the version waits", () =>
     Effect.gen(function* () {
-      const service = yield* start({ pending: undefined, idleSince: undefined });
-      yield* TestClock.adjust(Duration.hours(1));
-      // First seen by the check at 1h00m05s, so the deadline is 25h00m05s, not 25h.
-      yield* Ref.set(service.pending, "2.0.0");
-      yield* TestClock.adjust(Duration.hours(24));
+      const service = yield* start({ pending: "2.0.0", idleSince: undefined });
+      yield* TestClock.adjust(Duration.hours(72));
       expect(yield* service.restarts).toBe(0);
-      yield* TestClock.adjust(Duration.seconds(5));
-      expect(yield* service.restarts).toBe(1);
     }).pipe(Effect.scoped),
   );
 
