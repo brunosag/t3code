@@ -224,8 +224,7 @@
     "./resetPlan": "./src/resetPlan.ts",
     "./usageLimitRunway": "./src/usageLimitRunway.ts",
     "./colabUsage": "./src/colabUsage.ts",
-    "./usagePage": "./src/usagePage.ts",
-    "./usageChart": "./src/usageChart.ts"
+    "./usagePage": "./src/usagePage.ts"
   },
   "dependencies": {
     "@noble/curves": "catalog:",

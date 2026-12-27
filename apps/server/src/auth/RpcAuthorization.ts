@@ -149,7 +149,6 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverGetGoogleCloudCredits]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetElevenLabsCredits]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetUsagePage]: AuthOrchestrationReadScope,
-  [WS_METHODS.serverGetUsageChart]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetWrappedHistory]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverReportClientActivity]: AuthOrchestrationReadScope,
