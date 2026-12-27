@@ -501,7 +501,7 @@ function orderWindows(driver: string, windows: PooledWindow[]): PooledWindow[] {
   );
 }
 
-function paceStandingOf(win: PooledWindow): PaceStanding | null {
+function paceStandingOf(win: Omit<PooledWindow, "members">): PaceStanding | null {
   if (win.remainingPercent <= 0) {
     return { pace: "ahead", out: true, byPercent: 100, byMs: null };
   }
