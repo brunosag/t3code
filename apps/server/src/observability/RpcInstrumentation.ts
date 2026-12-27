@@ -131,6 +131,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverGetGoogleCloudCredits]: "server",
   [WS_METHODS.serverGetElevenLabsCredits]: "server",
   [WS_METHODS.serverGetUsagePage]: "server",
+  [WS_METHODS.serverGetUsageChart]: "server",
   [WS_METHODS.serverSignalProcess]: "server",
   [WS_METHODS.serverReportClientActivity]: "server",
   [WS_METHODS.workflowsSubscribe]: "workflows",

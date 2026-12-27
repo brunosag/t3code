@@ -8,6 +8,7 @@ import {
   ServerProviderUsageLimits,
   UsageLimitSourceAccount,
 } from "./providerUsageLimits.ts";
+import { UsageSummary, UsageSummaryInput } from "./usage.ts";
 
 /** A bar cell inside a bank row (such as one held Colab grant). */
 export const UsagePaceBarCell = Schema.Struct({
@@ -328,3 +329,42 @@ export const UsagePageGetInput = Schema.Struct({
   extraEnvironments: Schema.optional(Schema.Array(UsagePageExtraEnvironment)),
 });
 export type UsagePageGetInput = typeof UsagePageGetInput.Type;
+
+/**
+ * Daily (or, over one day, hourly) usage from transcripts, per provider, for a provider's page in
+ * T3 One. The client reads `server.getUsageSummary` from its other servers over the same window and
+ * passes them here, so the pooling stays the desktop's (`mergeUsage`).
+ */
+export const UsageChartGetInput = Schema.Struct({
+  window: UsageSummaryInput,
+  localEnvKey: Schema.optional(Schema.String),
+  extraSummaries: Schema.optional(
+    Schema.Array(Schema.Struct({ envKey: Schema.String, summary: UsageSummary })),
+  ),
+});
+export type UsageChartGetInput = typeof UsageChartGetInput.Type;
+
+/** One metric over the window: its total, and each period's amount with the words for it. */
+export const UsageChartSeries = Schema.Struct({
+  totalText: Schema.String,
+  values: Schema.Array(Schema.Finite),
+  texts: Schema.Array(Schema.String),
+});
+export type UsageChartSeries = typeof UsageChartSeries.Type;
+
+export const UsageChartProvider = Schema.Struct({
+  driver: Schema.String,
+  sessions: Schema.Int,
+  cost: UsageChartSeries,
+  tokens: UsageChartSeries,
+});
+export type UsageChartProvider = typeof UsageChartProvider.Type;
+
+export const UsageChartSnapshot = Schema.Struct({
+  /** Start of each period, epoch ms. */
+  periods: Schema.Array(Schema.Finite),
+  providers: Schema.Array(UsageChartProvider),
+  /** This server is still reading transcripts; ask again with `window.awaitRefresh`. */
+  refreshing: Schema.Boolean,
+});
+export type UsageChartSnapshot = typeof UsageChartSnapshot.Type;

@@ -115,7 +115,12 @@ import {
 } from "./colabUsage.ts";
 import { ElevenLabsCreditsSnapshot } from "./elevenLabsCredits.ts";
 import { GoogleCloudCreditsSnapshot } from "./googleCloudCredits.ts";
-import { UsagePageGetInput, UsagePageSnapshot } from "./usagePage.ts";
+import {
+  UsageChartGetInput,
+  UsageChartSnapshot,
+  UsagePageGetInput,
+  UsagePageSnapshot,
+} from "./usagePage.ts";
 import {
   FilesystemGetMetadataInput,
   FilesystemGetMetadataResult,
@@ -756,6 +761,7 @@ export const WS_METHODS = {
   serverGetGoogleCloudCredits: "server.getGoogleCloudCredits",
   serverGetElevenLabsCredits: "server.getElevenLabsCredits",
   serverGetUsagePage: "server.getUsagePage",
+  serverGetUsageChart: "server.getUsageChart",
   serverGetWrappedHistory: "server.getWrappedHistory",
 
   workflowsSubscribe: "workflows.subscribe",
@@ -1499,6 +1505,12 @@ const WsServerGetUsagePageRpc = Rpc.make(WS_METHODS.serverGetUsagePage, {
   payload: UsagePageGetInput,
   success: UsagePageSnapshot,
   error: EnvironmentAuthorizationError,
+});
+
+const WsServerGetUsageChartRpc = Rpc.make(WS_METHODS.serverGetUsageChart, {
+  payload: UsageChartGetInput,
+  success: UsageChartSnapshot,
+  error: Schema.Union([UsageReadError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetWrappedHistoryRpc = Rpc.make(WS_METHODS.serverGetWrappedHistory, {
@@ -3081,6 +3093,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetGoogleCloudCreditsRpc,
   WsServerGetElevenLabsCreditsRpc,
   WsServerGetUsagePageRpc,
+  WsServerGetUsageChartRpc,
   WsServerGetWrappedHistoryRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,

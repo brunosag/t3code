@@ -5,6 +5,7 @@ import {
   type AcpRegistrySetProviderInput,
 } from "@t3tools/contracts/acpRegistry";
 import { AgentToolsListError } from "@t3tools/contracts/agentTools";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ApplicationStoredEvent } from "@t3tools/contracts/applicationEvent";
 import {
   AssetWorkspaceContextNotFoundError,
@@ -389,6 +390,7 @@ import {
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
 } from "@t3tools/shared/usageLimits";
+import { buildUsageChart } from "@t3tools/shared/usageChart";
 import { buildUsagePage, toUsagePageProviderInput } from "@t3tools/shared/usagePage";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
@@ -4610,6 +4612,22 @@ const layerWsRpc = (
               ...(input.locale !== undefined ? { locale: input.locale } : {}),
             });
           }),
+          [WS_METHODS.serverGetUsageChart]: (input) =>
+            usage.readSummary(input.window).pipe(
+              Effect.map((summary) =>
+                buildUsageChart({
+                  environments: [
+                    { envKey: input.localEnvKey ?? "local", summary },
+                    ...(input.extraSummaries ?? []),
+                  ].map(({ envKey, summary }) => ({
+                    environmentId: EnvironmentId.make(envKey),
+                    label: envKey,
+                    summary,
+                  })),
+                  window: input.window,
+                }),
+              ),
+            ),
           [WS_METHODS.serverGetWrappedHistory]: () => wrapped.read(),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
