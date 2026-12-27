@@ -85,7 +85,7 @@ export function offersWorkspaceModes(input: {
 export function shouldShowComposerContextStrip(input: {
   persistInActiveThreads: boolean;
   hasActiveProject: boolean;
-  isGitRepo: boolean;
+  workspaceModesOffered: boolean;
   showEnvironmentIndicator: boolean;
 }): boolean {
   // As in Tutor, nothing sits under the composer unless Settings asks for the strip: the thread
@@ -93,7 +93,7 @@ export function shouldShowComposerContextStrip(input: {
   return (
     input.hasActiveProject &&
     input.persistInActiveThreads &&
-    (input.isGitRepo || input.showEnvironmentIndicator)
+    (input.workspaceModesOffered || input.showEnvironmentIndicator)
   );
 }
 
