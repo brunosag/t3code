@@ -557,7 +557,7 @@ describe("wordsHast", () => {
     const unclosed = Array.from({ length: 2000 }, (_, index) => `\\(${index}`).join(" ");
     const source = `${unclosed}\n\nLater \\(x\\) and \\[y\\] math.`;
     const html = wordsHtml(source, { math: true });
-    expect(html.slice(html.lastIndexOf("<p"))).toContain('Later <span dir="ltr"');
+    expect(html.slice(html.lastIndexOf("<p"))).toContain("Later <span data-thread-find-math=");
     expect(html.match(/<svg /g)).toHaveLength(2);
   });
 

@@ -5092,6 +5092,7 @@ it.effect(
         (directory) => directory,
         Effect.succeed("Laptop"),
         Effect.succeedNone,
+        Stream.empty,
       ).pipe(Stream.runCollect);
 
       assert.lengthOf(events, 1);

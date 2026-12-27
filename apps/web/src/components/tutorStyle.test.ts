@@ -17,7 +17,11 @@ describe("Tutor style", () => {
   });
 
   it("keeps the strip under the composer away unless Settings asks for it", () => {
-    const thread = { hasActiveProject: true, isGitRepo: true, showEnvironmentIndicator: true };
+    const thread = {
+      hasActiveProject: true,
+      workspaceModesOffered: true,
+      showEnvironmentIndicator: true,
+    };
     expect(shouldShowComposerContextStrip({ ...thread, persistInActiveThreads: false })).toBe(
       false,
     );
