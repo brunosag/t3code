@@ -293,6 +293,56 @@ describe("buildUsagePage", () => {
     );
   });
 
+  it("charts the lead limit: recorded readings, the burn ahead and where it runs out", () => {
+    const now = at("2026-12-10T12:00:00Z");
+    const page = buildUsagePage({
+      nowMs: now,
+      environments: [
+        {
+          envKey: "vps",
+          usageLimitSources: [],
+          providers: [
+            provider({
+              instanceId: "claude",
+              driver: "claudeAgent",
+              usageLimits: {
+                checkedAt: isoAt(now),
+                windows: [
+                  {
+                    id: "seven_day",
+                    kind: "weekly",
+                    label: "Weekly",
+                    usedPercent: 60,
+                    resetsAt: isoAt(now + 4 * DAY),
+                    windowDurationMins: 7 * 24 * 60,
+                    // A point an hour for the last two days, up 20 points a day.
+                    history: {
+                      startsAt: isoAt(now - 2 * DAY),
+                      usedPercent: Array.from({ length: 48 }, (_, i) => 20 + (i + 1) * (40 / 48)),
+                    },
+                  },
+                ],
+              },
+            }),
+          ],
+        },
+      ],
+    });
+    const detail = page.rows[0]!.detail;
+    if (detail.kind !== "provider") throw new Error("not a provider");
+    const runway = detail.runway!;
+    expect(runway).toMatchObject({
+      fromMs: now - 2 * DAY,
+      remaining: 40,
+      burnText: "20%/day",
+      safeText: "10%/day",
+      ahead: true,
+      out: { atMs: now + 2 * DAY, untilMs: now + 4 * DAY },
+    });
+    expect(runway.past).toHaveLength(1);
+    expect(runway.refills).toMatchObject([{ atMs: now + 4 * DAY, percent: 100, top: 100 }]);
+  });
+
   it("models Colab as a bank of held grants with a booked downgrade affecting only future grants", () => {
     const t0 = at("2026-10-01T12:00:00Z");
     const colab: ColabUsageSnapshot = {

@@ -127,11 +127,42 @@ export const UsageDetailAccount = Schema.Struct({
 });
 export type UsageDetailAccount = typeof UsageDetailAccount.Type;
 
+const RunwayPoint = Schema.Struct({ atMs: Schema.Finite, remaining: Schema.Finite });
+
+/** A provider's lead limit over time: what was recorded, and where it goes at the current burn (`limitRunway`). */
+export const UsagePageRunway = Schema.Struct({
+  nowMs: Schema.Finite,
+  fromMs: Schema.Finite,
+  toMs: Schema.Finite,
+  remaining: Schema.Finite,
+  /** Recorded balance in unbroken stretches, the last ending now. */
+  past: Schema.Array(Schema.Array(RunwayPoint)),
+  projection: Schema.Array(RunwayPoint),
+  refills: Schema.Array(
+    Schema.Struct({
+      atMs: Schema.Finite,
+      percent: Schema.Int,
+      top: Schema.Finite,
+      banked: Schema.Boolean,
+    }),
+  ),
+  /** Where the current burn leaves nothing, within the chart. */
+  out: Schema.NullOr(Schema.Struct({ atMs: Schema.Finite, untilMs: Schema.Finite })),
+  /** Where the safe pace runs from now. */
+  safeEnd: Schema.NullOr(RunwayPoint),
+  burnText: Schema.NullOr(Schema.String),
+  safeText: Schema.NullOr(Schema.String),
+  /** Burning faster than is safe. */
+  ahead: Schema.Boolean,
+});
+export type UsagePageRunway = typeof UsagePageRunway.Type;
+
 export const UsageProviderDetail = Schema.Struct({
   kind: Schema.Literal("provider"),
   driver: Schema.String,
   windows: Schema.Array(UsageDetailWindow),
   accounts: Schema.Array(UsageDetailAccount),
+  runway: Schema.optional(Schema.NullOr(UsagePageRunway)),
 });
 export type UsageProviderDetail = typeof UsageProviderDetail.Type;
 

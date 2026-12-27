@@ -33,6 +33,7 @@ import type {
   UsagePageRow,
   UsagePageSnapshot,
   UsageStaleNote,
+  UsagePageRunway,
 } from "@t3tools/contracts/usagePage";
 
 import * as DateTime from "effect/DateTime";
@@ -46,6 +47,7 @@ import {
   resetPlanOffer,
   withResetPlan,
 } from "./resetPlan.ts";
+import { limitRunway, type RunwayPoint } from "./usageLimitRunway.ts";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -171,6 +173,47 @@ interface PooledWindow {
   readonly plannedUseMs?: number;
   readonly paceRemainingPercent: number | null;
   readonly windowMs: number | null;
+  readonly members: ReadonlyArray<{ readonly window: LimitWindow; readonly share: number }>;
+}
+
+/** As the desktop's Runway words it: day-or-longer windows burn per day, sessions per hour. */
+function runwayOf(window: PooledWindow, nowMs: number): UsagePageRunway | null {
+  const runway = limitRunway(window, nowMs);
+  if (runway === null) return null;
+  const rate = (value: number) => (value > 0 && value < 1 ? "<1%" : `${Math.round(value)}%`);
+  const point = (p: RunwayPoint) => ({ atMs: p.at, remaining: p.remaining });
+  const out = window.remainingPercent === 0;
+  const safe = runway.paced && !out ? runway.safe : null;
+  const burn = runway.burnPerDay;
+  return {
+    nowMs,
+    fromMs: runway.from,
+    toMs: runway.to,
+    remaining: window.remainingPercent,
+    past: runway.past.map((stretch) => stretch.map(point)),
+    projection: runway.projection.map(point),
+    refills: runway.refills.map((refill) => ({
+      atMs: refill.at,
+      percent: Math.round(refill.percent),
+      top: runway.projection.findLast((p) => p.at === refill.at)?.remaining ?? 0,
+      banked: refill.banked,
+    })),
+    out:
+      runway.out && runway.out.at < runway.to
+        ? { atMs: runway.out.at, untilMs: runway.out.until }
+        : null,
+    // Without a burn the projection is already drawn at the safe pace.
+    safeEnd:
+      safe && burn !== null
+        ? {
+            atMs: safe.until,
+            remaining: window.remainingPercent - (safe.perDay * (safe.until - nowMs)) / 86_400_000,
+          }
+        : null,
+    burnText: burn === null ? null : runway.paced ? `${rate(burn)}/day` : `${rate(burn / 24)}/h`,
+    safeText: safe ? `${rate(safe.perDay)}/day` : null,
+    ahead: runway.pace === "ahead",
+  };
 }
 
 interface PaceStanding {
@@ -421,6 +464,7 @@ function poolWindows(
       ...(plannedUseMs < (soonestReset?.resetsAtMs ?? -Infinity) ? { plannedUseMs } : {}),
       paceRemainingPercent: paceRemaining,
       windowMs,
+      members: members.map((m, i) => ({ window: m.win, share: weights[i]! })),
     });
   }
 
@@ -768,6 +812,7 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
           driver,
           windows: detailWindows,
           accounts: detailAccounts,
+          runway: null,
         },
       });
       continue;
@@ -864,6 +909,7 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
         driver,
         windows: detailWindows,
         accounts: detailAccounts,
+        runway: runwayOf(lead, nowMs),
       },
     });
   }
