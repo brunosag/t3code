@@ -19,6 +19,8 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const PAST = 2 * DAY;
+/** How far back a day-or-longer window's burn reads. */
+const BURN = 12 * HOUR;
 /** How far back a session's burn reads, and how recent its last spend must be to count as in use. */
 const RECENT = HOUR;
 const IN_USE = 20 * MINUTE;
@@ -55,7 +57,7 @@ export interface LimitRunway {
   /** The first stretch the current burn leaves nothing; null while the burn is unknown. */
   readonly out: { readonly at: number; readonly until: number } | null;
   /**
-   * Pool percent per day over the last day; null until some account has a day of readings.
+   * Pool percent per day at the last 12 hours' rate; null until some account has 12 hours of readings.
    * A session's is over the last hour, and null unless some account spent in the last 20 minutes.
    */
   readonly burnPerDay: number | null;
@@ -319,19 +321,19 @@ function spending(
 
 function burnPerDay(pool: Pool, now: number): number | null {
   let total = 0;
-  let dayLong = false;
+  let longEnough = false;
   for (const member of pool.members) {
     const { window } = member;
     const samples = readings(window, now);
     if (!samples) return null;
-    const base = samples.findLastIndex((sample) => sample.at <= now - DAY);
-    dayLong ||= base >= 0;
+    const base = samples.findLastIndex((sample) => sample.at <= now - BURN);
+    longEnough ||= base >= 0;
     const resetBetween = scheduledResetBetween(window);
-    // An account first read within the day joined the pool then; what it spent since is the day's.
+    // An account first read within those hours joined the pool then; what it spent since is theirs.
     const { spent } = spending(samples, Math.max(base, 0), resetBetween);
-    total += (shareOf(pool, member) * spent) / (base < 0 ? 1 : (now - samples[base]!.at) / DAY);
+    total += (shareOf(pool, member) * spent) / ((base < 0 ? BURN : now - samples[base]!.at) / DAY);
   }
-  return dayLong ? total : null;
+  return longEnough ? total : null;
 }
 
 function recentBurnPerDay(pool: Pool, now: number): number | null {

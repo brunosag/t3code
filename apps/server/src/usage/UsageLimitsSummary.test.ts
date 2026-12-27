@@ -292,7 +292,7 @@ it("gives each provider's pooled limits as the Limits view shows them", () => {
       { at: "2026-03-13T12:00:00.000Z", restoresPercent: 24 },
     ],
     pace: "under",
-    burnPercentPerDay: 11.2,
+    burnPercentPerDay: 11.6,
     safePercentPerDay: 26,
     safeUntil: "2026-03-13T12:00:00.000Z",
   });

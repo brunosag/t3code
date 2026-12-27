@@ -95,7 +95,7 @@ describe("limitRunway", () => {
     expect(refill([60, 80, 99, 3, 5], 7 * DAY - 2 * HOUR)).toBeNull();
   });
 
-  it("reads the last day's burn across a reset", () => {
+  it("reads the last 12 hours' burn across a reset", () => {
     // A reset 11.5 hours ago, between the readings for 13:00 and 14:00 hours back.
     const a = [...Array.from({ length: 36 }, () => 90), ...Array.from({ length: 12 }, () => 5)];
     const runway = limitRunway(
@@ -107,8 +107,8 @@ describe("limitRunway", () => {
       },
       now,
     );
-    // A spent 5% after the reset and 15% since; B spent nothing.
-    expect(runway?.burnPerDay).toBeCloseTo(10, 6);
+    // A spent 5% after the reset and 15% since; B spent nothing: 10% of the pool in half a day.
+    expect(runway?.burnPerDay).toBeCloseTo(20, 6);
     expect(runway?.past.at(-1)?.at(-1)).toEqual({ at: now, remaining: 40 });
     // The reset draws as a jump at the first reading after it.
     const past = runway?.past.flat() ?? [];
@@ -144,8 +144,8 @@ describe("limitRunway", () => {
       { members: [max(flat), max(Array.from({ length: 48 }, (_, i) => 26 + i / 2)), pro] },
       now,
     );
-    // The second Max spent 12% of its quota over the day, the Pro 20% of its own since joining.
-    expect(runway?.burnPerDay).toBeCloseTo((5 * 12 + 20) / 11, 6);
+    // The second Max spent 6% of its quota in 12 hours, the Pro 20% of its own since joining.
+    expect(runway?.burnPerDay).toBeCloseTo((5 * 12 + 40) / 11, 6);
     const past = runway?.past.flat() ?? [];
     expect(past[0]?.at).toBe(now - 2 * DAY + HOUR);
     // The Pro account adds its quota from its first reading.
