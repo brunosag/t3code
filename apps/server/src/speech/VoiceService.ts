@@ -271,6 +271,7 @@ export const layer = Layer.effect(
             audio: Buffer.from(input.audio).toString("base64"),
             mime: input.mime,
             model: TRANSCRIBE_MODEL,
+            free: true,
             ...(input.terms.length > 0 ? { terms: input.terms } : {}),
             ...(input.context.length > 0 ? { context: input.context } : {}),
             ...(input.language ? { language: input.language } : {}),

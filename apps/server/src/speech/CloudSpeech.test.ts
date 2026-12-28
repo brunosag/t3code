@@ -248,6 +248,7 @@ it.effect("transcribes with Gemini 4 Helium via the voice service, with the read
       audio: expect.any(String),
       mime: "audio/wav",
       model: "helium",
+      free: true,
       terms: [
         { term: "genesis" },
         { term: "sorry" },
@@ -275,6 +276,7 @@ it.effect("transcribes with Gemini 4 Helium via the voice service, with the read
       audio: expect.any(String),
       mime: "audio/wav",
       model: "helium",
+      free: true,
       language: "pt",
     });
     // T3 One's Ogg Opus goes through as it is, of any length.
