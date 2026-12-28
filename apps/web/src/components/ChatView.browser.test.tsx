@@ -1657,6 +1657,9 @@ it("/fork in an embedded side chat forks from its last completed response", asyn
   expect(readComposerDraftPrompt(sideChatRef)).toBe("");
 });
 
+/** The fork's picker opens on the starred models; the full picker is one click further. */
+const openAllModels = () => page.getByText("More models…", { exact: true }).click();
+
 it("a model picked for an existing thread reaches the server before any message is sent", async () => {
   const stored = {
     instanceId: ProviderInstanceId.make("codex"),
@@ -1676,6 +1679,7 @@ it("a model picked for an existing thread reaches the server before any message 
     dispatchedCommands().filter((command) => command.type === "thread.model-selection.set");
 
   await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
+  await openAllModels();
   await page.getByRole("option", { name: /GPT-5\.5/ }).click();
   await vi.waitFor(() =>
     expect(modelSets()).toEqual([
@@ -1691,6 +1695,7 @@ it("a model picked for an existing thread reaches the server before any message 
   await app.router.navigate({ href: `/${ENVIRONMENT_ID}/${aliasThread.id}` });
   await expect.element(page.getByText("Answer 0 for thread-model-alias.")).toBeVisible();
   await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
+  await openAllModels();
   await page.getByRole("option", { name: /GPT-5\.4/ }).click();
   await vi.waitFor(() =>
     expect(modelSets().at(-1)).toEqual(
@@ -1745,6 +1750,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   await expect.element(compactAndSend).toBeVisible();
 
   await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
+  await openAllModels();
   // The picker lists only the active provider's models until you search.
   await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
   await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
@@ -1789,6 +1795,7 @@ it("the context meter drops Claude's limit when Codex is picked, before any mess
   await expect.element(claudeContext).toBeVisible();
 
   await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
+  await openAllModels();
   await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
   await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
   await expect.element(page.getByText("Context handoff pending")).toBeVisible();
@@ -1964,6 +1971,7 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
   const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
   if (!trigger) throw new Error("composer model picker trigger missing");
   await userEvent.click(trigger);
+  await openAllModels();
   const search = page.getByPlaceholder("Search models...");
   await expect.element(search).toBeVisible();
 
