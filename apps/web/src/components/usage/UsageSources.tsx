@@ -365,11 +365,16 @@ export function UsageSourceDialog({
                 <tbody>
                   {row.models.map((model) => (
                     <tr
-                      key={model.model}
+                      key={`${model.model}\u0000${model.effort ?? ""}`}
                       className="border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums"
                     >
                       <td className="w-full py-2 pl-1 text-left whitespace-normal text-foreground">
                         {model.model}
+                        {model.effort === undefined ? null : (
+                          <span className="ml-2 text-xs text-muted-foreground capitalize">
+                            {model.effort}
+                          </span>
+                        )}
                       </td>
                       <td className="py-2 pl-6 text-foreground">
                         {formatUsd(model.costUsd, locale)}

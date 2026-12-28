@@ -31,12 +31,11 @@ import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 /**
  * The user's voice service (`~/src/voice`): one implementation of transcription, read aloud
  * scripts and speech for all their apps, and one voice and dictionary for all of them. It runs
- * beside this server and holds no keys: each call brings this host's Gemini key and, for
- * scripts, the Claude pool key its `claude-pool` provider uses, so the bills stay T3's.
+ * beside this server and holds no Gemini key: each call brings this host's, so the bill stays T3's.
  */
 /**
  * Beside this server on the VPS; from anywhere else on the tailnet (the laptop's desktop app)
- * through the VPS's tailnet port for it, as the Claude pool is reached.
+ * through the VPS's tailnet port for it.
  */
 const DEFAULT_URL =
   NodeOS.hostname() === "vps" ? "http://127.0.0.1:8750" : "https://vps.tailcf3a8a.ts.net:8751";
@@ -135,10 +134,6 @@ export class VoiceService extends Context.Service<
   }
 >()("t3/speech/VoiceService") {}
 
-/** The pool on this host, or the VPS's pool over the tailnet: the one the voice service calls. */
-const POOL_URL =
-  /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?|https:\/\/vps\.[\w-]+\.ts\.net:8318)(\/|$)/i;
-
 export const layer = Layer.effect(
   VoiceService,
   Effect.gen(function* () {
@@ -219,25 +214,6 @@ export const layer = Layer.effect(
       return isApiKey(key) ? key : yield* missing;
     });
 
-    // The pool is the CLIProxy hub the `claude-pool` instance talks to; without its
-    // key the service scripts with Gemini instead.
-    const poolKey = Effect.fn("VoiceService.poolKey")(function* () {
-      const settings = yield* readSettings();
-      for (const instance of Object.values(settings.providerInstances)) {
-        if (instance.enabled === false || instance.driver !== "claudeAgent") continue;
-        const variables = instance.environment ?? [];
-        const base = variables.find(({ name }) => name === "ANTHROPIC_BASE_URL")?.value;
-        if (typeof base !== "string" || !POOL_URL.test(base)) continue;
-        for (const name of ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"]) {
-          const value = variables.find((variable) => variable.name === name)?.value;
-          if (!value) continue;
-          const key = yield* requireSettingsSecret(resolver, value).pipe(Effect.option);
-          if (Option.isSome(key) && key.value.trim()) return key.value.trim();
-        }
-      }
-      return undefined;
-    });
-
     const voices = call(HttpClientRequest.get(`${baseUrl}/voices`), VoicesBody);
     const withVoices = (current: typeof SettingsBody.Type) =>
       voices.pipe(Effect.map(({ voices: list }): VoiceSettings => ({ ...current, voices: list })));
@@ -284,13 +260,11 @@ export const layer = Layer.effect(
 
     const script = Effect.fn("VoiceService.script")(function* (markdown: string) {
       const gemini = yield* geminiKey().pipe(Effect.option);
-      const pool = yield* poolKey();
       const { parts } = yield* call(
         HttpClientRequest.post(`${baseUrl}/script`).pipe(
           Option.isSome(gemini)
             ? HttpClientRequest.setHeader("x-goog-api-key", gemini.value)
             : (request) => request,
-          pool ? HttpClientRequest.setHeader("x-pool-key", pool) : (request) => request,
           HttpClientRequest.bodyJsonUnsafe({ markdown, about: SCRIPT_ABOUT }),
         ),
         ScriptBody,

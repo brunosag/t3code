@@ -92,6 +92,7 @@ export function shareClaudeRecords(
       saved.timestampMs === record.timestampMs &&
       saved.model === record.model &&
       saved.speed === record.speed &&
+      saved.effort === record.effort &&
       saved.rateModel === record.rateModel &&
       saved.modelCalls === record.modelCalls &&
       saved.unresolvedServiceTierTurnId === record.unresolvedServiceTierTurnId &&
@@ -135,6 +136,7 @@ type SerializedRecord = readonly [
   unresolvedServiceTierTurnId?: string | null,
   cacheCreation1hTokens?: number,
   modelCalls?: number,
+  effort?: string,
 ];
 
 interface SerializedFile {
@@ -156,6 +158,7 @@ interface SerializedFile {
 interface SerializedCache {
   readonly grokTurnFallback?: boolean;
   readonly piCacheWrite1h?: boolean;
+  readonly effort?: boolean;
   readonly version: number;
   readonly models: readonly string[];
   readonly sessions: readonly string[];
@@ -203,17 +206,24 @@ function serializeFile(
     record.rateModel === undefined
       ? null
       : intern(tables.models, tables.modelIndex, record.rateModel),
-    ...(record.modelCalls !== undefined && record.modelCalls > 1
+    ...(record.effort !== undefined
       ? ([
           record.unresolvedServiceTierTurnId ?? null,
           record.cacheCreation1hTokens ?? 0,
-          record.modelCalls,
+          record.modelCalls ?? 1,
+          record.effort,
         ] as const)
-      : record.cacheCreation1hTokens !== undefined
-        ? ([record.unresolvedServiceTierTurnId ?? null, record.cacheCreation1hTokens] as const)
-        : record.unresolvedServiceTierTurnId !== undefined
-          ? ([record.unresolvedServiceTierTurnId] as const)
-          : ([] as const)),
+      : record.modelCalls !== undefined && record.modelCalls > 1
+        ? ([
+            record.unresolvedServiceTierTurnId ?? null,
+            record.cacheCreation1hTokens ?? 0,
+            record.modelCalls,
+          ] as const)
+        : record.cacheCreation1hTokens !== undefined
+          ? ([record.unresolvedServiceTierTurnId ?? null, record.cacheCreation1hTokens] as const)
+          : record.unresolvedServiceTierTurnId !== undefined
+            ? ([record.unresolvedServiceTierTurnId] as const)
+            : ([] as const)),
   ];
   // Only reference earlier files in this document. A .changes file must stand alone.
   const rows: (SerializedRecord | CopyRange)[] = [];
@@ -280,6 +290,7 @@ export function makeScanCacheWriter(): (
       version: USAGE_SCAN_CACHE_VERSION,
       grokTurnFallback: true,
       piCacheWrite1h: true,
+      effort: true,
       models: tables.models,
       sessions: tables.sessions,
     });
@@ -485,6 +496,7 @@ export function decodeScanCache(
         reportedCostUsd: number | null;
         speed: UsageSpeed;
         modelCalls?: number;
+        effort?: string;
         unresolvedServiceTierTurnId?: string;
         dedupeKey: string | null;
       } = {
@@ -514,6 +526,7 @@ export function decodeScanCache(
       if (rateModel !== undefined) record.rateModel = rateModel;
       if (cacheCreation1h > 0) record.cacheCreation1hTokens = cacheCreation1h;
       if (calls > 1) record.modelCalls = calls;
+      if (typeof row[15] === "string" && row[15] !== "") record.effort = row[15];
       if (supportsUnresolvedTier && unresolvedServiceTierTurnId != null) {
         record.unresolvedServiceTierTurnId = unresolvedServiceTierTurnId;
       }
@@ -562,10 +575,11 @@ export function decodeScanCache(
     }
     // Keep history for deleted rollouts, but re-parse incompatible reducer state: v13 1h cache
     // writes, v14 Codex ledgers, v15 rewound Codex counters, v17 time-keyed Grok turns, v18 Grok
-    // modelCalls, v19 Claude thinking tokens, v21 Grok negative model costs, `grokTurnFallback`
-    // all-zero Grok model counts, `piCacheWrite1h` Pi one-hour cache writes.
+    // modelCalls, v19 Claude thinking tokens, v21 Grok negative costs, `grokTurnFallback`
+    // zero Grok counts, `piCacheWrite1h` Pi one-hour writes, `effort` Claude and hub efforts.
     const legacy =
       (entry.p === "claude" && version < 19) ||
+      ((entry.p === "claude" || entry.p === "hub") && root.effort !== true) ||
       (entry.p === "grok" && (version < 21 || root.grokTurnFallback !== true)) ||
       (entry.p === "pi" && root.piCacheWrite1h !== true) ||
       (format.state !== undefined &&

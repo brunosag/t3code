@@ -22,6 +22,8 @@ export interface UsageRecord {
   readonly cacheCreation1hTokens?: number;
   readonly reportedCostUsd: number | null;
   readonly speed: UsageSpeed;
+  /** The reasoning effort the request ran at, when its log names one. */
+  readonly effort?: string;
   /** Number of underlying model requests summed into a turn summary when > 1. */
   readonly modelCalls?: number;
   readonly unresolvedServiceTierTurnId?: string;

@@ -29,7 +29,11 @@ export interface SessionUsage {
   unpricedRecords: number;
   firstMs: number;
   lastMs: number;
-  readonly models: Map<string, { costUsd: number; totalTokens: number }>;
+  /** By model and effort. */
+  readonly models: Map<
+    string,
+    { readonly model: string; readonly effort?: string; costUsd: number; totalTokens: number }
+  >;
 }
 
 /** Which plan paid: the harness's own login, or for Pi and the hub, the provider each request named. */
@@ -234,9 +238,10 @@ async function usageItem(
     unpricedRecords: session.unpricedRecords,
     firstAt: new Date(session.firstMs).toISOString(),
     lastAt: new Date(session.lastMs).toISOString(),
-    models: [...session.models]
-      .map(([model, totals]) => ({
+    models: [...session.models.values()]
+      .map(({ model, effort, ...totals }) => ({
         model,
+        ...(effort === undefined ? {} : { effort }),
         costUsd: roundUsd(totals.costUsd),
         totalTokens: totals.totalTokens,
       }))

@@ -183,6 +183,8 @@ export type UsageSubscription = typeof UsageSubscription.Type;
 
 export const UsageItemModel = Schema.Struct({
   model: TrimmedNonEmptyString,
+  /** One entry per model and effort; absent when the log names no effort. */
+  effort: Schema.optional(TrimmedNonEmptyString),
   costUsd: Schema.Number,
   totalTokens: NonNegativeInt,
 });

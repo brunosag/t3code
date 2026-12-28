@@ -701,10 +701,16 @@ export class UsageAggregator {
     if (unpriced) session.unpricedRecords += 1;
     session.firstMs = Math.min(session.firstMs, record.timestampMs);
     session.lastMs = Math.max(session.lastMs, record.timestampMs);
-    const model = session.models.get(record.model) ?? { costUsd: 0, totalTokens: 0 };
+    const modelKey = `${record.model}\u0000${record.effort ?? ""}`;
+    const model = session.models.get(modelKey) ?? {
+      model: record.model,
+      ...(record.effort === undefined ? {} : { effort: record.effort }),
+      costUsd: 0,
+      totalTokens: 0,
+    };
     model.costUsd += costUsd;
     model.totalTokens += tokens;
-    session.models.set(record.model, model);
+    session.models.set(modelKey, model);
   }
 
   // Aliases use the target's rate. Only an unpriced target goes through the provider's own rate naming.

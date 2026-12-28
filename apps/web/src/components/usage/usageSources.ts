@@ -17,6 +17,7 @@ export interface SourceItem extends UsageItem {
 
 export interface SourceModel {
   readonly model: string;
+  readonly effort?: string | undefined;
   readonly costUsd: number;
   readonly totalTokens: number;
 }
@@ -110,7 +111,10 @@ function summarize(key: string, view: SourceView, items: readonly SourceItem[]):
     outputTokens: 0,
     reasoningTokens: 0,
   };
-  const models = new Map<string, { costUsd: number; totalTokens: number }>();
+  const models = new Map<
+    string,
+    { model: string; effort?: string | undefined; costUsd: number; totalTokens: number }
+  >();
   const subscriptionCost = new Map<UsageSubscription, number>();
   let costUsd = 0;
   let records = 0;
@@ -133,10 +137,16 @@ function summarize(key: string, view: SourceView, items: readonly SourceItem[]):
       (subscriptionCost.get(item.subscription) ?? 0) + item.costUsd + itemTotalTokens(item) * 1e-12,
     );
     for (const model of item.models) {
-      const entry = models.get(model.model) ?? { costUsd: 0, totalTokens: 0 };
+      const key = `${model.model}\u0000${model.effort ?? ""}`;
+      const entry = models.get(key) ?? {
+        model: model.model,
+        ...(model.effort === undefined ? {} : { effort: model.effort }),
+        costUsd: 0,
+        totalTokens: 0,
+      };
       entry.costUsd += model.costUsd;
       entry.totalTokens += model.totalTokens;
-      models.set(model.model, entry);
+      models.set(key, entry);
     }
   }
   // A thread row is its root thread, which may have used nothing itself in the window.
@@ -171,9 +181,9 @@ function summarize(key: string, view: SourceView, items: readonly SourceItem[]):
     firstAt,
     lastAt,
     items,
-    models: [...models]
-      .map(([model, totals]) => ({ model, ...totals }))
-      .toSorted((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens),
+    models: [...models.values()].toSorted(
+      (a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens,
+    ),
     thread:
       view === "thread" && threadId !== undefined
         ? { environmentId: root.environmentId, threadId }

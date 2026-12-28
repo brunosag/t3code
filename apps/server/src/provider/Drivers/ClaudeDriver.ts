@@ -5,6 +5,7 @@ import * as Cache from "effect/Cache";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
+import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -35,6 +36,7 @@ import {
 import { ProviderDriverError } from "../Errors.ts";
 import { claudeUsageReader } from "./claudeUsage.ts";
 import { makeClaudeScopedLimitNames, recordClaudeUsageResponse } from "../claudeUsageLimits.ts";
+import { claudeSetupToken, makeClaudeReplyLimits } from "../claudeReplyLimits.ts";
 import * as ClaudeResetCredits from "../claudeResetCredits.ts";
 import * as ResetCreditCoordinator from "../resetCreditCoordinator.ts";
 import * as UsageLimitSources from "../../usage/UsageLimitSources.ts";
@@ -91,6 +93,7 @@ const withoutUsage = (capabilities: ClaudeCapabilitiesProbe): ClaudeCapabilities
 
 export type ClaudeDriverEnv =
   | ClaudeAdapterDriverEnv
+  | Digest.Digest
   | ProviderHost.ProviderHost
   | ChildProcessSpawner.ChildProcessSpawner
   | ResetCreditCoordinator.ResetCreditCoordinator
@@ -182,6 +185,21 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     });
 
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;
+    const setupToken = claudeSetupToken(processEnv);
+    const replyLimits =
+      enabled && setupToken !== undefined
+        ? yield* makeClaudeReplyLimits({
+            token: setupToken,
+            cacheFile: path.join(
+              host.paths.providerStatusCacheDir,
+              "claude-reply-limits",
+              `${encodeURIComponent(instanceId)}.json`,
+            ),
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          )
+        : undefined;
     const usageLimitSources = yield* Effect.serviceOption(UsageLimitSources.UsageLimitSources);
     // The SDK's user source is the host's home, not a custom one; same rule as the adapter.
     const customHome =
@@ -237,7 +255,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           },
           {
             scopedLimitNames,
-            onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+            onUsageLimits: (update) =>
+              replyLimits === undefined
+                ? snapshot.applyUsageLimits(update)
+                : replyLimits
+                    .record(update)
+                    .pipe(Effect.andThen(snapshot.refreshUsage?.() ?? Effect.void), Effect.ignore),
             ...(Option.isSome(usageLimitSources)
               ? { claudeCooldownResetAt: usageLimitSources.value.claudeCooldownResetAt }
               : {}),
@@ -379,6 +402,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
                 }
               : provider,
           ),
+          Effect.zipWith(replyLimits?.read ?? Effect.undefined, (provider, usageLimits) =>
+            usageLimits !== undefined && provider.auth.status === "authenticated"
+              ? { ...provider, usageLimits }
+              : provider,
+          ),
           Effect.map(stampIdentity),
         ),
       ),
@@ -392,6 +420,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     let readCurrentSnapshot: Effect.Effect<ServerProvider | undefined> = Effect.undefined;
     const checkUsageLimits = Effect.gen(function* () {
       if (!effectiveConfig.enabled) return undefined;
+      if (replyLimits !== undefined) return yield* replyLimits.read;
       const current = yield* readCurrentSnapshot;
       const version = current?.version ?? undefined;
       const checkedAt = DateTime.formatIso(yield* DateTime.now);

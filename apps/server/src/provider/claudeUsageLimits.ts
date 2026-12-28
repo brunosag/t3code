@@ -40,6 +40,13 @@ const decodeSpendBudget = Schema.decodeUnknownOption(
   Schema.Struct({ enabled: Schema.Boolean, used: SpendMoney, limit: SpendMoney }),
 );
 
+const UnifiedWindow = Schema.optionalKey(
+  Schema.Struct({ utilization: Schema.Number, resetsAt: Schema.optionalKey(Schema.Number) }),
+);
+const decodeUnifiedWindows = Schema.decodeUnknownOption(
+  Schema.Struct({ five_hour: UnifiedWindow, seven_day: UnifiedWindow }),
+);
+
 export interface ClaudeScopedLimitNames {
   readonly overageIncluded: string | undefined;
 }
@@ -153,19 +160,36 @@ export function claudeRateLimitEventToUpdate(
   info: SDKRateLimitInfo,
   names: ClaudeScopedLimitNames,
 ): ProviderUsageLimitsUpdate | undefined {
+  // The CLI reports both plan windows with each reply, whichever one the event is about. The SDK
+  // does not type them yet.
+  const plan = Option.getOrUndefined(
+    decodeUnifiedWindows((info as { readonly unifiedWindows?: unknown }).unifiedWindows),
+  );
+  const planWindows = Object.keys(WINDOWS).flatMap((id) => {
+    const window = plan?.[id as "five_hour" | "seven_day"];
+    return window
+      ? [makeWindow(id, window.utilization * 100, isoFromEpochSeconds(window.resetsAt))]
+      : [];
+  });
+  const withPlanWindows = (own?: ServerProviderUsageWindow) => {
+    const windows = own
+      ? [...planWindows.filter((window) => window.id !== own.id), own]
+      : planWindows;
+    return windows.length > 0 ? { windows } : undefined;
+  };
   const type: string | undefined = info.rateLimitType;
   if (!type || typeof info.utilization !== "number") {
-    return undefined;
+    return withPlanWindows();
   }
   const usedPercent = info.utilization * 100;
   const resetsAt = isoFromEpochSeconds(info.resetsAt);
   if (type in WINDOWS) {
-    return { windows: [makeWindow(type, usedPercent, resetsAt)] };
+    return withPlanWindows(makeWindow(type, usedPercent, resetsAt));
   }
   if (type === OVERAGE_INCLUDED_EVENT_TYPE && names.overageIncluded) {
-    return { windows: [scopedWindow(names.overageIncluded, usedPercent, resetsAt)] };
+    return withPlanWindows(scopedWindow(names.overageIncluded, usedPercent, resetsAt));
   }
-  return undefined;
+  return withPlanWindows();
 }
 
 /** get_usage percentages are already 0-100. */

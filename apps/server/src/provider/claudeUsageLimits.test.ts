@@ -151,3 +151,32 @@ describe("claudeRateLimitEventToUpdate", () => {
     });
   });
 });
+
+describe("plan windows reported with a reply", () => {
+  it("updates both, whichever one the event is about", () => {
+    const info = {
+      status: "allowed_warning" as const,
+      rateLimitType: "seven_day" as const,
+      utilization: 0.9,
+      resetsAt: 1_798_549_200,
+      unifiedWindows: {
+        five_hour: { utilization: 0.06, resetsAt: 1_798_486_800, status: "allowed" },
+        seven_day: { utilization: 0.9, resetsAt: 1_798_549_200, status: "allowed_warning" },
+      },
+    };
+    const used = (event: Parameters<typeof claudeRateLimitEventToUpdate>[0]) =>
+      claudeRateLimitEventToUpdate(event, noNames)?.windows.map(({ id, usedPercent }) => [
+        id,
+        usedPercent,
+      ]);
+    expect(used(info)).toEqual([
+      ["five_hour", 6],
+      ["seven_day", 90],
+    ]);
+    const { rateLimitType: _type, utilization: _utilization, ...untyped } = info;
+    expect(used(untyped)).toEqual([
+      ["five_hour", 6],
+      ["seven_day", 90],
+    ]);
+  });
+});

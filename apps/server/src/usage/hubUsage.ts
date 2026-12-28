@@ -80,6 +80,7 @@ function parseHubRecord(parsed: unknown): readonly UsageRecord[] {
         };
   if (totalTokens(totals) === 0) return [];
 
+  const effort = text(line["reasoning_effort"]);
   const upstream = text(line["provider"]) || "unknown";
   // Requests without a client session group per app and day.
   const session = text(line["session_id"]) || new Date(timestampMs).toISOString().slice(0, 10);
@@ -96,6 +97,7 @@ function parseHubRecord(parsed: unknown): readonly UsageRecord[] {
       totals,
       reportedCostUsd,
       speed: "standard",
+      ...(effort === "" ? {} : { effort }),
       dedupeKey: requestId === "" ? null : `hub:${requestId}`,
     },
   ];
@@ -115,6 +117,7 @@ export const hubUsageFormat: TranscriptUsageFormat<void> = {
     tokens: true,
     token_breakdown: true,
     cost_usd: true,
+    reasoning_effort: true,
   },
   usageMarkers: ['"client"'],
   parseLine: (line) => {

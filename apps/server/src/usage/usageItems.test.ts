@@ -106,6 +106,36 @@ describe("hub usage", () => {
     expect(none?.reportedCostUsd).toBeNull();
   });
 
+  it("lists a session's models by the effort each request ran at", () => {
+    const aggregator = new UsageAggregator({
+      timeZone: "UTC",
+      sinceDay: "2026-12-01",
+      untilDay: "2026-12-05",
+      rates,
+      sessions: true,
+    });
+    for (const [request, effort] of [
+      ["a", "low"],
+      ["b", "high"],
+      ["c", "high"],
+      ["d", ""],
+    ]) {
+      const line = hubLine({
+        request_id: request,
+        execution_id: request,
+        reasoning_effort: effort,
+      });
+      for (const parsed of hubUsageFormat.parseLine(line, undefined))
+        aggregator.add(parsed, "/dir", "/dir/a.jsonl");
+    }
+    const [session] = aggregator.finish().sessions;
+    const byEffort = new Map(
+      [...session!.models.values()].map(({ effort, totalTokens }) => [effort, totalTokens]),
+    );
+    expect(byEffort.get("high")).toBe(2 * byEffort.get("low")!);
+    expect(byEffort.get(undefined)).toBe(byEffort.get("low"));
+  });
+
   it("groups requests without a session per app and day", () => {
     const [parsed] = hubUsageFormat.parseLine(
       hubLine({ session_id: "", provider: "codex", model: "gpt-5.6-sol" }),
@@ -151,7 +181,7 @@ describe("usage items", () => {
     expect(a.filePath).toBe("/dir/a.jsonl");
     expect(a.lastMs - a.firstMs).toBe(21 * 60 * 60 * 1000);
     expect(a.costUsd).toBeCloseTo(2 * (100 * 1e-5 + 1000 * 1e-6 + 50 * 5e-5));
-    expect([...a.models.keys()]).toEqual(["claude-opus-5-5"]);
+    expect([...a.models.values()].map(({ model }) => model)).toEqual(["claude-opus-5-5"]);
   });
 
   it("names a session's project from its folder", () => {

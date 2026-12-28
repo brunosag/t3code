@@ -643,6 +643,9 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
       const key =
         keyOf(p.driver, p.email, ul.credentialFingerprint, p.workspaceId) ??
         `${env.envKey}:inst:${p.instanceId}`;
+      const other = entriesByKey.get(key);
+      if (other && (parseIso(other.limits.checkedAt) ?? 0) > (parseIso(ul.checkedAt) ?? 0))
+        continue;
       entriesByKey.set(key, {
         key,
         driver: p.driver,
