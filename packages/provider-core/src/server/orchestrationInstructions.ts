@@ -69,8 +69,17 @@ const toolBullets = (
   return [
     ...(threads
       ? [
-          `- \`t3_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\`. Honor a requested base. Otherwise independent work uses the default branch as \`remote/branch\` with \`startFromOrigin:true\`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No \`workspaceStrategy\`: project root, not your worktree.`,
-          `- Given a thread id, \`t3_thread_read\` it before you answer about it. To look back past a compaction, \`t3_thread_read\` this thread (id: \`t3_thread_list\`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: \`t3_thread_organize\`.`,
+          `- \`t3_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for one. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\` (without it: project root). Base: as asked; dependent or unpublished work: its local branch; else the default branch as \`remote/branch\` with \`startFromOrigin:true\`, or the local one with no remote. No setup in its prompt.`,
+        ]
+      : []),
+    ...(on(disabled, "worktrees")
+      ? [
+          `- "Create a new worktree and do X there" moves this thread: \`t3_worktree_handoff\`, not \`git worktree add\` (only if already in one or for an extra checkout).`,
+        ]
+      : []),
+    ...(threads
+      ? [
+          `- Given a thread id, \`t3_thread_read\` it before you answer about it. To look back past a compaction, \`t3_thread_read\` this thread (id: \`t3_thread_list\`), never a transcript file, even if the summary names it. To settle a thread, this one too: \`t3_thread_organize\`.`,
         ]
       : []),
     ...(links
@@ -80,9 +89,7 @@ const toolBullets = (
         ]
       : []),
     ...(threads || on(disabled, "delegation")
-      ? [
-          `- In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.`,
-        ]
+      ? [`- In replies, mention a thread by its \`link\`, verbatim, never a title or bare id.`]
       : []),
     ...(secretsAndSchedules.length === 0 ? [] : [`- ${secretsAndSchedules.join(" ")}`]),
     ...(appSettings

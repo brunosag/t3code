@@ -104,7 +104,7 @@ export function TextGenerationFallbackRow() {
               instanceEntries={entries}
               modelOptionsByInstance={modelOptionsByInstance}
               triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-              triggerAriaLabel="Text generation fallback model"
+              settingLabel="Text generation fallback model"
               {...(mixed
                 ? { triggerLabel: "Mixed" }
                 : chosen === null
