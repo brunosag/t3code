@@ -120,7 +120,7 @@ export class VoiceService extends Context.Service<
     readonly transcribe: (input: TranscribeInput) => Effect.Effect<string, VoiceServiceError>;
     /** A reply in Markdown as the paragraphs a voice reads. */
     readonly script: (markdown: string) => Effect.Effect<ReadonlyArray<string>, VoiceServiceError>;
-    /** 24 kHz mono 16-bit little-endian PCM saying `parts` in `voice` with `model` alone, as it is spoken. */
+    /** 24 kHz mono 16-bit little-endian PCM saying `parts` in `voice` as it is spoken: with `model`, or the other one while only that has free readings left. */
     readonly speak: (
       parts: ReadonlyArray<string>,
       voice: string,
@@ -308,7 +308,8 @@ export const layer = Layer.effect(
           const response = yield* execute(
             HttpClientRequest.post(`${baseUrl}/speak`).pipe(
               HttpClientRequest.setHeader("x-goog-api-key", key),
-              HttpClientRequest.bodyJsonUnsafe({ parts, voice: chosen, model }),
+              // `free`: the service's shared free-tier key first, this host's key once that runs out.
+              HttpClientRequest.bodyJsonUnsafe({ parts, voice: chosen, model, free: true }),
             ),
           );
           if (response.status < 200 || response.status >= 300) return yield* refusal(response);
