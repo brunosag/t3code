@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { RelayAgentActivityState } from "@t3tools/contracts/relay";
+import { BLOCKED_RUN_HEADLINE } from "@t3tools/shared/agentAwareness";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -163,6 +164,40 @@ it.effect("replays the card on registration and alerts a completed run", () =>
       alert_group: JSON.stringify(["push-environment", THREAD_ID]),
     });
     assert.match(sent[2]?.data.alert_id ?? "", /^[0-9a-f]{64}$/);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("asks for the user when a run ended on blocked tool calls", () =>
+  Effect.gen(function* () {
+    const { sent, start, writeCredentials } = yield* setup();
+    yield* writeCredentials;
+    const push = yield* start;
+    // Follows the input switch, not the completion one.
+    for (const [deviceId, notifyOnInput] of [
+      ["phone", true],
+      ["tablet", false],
+    ] as const) {
+      yield* push.register({
+        ...device,
+        deviceId,
+        preferences: {
+          ...preferences,
+          liveActivitiesEnabled: false,
+          notifyOnInput,
+          notifyOnCompletion: !notifyOnInput,
+        },
+      });
+    }
+    yield* push.publish({
+      threadId: THREAD_ID,
+      state: { ...state("completed"), headline: BLOCKED_RUN_HEADLINE },
+    });
+    yield* push.drain;
+    const alerts = sent.filter((s) => s.alert);
+    assert.deepEqual(
+      alerts.map((s) => [s.data.device_id, s.data.alert_body]),
+      [["phone", "Needs you: Project"]],
+    );
   }).pipe(Effect.provide(layerTest)),
 );
 

@@ -123,6 +123,7 @@ vp test run "${test_scope[@]}" \
   apps/web/src/components/settings/scheduledTasksSettings.logic.test.ts \
   packages/contracts/src/server.test.ts \
   packages/shared/src/serverSettings.test.ts \
+  packages/shared/src/agentAwareness.test.ts \
   packages/shared/src/assistantCitations.test.ts \
   apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts \
   apps/server/src/provider/claudeDefaultWindows.test.ts \
@@ -135,6 +136,7 @@ vp test run "${test_scope[@]}" \
   apps/server/src/usage/UsageLimitHistory.test.ts \
   apps/server/src/usage/ColabUsageService.test.ts \
   apps/server/src/mobilePush/MobilePush.test.ts \
+  apps/server/src/orchestration-v2/ProjectionSettlement.test.ts \
   apps/server/src/assets/AssetAccess.test.ts \
   apps/server/src/orchestration-v2/WireProjection.test.ts \
   apps/server/src/relay/AgentAwarenessRelay.test.ts \

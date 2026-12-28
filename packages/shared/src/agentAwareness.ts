@@ -121,6 +121,9 @@ function buildAgentAwarenessDeepLink(input: {
   return `/threads/${encodeURIComponent(input.environmentId)}/${encodeURIComponent(input.threadId)}`;
 }
 
+/** Headline of a completed run that ended on blocked tool calls: over, but it asks for the user. */
+export const BLOCKED_RUN_HEADLINE = "Needs you";
+
 export interface ProjectThreadAwarenessV2Input {
   readonly environmentId: EnvironmentId;
   readonly project: Pick<Project, "title">;
@@ -131,6 +134,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "id"
     | "lineage"
     | "latestRunBackgroundWake"
+    | "latestRunPermissionDenied"
     | "latestRunQuiet"
     | "latestRunStopRequested"
     | "modelSelection"
@@ -180,8 +184,10 @@ export function projectThreadAwarenessV2(
   ) {
     return null;
   }
-  const detail =
-    phase === "completed"
+  const blocked = phase === "completed" && thread.latestRunPermissionDenied === true;
+  const detail = blocked
+    ? "The agent's tool calls were blocked."
+    : phase === "completed"
       ? "Review the completed task."
       : phase === "failed"
         ? "The agent run failed."
@@ -192,7 +198,7 @@ export function projectThreadAwarenessV2(
     projectTitle: project.title,
     threadTitle: thread.title,
     phase,
-    headline: headlineForPhase(phase),
+    headline: blocked ? BLOCKED_RUN_HEADLINE : headlineForPhase(phase),
     ...(detail === undefined ? {} : { detail }),
     modelTitle: thread.modelSelection.model,
     // A child's request leaves the parent's own timestamp alone. Alerts are

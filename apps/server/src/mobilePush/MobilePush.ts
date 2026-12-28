@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts/relay";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
+import { BLOCKED_RUN_HEADLINE } from "@t3tools/shared/agentAwareness";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -73,8 +74,16 @@ function androidAlertForState(
   preferences: RelayAgentAwarenessPreferences,
   nowMs: number,
 ) {
-  if (!shouldAlertForActivity({ ...state, preferences, nowMs })) return null;
-  const notification = notificationForActivity({ ...state, status: statusForPhase(state.phase) });
+  // fork: a run that ended on blocked tool calls asks for the user, as on the web.
+  const blocked = state.phase === "completed" && state.headline === BLOCKED_RUN_HEADLINE;
+  const effective = blocked
+    ? { ...preferences, notifyOnCompletion: preferences.notifyOnInput }
+    : preferences;
+  if (!shouldAlertForActivity({ ...state, preferences: effective, nowMs })) return null;
+  const notification = notificationForActivity({
+    ...state,
+    status: blocked ? BLOCKED_RUN_HEADLINE : statusForPhase(state.phase),
+  });
   return {
     alert_id: JSON.stringify([state.environmentId, state.threadId, state.phase, state.updatedAt]),
     alert_group: alertGroup(state),

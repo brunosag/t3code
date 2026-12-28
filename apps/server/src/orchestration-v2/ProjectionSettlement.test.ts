@@ -420,6 +420,7 @@ it.effect("sql: blocked tool calls hold settlement until the user opens the thre
     );
 
     const { threads } = yield* store.getShellSnapshot({ location: "active" });
+    const awareness = (yield* store.getAgentAwarenessSnapshot()).threads;
     for (const [threadId, runId, permissionDenied] of [
       [denied, deniedRun, true],
       [held, heldBehind, true],
@@ -428,7 +429,11 @@ it.effect("sql: blocked tool calls hold settlement until the user opens the thre
       const memory = ProjectionStore.threadShellFromProjection(
         yield* store.getThreadProjection(threadId),
       );
-      for (const shell of [threads.find((thread) => thread.id === threadId)!, memory]) {
+      for (const shell of [
+        threads.find((thread) => thread.id === threadId)!,
+        awareness.find((thread) => thread.id === threadId)!,
+        memory,
+      ]) {
         assert.equal(shell.latestRunId, runId);
         assert.equal(shell.latestRunPermissionDenied, permissionDenied);
       }

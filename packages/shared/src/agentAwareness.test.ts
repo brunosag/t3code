@@ -26,6 +26,7 @@ describe("projectThreadAwarenessV2", () => {
         OrchestrationV2ThreadShell,
         | "activityRunStatus"
         | "latestRunBackgroundWake"
+        | "latestRunPermissionDenied"
         | "latestRunStopRequested"
         | "status"
         | "pendingBackgroundTasks"
@@ -70,6 +71,17 @@ describe("projectThreadAwarenessV2", () => {
         }),
       })?.phase,
     ).toBe(phase);
+  });
+
+  it("says a run that ended on blocked tool calls needs the user, until it is settled", () => {
+    const blocked = (settledOverride: "settled" | null) =>
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({ status: "completed", latestRunPermissionDenied: true, settledOverride }),
+      });
+    expect(blocked(null)).toMatchObject({ phase: "completed", headline: "Needs you" });
+    expect(blocked("settled")).toBeNull();
   });
 
   it.each([
