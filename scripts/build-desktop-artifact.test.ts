@@ -468,6 +468,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         },
       }),
       {
+        enableGlobalVirtualStore: false,
         supportedArchitectures: {
           os: ["linux"],
           cpu: ["x64"],
@@ -497,6 +498,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         overrides: {},
       }),
       {
+        enableGlobalVirtualStore: false,
         supportedArchitectures: {
           os: ["darwin"],
           cpu: ["arm64"],

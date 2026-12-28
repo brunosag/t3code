@@ -5091,7 +5091,7 @@ it.effect(
           resolveFileManagerRevealKind: () => Effect.undefined,
         },
         { resolveTargets: () => Effect.succeed([]) },
-        { resolve: () => Effect.succeed([]) },
+        Stream.empty,
         (directory) => directory,
         Effect.succeed("Laptop"),
         Effect.succeedNone,

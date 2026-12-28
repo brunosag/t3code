@@ -1903,6 +1903,7 @@ const SETTINGS_SUBSECTIONS = {
     title: msg("Composer"),
     rows: [
       "composer-rich-text",
+      "spell-check-dictionary",
       "send-shortcut",
       "resize-image-attachments",
       "skills-in-slash-menu",
@@ -1998,7 +1999,13 @@ const SETTINGS_SUBSECTIONS = {
   },
   "providers-advanced": {
     title: msg("Advanced"),
-    rows: ["provider-auto-update", "provider-health-check-interval", "compact-idle-threads"],
+    rows: [
+      "provider-auto-update",
+      "provider-health-check-interval",
+      "compact-idle-threads",
+      "disable-fast-mode",
+      "disable-max-effort",
+    ],
   },
   "device-sources": {
     title: msg("Device sources"),
@@ -2017,7 +2024,6 @@ const SETTINGS_SUBSECTIONS = {
       "sidebar-row-layout",
       "effort-display",
       "math-rendering",
-      "panel-animations",
       "environment-identification",
       "composer-context",
     ],
@@ -2052,7 +2058,6 @@ const SETTINGS_SUBSECTIONS = {
       "speech-hardware",
       "speech-models",
       "transcription-test",
-      "speech-project-dictionary",
       "speech-post-processing-model",
       "speech-correction-word",
     ],
