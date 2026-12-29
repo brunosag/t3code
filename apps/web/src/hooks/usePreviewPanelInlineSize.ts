@@ -1,7 +1,6 @@
 import { useState } from "react";
 
 import { type ResizableWidthHandlers, useResizableWidth } from "./useResizableWidth";
-import { THREAD_MAIN_CONTENT_MIN_WIDTH } from "../components/threadSidebarWidth";
 import { observeResize } from "../lib/observeResize";
 
 export interface PreviewPanelInlineSize {
@@ -17,6 +16,8 @@ const PREVIEW_PANEL_MAX_WIDTH_FRACTION = 0.7;
 /** Below this, the sibling chat column's composer overflows. */
 const SIBLING_COLUMN_MIN_WIDTH = 360;
 const PREVIEW_PANEL_DEFAULT_WIDTH = 540;
+/** The chat column a kept or restored panel width leaves, when the default allows. */
+const CHAT_COMFORTABLE_WIDTH = 40 * 16;
 
 export function usePreviewPanelInlineSize(
   options: {
@@ -59,9 +60,7 @@ export function usePreviewPanelInlineSize(
       setMaxWidth(nextMaxWidth);
       if (rowWidth === undefined) return;
       // Past the hard cap it changes nothing.
-      setComfortableWidth(
-        Math.min(nextMaxWidth, Math.floor(rowWidth) - THREAD_MAIN_CONTENT_MIN_WIDTH),
-      );
+      setComfortableWidth(Math.min(nextMaxWidth, Math.floor(rowWidth) - CHAT_COMFORTABLE_WIDTH));
     };
     let frame = 0;
     const onResize = () => {
