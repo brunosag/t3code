@@ -271,7 +271,7 @@ describe("DesktopLinuxUrlHandler", () => {
     });
 
     assert.include(entry, "NoDisplay=true");
-    assert.include(entry, "StartupNotify=false");
+    assert.include(entry, "StartupNotify=true");
     assert.include(entry, "StartupWMClass=t3code-dev");
     assert.notInclude(entry, "Icon=");
     assert.notInclude(entry, "Categories=");

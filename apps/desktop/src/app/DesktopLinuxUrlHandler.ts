@@ -106,9 +106,8 @@ export function renderLinuxDesktopEntry(input: {
           `Icon=${escapeDesktopEntryString(input.iconPath ?? LAUNCHER_ICON_NAME)}`,
           "Categories=Development;",
         ]
-      : // The hidden handler entry only resolves a scheme; it must never ask a
-        // launcher to show a starting state.
-        ["StartupNotify=false", "NoDisplay=true"]),
+      : // Firefox needs startup notification to pass a Wayland activation token.
+        ["StartupNotify=true", "NoDisplay=true"]),
     `MimeType=x-scheme-handler/${input.scheme};`,
     "",
   ].join("\n");
