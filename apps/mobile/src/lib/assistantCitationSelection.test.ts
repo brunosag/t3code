@@ -27,9 +27,7 @@ it("offers distinct source choices within a block and maps recursive folds witho
     }),
   );
   expect(markers[0]).not.toBe(markers[1]);
-  expect(expandAssistantCitationsForProvider(markers.join(" "))).toContain(
-    '"id": "assistant-quote-2"',
-  );
+  expect(expandAssistantCitationsForProvider(markers.join(" "))).toBe("> quote\n\n> quote");
   const [reference] = collectMobileAssistantTextSelectors(
     "before [label][id] after\n\n<details><summary>More</summary>\n\n[id]: https://example.com\n\n</details>",
     "0:0",

@@ -1,5 +1,5 @@
 import type { ServerProviderSkill } from "@t3tools/contracts/server";
-import { userTextOfExpandedCitations } from "@t3tools/shared/assistantCitations";
+import { userTextOutsideQuotes } from "@t3tools/shared/assistantCitations";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 
 /**
@@ -28,7 +28,7 @@ export function steerInvokesClaudeSkill(
 ): boolean {
   return (
     planClaudeSkillDispatch(text, skills) !== undefined &&
-    planClaudeSkillDispatch(userTextOfExpandedCitations(text), skills) !== undefined
+    planClaudeSkillDispatch(userTextOutsideQuotes(text), skills) !== undefined
   );
 }
 

@@ -101,7 +101,7 @@ import {
   CodexSettings,
 } from "@t3tools/contracts/settings";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
-import { userTextOfExpandedCitations } from "@t3tools/shared/assistantCitations";
+import { userTextOutsideQuotes } from "@t3tools/shared/assistantCitations";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { trackAgentProcess, AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -572,7 +572,7 @@ function mentionsCodexSkill(text: string, skillNames: ReadonlySet<string>): bool
 function steerInvokesCodexSkill(text: string, skillNames: ReadonlySet<string>): boolean {
   return (
     mentionsCodexSkill(text, skillNames) &&
-    mentionsCodexSkill(userTextOfExpandedCitations(text), skillNames)
+    mentionsCodexSkill(userTextOutsideQuotes(text), skillNames)
   );
 }
 

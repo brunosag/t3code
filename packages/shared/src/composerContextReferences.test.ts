@@ -193,16 +193,14 @@ describe("provider projection", () => {
     ]) {
       const projected = projectComposerContextForProvider({ text, records: [] });
       expect(projected).not.toContain("t3-citation:");
-      expect(projected).toContain("See [assistant-quote-1]");
-      expect(projected).toContain('"text": "Use a mutex here"');
-      expect(projected).toContain('"comment": "Why not a channel?"');
+      expect(projected).toContain("See\n\n> Use a mutex here\n\nWhy not a channel?\n\nok");
     }
     const captured = projectComposerContextForProvider({
       text: "[Terminal 1 lines 3-4](t3-context://v1/terminal/ctx_t)",
       records: [{ ...terminal, lineStart: 1, lineEnd: 1, text: citation }],
     });
     expect(captured).toContain(citation);
-    expect(captured).not.toContain("assistant_citations");
+    expect(captured).not.toContain("> Use a mutex here");
   });
 
   it("escapes envelope markup in reference labels", () => {
