@@ -173,7 +173,6 @@ export function createMarkdownRenderer({
       return last.entry;
     }
     const tree = wordsHast(text, markdown);
-    if (markdown.speechOffsets) addSpeechOffsets(tree, offset);
     transformMarkdownUrls(tree, urlTransform, text);
     recordedLinkTrees.set(tree, { text, revision: 0 });
     if (last !== undefined && last.offset === offset && text.startsWith(last.text)) {

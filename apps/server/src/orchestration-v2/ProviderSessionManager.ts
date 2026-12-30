@@ -3211,7 +3211,14 @@ export const layerWithOptions = (
                         includeSubagents: true,
                       })
                       .pipe(Effect.catchCause(() => Effect.succeed(true)));
-              if (hasPendingWork || (yield* hasListeningAgentServerFor(new Set([input.threadId]))))
+              if (
+                hasPendingWork ||
+                (yield* hasListeningAgentServerFor(
+                  new Set([input.threadId]),
+                  input.providerSessionId,
+                  entry.runtime.listenerLoadId?.(input.providerThread),
+                ))
+              )
                 return;
               // Forget the load first so a timed-out unload still resumes natively next turn.
               const unloading = yield* Ref.modify(sessions, (current) => {
@@ -3283,7 +3290,11 @@ export const layerWithOptions = (
             : yield* entry.runtime.hasPendingBackgroundWork.pipe(
                 Effect.catchCause(() => Effect.succeed(true)),
               );
-        if (hasPendingWork || (yield* hasListeningAgentServerFor(entry.attachedThreadIds))) return;
+        if (
+          hasPendingWork ||
+          (yield* hasListeningAgentServerFor(entry.attachedThreadIds, providerSessionId))
+        )
+          return;
         // Checked under the request permit so a runless request mid-persist is not cancelled.
         const hasUnfinishedRecords = Effect.forEach(entry.attachedThreadIds, (threadId) =>
           projectionStore.getThreadRecords(threadId, ["runtimeRequests", "providerThreads"], {
