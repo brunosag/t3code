@@ -32,7 +32,6 @@ import {
   planScopedSettingsClear,
   planScopedSettingsPatch,
   planScopedSettingsPatchEach,
-  scopedSettingsAreMixed,
   scopedSettingsSource,
   settlePendingScopedWrites,
   type ProjectOverrideEntry,

@@ -230,7 +230,6 @@ import {
   authoredMarkdownLinkSource,
   createMarkdownRenderer,
   recordMarkdownLinkSources,
-  type MarkdownParseOptions,
 } from "./chat/markdownRenderer";
 import type { MarkdownExtensions, WordsHastOptions } from "../markdown/wordsHast";
 import {
