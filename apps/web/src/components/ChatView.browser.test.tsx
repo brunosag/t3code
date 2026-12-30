@@ -46,7 +46,7 @@ import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
-import { cdp, page, userEvent } from "vite-plus/test/browser";
+import { cdp, commands, page, userEvent } from "vite-plus/test/browser";
 
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
@@ -54,6 +54,7 @@ import "~/components/ChatView";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import {
@@ -1819,7 +1820,7 @@ it("the context meter drops Claude's limit when Codex is picked, before any mess
   await openAllModels();
   await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
   await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
-  await expect.element(page.getByText("Context handoff pending")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
   // Using the picker dismissed the details popover.
   await userEvent.keyboard("{Escape}");
   await expect.element(toggleDetails).toHaveAttribute("aria-pressed", "false");
@@ -1994,7 +1995,23 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
   await userEvent.click(trigger);
   await openAllModels();
   const search = page.getByPlaceholder("Search models...");
-  await expect.element(search).toBeVisible();
+  const beforeFocus = document.activeElement;
+  await userEvent.hover(trigger);
+  await expect.element(search).toBeInTheDocument();
+  await expect.element(search).not.toBeVisible();
+  expect(isModelPickerOpen()).toBe(false);
+  expect(document.activeElement).toBe(beforeFocus);
+  const preparedInput = search.element();
+  await commands.pointerDown();
+  try {
+    await expect.element(search).toBeVisible();
+    expect(search.element()).toBe(preparedInput);
+    // In a short window the menu can open under the mouse before release.
+    await page.getByRole("option").first().hover({ force: true });
+  } finally {
+    await commands.pointerUp();
+  }
+  await expect.element(search).toHaveFocus();
 
   await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
   await vi.waitFor(() =>

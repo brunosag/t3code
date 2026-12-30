@@ -50,7 +50,7 @@ type ShortcutInput = {
   speech: SpeechActions;
   disabled: boolean;
   terminalOpen: boolean;
-  modelPickerOpen: boolean;
+  isModelPickerOpen?: () => boolean;
   menuOpen?: boolean;
   /** Resolve the chord as if the preview had focus; the keys arrive relayed from its guest. */
   previewFocus?: boolean;
@@ -100,7 +100,7 @@ function inOtherShortcutTarget(targets: ShortcutTargets, id: symbol, event: Even
     .filter(([other]) => other !== id)
     .map(([, read]) => read().targetRef?.current)
     .filter((field): field is HTMLElement => !!field?.getClientRects().length);
-  if (openLayerOutside(target, own, input?.modelPickerOpen ?? false)) return true;
+  if (openLayerOutside(target, own, input?.isModelPickerOpen?.() ?? false)) return true;
   for (const scope of [(field?: HTMLElement | null) => field, targetScope]) {
     if (scope(own)?.contains(target)) return false;
     if (others.some((field) => scope(field)?.contains(target))) return true;
@@ -253,7 +253,7 @@ export function useDictationShortcut(input: ShortcutInput) {
       return {
         terminalFocus: getTerminalFocusOwner(view.document) !== null,
         terminalOpen: current.current.terminalOpen,
-        modelPickerOpen: current.current.modelPickerOpen,
+        modelPickerOpen: current.current.isModelPickerOpen?.() ?? false,
         previewFocus,
         previewOpen: previewFocus,
         ...(previewFocus ? { editableFocus: true } : {}),

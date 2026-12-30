@@ -89,7 +89,7 @@ const toolBullets = (
         ]
       : []),
     ...(threads || on(disabled, "delegation")
-      ? [`- In replies, mention a thread by its \`link\`, verbatim, never a title or bare id.`]
+      ? [`- Link threads with \`[title](link)\` for bare URIs. Copy formatted links verbatim.`]
       : []),
     ...(secretsAndSchedules.length === 0 ? [] : [`- ${secretsAndSchedules.join(" ")}`]),
     ...(appSettings

@@ -7,6 +7,7 @@ import { T, useGT, plural, part } from "gt-react";
 import {
   createContext,
   memo,
+  startTransition,
   type ReactNode,
   useContext,
   useEffect,
@@ -18,8 +19,10 @@ import { ChevronDownIcon, MessagesSquareIcon } from "lucide-react";
 import { flushSync } from "react-dom";
 import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { OpenPopupRegistration } from "../ui/open-popups";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { focusesModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
@@ -43,6 +46,9 @@ import { shortcutLabelForCommand } from "../../keybindings";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { BackgroundThreadContext } from "./backgroundThread";
+
+const preparedDocuments = new WeakSet<Document>();
 
 /** Holds the page still behind the open picker; its lifetime is the popup element's. */
 function lockBackgroundScroll(popup: HTMLElement | null) {
@@ -174,6 +180,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   }, [isMenuOpen]);
   const gt = useGT();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const openedOnPress = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
   const size = props.size ?? "sm";
@@ -184,6 +191,85 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     docked &&
     props.selectedModels === undefined &&
     !showAllModels;
+  // Idle preparation is for mice only; see focusesModelPickerSearch for opening.
+  const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
+  const [preparation, setPreparation] = useState<
+    | "idle"
+    | "done"
+    | {
+        instanceId: ProviderInstanceId;
+        model: string;
+        options: typeof props.modelOptionsByInstance;
+        environmentId: EnvironmentId | null;
+        lockedProvider: ProviderDriverKind | null;
+      }
+  >("idle");
+  const preparing = typeof preparation === "object";
+  if (docked && isMenuOpen && preparation !== "done") {
+    setPreparation("done");
+  } else if (
+    preparing &&
+    (props.disabled ||
+      !docked ||
+      preparation.environmentId !== props.environmentId ||
+      preparation.lockedProvider !== props.lockedProvider ||
+      preparation.instanceId !== props.activeInstanceId ||
+      preparation.model !== props.model ||
+      preparation.options !== props.modelOptionsByInstance)
+  ) {
+    setPreparation("idle");
+  }
+
+  const preparePicker = () => {
+    const {
+      activeInstanceId: instanceId,
+      model,
+      modelOptionsByInstance: options,
+      environmentId,
+      lockedProvider,
+    } = props;
+    startTransition(() =>
+      setPreparation({ instanceId, model, options, environmentId, lockedProvider }),
+    );
+  };
+  const background = useContext(BackgroundThreadContext);
+  const canPrepare = docked && !props.disabled && !isMenuOpen && preparation !== "done";
+  const prepareWhileIdle = useEffectEvent(() => {
+    if (canPrepare && preparation === "idle") preparePicker();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- spend idle time once on the first visible composer, then only on mouse approach
+  useEffect(() => {
+    const trigger = triggerRef.current;
+    const form = trigger?.form;
+    const view = form?.ownerDocument.defaultView;
+    if (!canPrepare || !trigger || !form || !view?.requestIdleCallback) return;
+    const doc = trigger.ownerDocument;
+    let idle: number | undefined;
+    if (!background && !isCoarsePointer && !preparedDocuments.has(doc)) {
+      idle = view.requestIdleCallback(() => {
+        if (preparedDocuments.has(doc) || !trigger.checkVisibility({ visibilityProperty: true }))
+          return;
+        preparedDocuments.add(doc);
+        prepareWhileIdle();
+      });
+    }
+    const leave = () => {
+      if (idle !== undefined) view.cancelIdleCallback(idle);
+      setPreparation("idle");
+    };
+    const enter = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse" || event.buttons !== 0) return;
+      if (isElementOfAnyWindow(event.target) && trigger.contains(event.target)) return;
+      if (idle === undefined) idle = view.requestIdleCallback(() => prepareWhileIdle());
+      form.addEventListener("pointerleave", leave, { once: true });
+    };
+    form.addEventListener("pointerover", enter, { once: true });
+    return () => {
+      if (idle !== undefined) view.cancelIdleCallback(idle);
+      form.removeEventListener("pointerover", enter);
+      form.removeEventListener("pointerleave", leave);
+    };
+  }, [canPrepare, background, isCoarsePointer]);
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -218,6 +304,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     activeEntry !== null && showInstanceBadge
       ? resolveProviderInstanceInitials(activeEntry, props.instanceEntries)
       : undefined;
+
+  // Base UI otherwise waits a frame, during which the composer can receive the first keystroke.
+  const focusSearchOnOpen = () => {
+    const popup = popupRef.current;
+    if (popup && !popup.contains(popup.ownerDocument.activeElement)) {
+      searchInputRef.current?.focus({ preventScroll: true });
+    }
+    return false;
+  };
 
   const setIsMenuOpen = (open: boolean) => {
     props.onOpenChange?.(open);
@@ -333,9 +428,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
 
   const picker = (
     <ModelPickerContent
+      preparing={preparing}
       searchInputRef={searchInputRef}
       environmentId={props.environmentId}
-      workspaceCwd={props.workspaceCwd ?? null}
+      // Reading the workspace refresh atom can start a scan even before effects mount.
+      workspaceCwd={preparing ? null : (props.workspaceCwd ?? null)}
       activeInstanceId={activeInstanceId}
       model={props.model}
       {...(props.selectedModels !== undefined ? { selectedModels: props.selectedModels } : {})}
@@ -398,6 +495,51 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       }}
     >
       <PopoverTrigger
+        onPointerEnter={(event) => {
+          if (
+            canPrepare &&
+            preparation === "idle" &&
+            event.buttons === 0 &&
+            event.pointerType === "mouse"
+          ) {
+            preparePicker();
+          }
+        }}
+        onPointerLeave={() => {
+          if (docked && preparation !== "done") setPreparation("idle");
+        }}
+        onPointerDown={(event) => {
+          openedOnPress.current =
+            docked &&
+            !isMenuOpen &&
+            !props.disabled &&
+            event.pointerType === "mouse" &&
+            event.button === 0 &&
+            // Virtual clicks can send a mouse pointerdown without a physical press.
+            event.buttons === 1 &&
+            event.pressure > 0 &&
+            !event.ctrlKey;
+          if (!openedOnPress.current) return;
+          // In a short window the popup opens under the cursor, and a release there would pick a model.
+          event.currentTarget.setPointerCapture(event.pointerId);
+          // Let the search field take focus without an intervening focus on the trigger.
+          event.preventDefault();
+          setIsMenuOpen(true);
+        }}
+        onClick={(event) => {
+          // Ignore the release of the opening mouse press, but keep keyboard and shortcut clicks.
+          if (event.detail > 0 && openedOnPress.current) {
+            openedOnPress.current = false;
+            event.preventBaseUIHandler();
+            return;
+          }
+          if (!isMenuOpen || !docked) return;
+          const target = takeOpenTarget(triggerRef.current);
+          if (!target) return;
+          // A shortcut aimed at the open picker moves within it instead of closing it.
+          event.preventBaseUIHandler();
+          openTarget(target);
+        }}
         render={
           <ComposerControl
             ref={triggerRef}
@@ -413,16 +555,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             size={size}
             data-chat-provider-model-picker="true"
             data-composer-shortcut={props.triggerShortcuts}
-            onClick={(event) => {
-              if (!isMenuOpen || !docked) return;
-              const target = takeOpenTarget(triggerRef.current);
-              if (!target) return;
-              // A shortcut aimed at the open picker moves within it instead of closing it.
-              (
-                event as typeof event & { preventBaseUIHandler?: () => void }
-              ).preventBaseUIHandler?.();
-              openTarget(target);
-            }}
             className={cn(
               "min-w-0 shrink justify-between whitespace-nowrap",
               props.compact
@@ -519,86 +651,74 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         aria-label={gt`Choose model`}
         ref={(popup) => {
           popupRef.current = popup;
-          const unlock = lockBackgroundScroll(popup);
+          const unlock = preparing ? undefined : lockBackgroundScroll(popup);
           return () => {
             popupRef.current = null;
             unlock?.();
           };
         }}
-        initialFocus={(openType) =>
-          compact
-            ? (popupRef.current?.querySelector<HTMLElement>(
+        initialFocus={(openType) => {
+          if (compact) {
+            return (
+              popupRef.current?.querySelector<HTMLElement>(
                 '[data-favorite-model][aria-checked="true"]',
               ) ??
               popupRef.current?.querySelector<HTMLElement>("[data-favorite-model]") ??
-              popupRef.current)
-            : focusesModelPickerSearch(openType)
-              ? searchInputRef.current
-              : popupRef.current
-        }
+              popupRef.current
+            );
+          }
+          if (!focusesModelPickerSearch(openType)) return popupRef.current;
+          return docked ? focusSearchOnOpen() : searchInputRef.current;
+        }}
         align={props.popupAlign ?? "start"}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
         {...(docked
           ? { side: "top" as const, collisionAvoidance: { side: "shift", align: "shift" } as const }
           : {})}
-        className="before:hidden"
+        className={cn(
+          "before:hidden",
+          // Keep Floating UI's placement updates from restyling every model and effort row.
+          docked && "[--anchor-height:initial] [--anchor-width:initial]",
+        )}
         padding="none"
+        keepMounted={docked && (preparing || isMenuOpen)}
+        layoutWhileClosed={docked}
         touchBackdrop
       >
         {props.effortColumn ? (
-          <DockedPickerContext value={{ modelLabel: triggerTitle, compact }}>
-            {compact ? (
-              <div
-                data-model-picker-compact
-                className="grid max-h-(--available-height) w-[min(25rem,calc(100vw-1rem))] grid-cols-[minmax(0,1fr)_9.5rem]"
-              >
-                <ComposerFavoriteModels
-                  environmentId={props.environmentId}
-                  activeInstanceId={activeInstanceId}
-                  activeModel={selectedModel?.slug ?? props.model}
-                  lockedProvider={props.lockedProvider}
-                  lockedContinuationGroupKey={props.lockedContinuationGroupKey ?? null}
-                  instanceEntries={props.instanceEntries}
-                  modelOptionsByInstance={props.modelOptionsByInstance}
-                  getModelDisabledReason={(instanceId, model) =>
-                    props.disabled
-                      ? gt`Model picker is disabled`
-                      : (props.getModelDisabledReason?.(instanceId, model) ?? null)
-                  }
-                  sideChat={props.sideChat === true}
-                  onPick={handleInstanceModelChange}
-                  onShowAllModels={() => {
-                    flushSync(() => setShowAllModels(true));
-                    searchInputRef.current?.focus();
-                  }}
-                  onFocusEffort={() => void focusEffort("any")}
-                />
+          <>
+            {isMenuOpen && <OpenPopupRegistration />}
+            <DockedPickerContext value={{ modelLabel: triggerTitle, compact }}>
+              {compact ? (
                 <div
-                  data-model-picker-effort
-                  className="flex min-h-0 min-w-0 flex-col border-l border-border/70 bg-muted/40"
-                  onKeyDown={(event) => {
-                    if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
-                      return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    popupRef.current
-                      ?.querySelector<HTMLElement>('[data-favorite-model][aria-checked="true"]')
-                      ?.focus();
-                  }}
+                  data-model-picker-compact
+                  className="grid max-h-(--available-height) w-[min(25rem,calc(100vw-1rem))] grid-cols-[minmax(0,1fr)_9.5rem]"
                 >
-                  {props.effortColumn}
-                </div>
-              </div>
-            ) : (
-              <div className="flex max-h-(--available-height) max-w-(--available-width) flex-col">
-                {/* One fixed height, so a model with more options never resizes the popup. Short
-                  windows shrink it and keep the footer. */}
-                <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
-                  {picker}
+                  <ComposerFavoriteModels
+                    environmentId={props.environmentId}
+                    activeInstanceId={activeInstanceId}
+                    activeModel={selectedModel?.slug ?? props.model}
+                    lockedProvider={props.lockedProvider}
+                    lockedContinuationGroupKey={props.lockedContinuationGroupKey ?? null}
+                    instanceEntries={props.instanceEntries}
+                    modelOptionsByInstance={props.modelOptionsByInstance}
+                    getModelDisabledReason={(instanceId, model) =>
+                      props.disabled
+                        ? gt`Model picker is disabled`
+                        : (props.getModelDisabledReason?.(instanceId, model) ?? null)
+                    }
+                    sideChat={props.sideChat === true}
+                    onPick={handleInstanceModelChange}
+                    onShowAllModels={() => {
+                      flushSync(() => setShowAllModels(true));
+                      searchInputRef.current?.focus();
+                    }}
+                    onFocusEffort={() => void focusEffort("any")}
+                  />
                   <div
                     data-model-picker-effort
-                    className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                    className="flex min-h-0 min-w-0 flex-col border-l border-border/70 bg-muted/40"
                     onKeyDown={(event) => {
                       if (
                         event.key !== "ArrowLeft" ||
@@ -609,16 +729,45 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                         return;
                       event.preventDefault();
                       event.stopPropagation();
-                      searchInputRef.current?.focus();
+                      popupRef.current
+                        ?.querySelector<HTMLElement>('[data-favorite-model][aria-checked="true"]')
+                        ?.focus();
                     }}
                   >
                     {props.effortColumn}
                   </div>
+                  {props.footer}
                 </div>
-                {props.footer}
-              </div>
-            )}
-          </DockedPickerContext>
+              ) : (
+                <div className="flex max-h-(--available-height) max-w-(--available-width) flex-col [--transform-origin:initial]">
+                  {/* One fixed height, so a model with more options never resizes the popup. Short
+                  windows shrink it and keep the footer. */}
+                  <div className="flex h-86.5 min-h-0 [--available-height:initial] [--available-width:initial] max-sm:h-auto max-sm:flex-col">
+                    {picker}
+                    <div
+                      data-model-picker-effort
+                      className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                      onKeyDown={(event) => {
+                        if (
+                          event.key !== "ArrowLeft" ||
+                          event.altKey ||
+                          event.ctrlKey ||
+                          event.metaKey
+                        )
+                          return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        searchInputRef.current?.focus();
+                      }}
+                    >
+                      {props.effortColumn}
+                    </div>
+                  </div>
+                  {props.footer}
+                </div>
+              )}
+            </DockedPickerContext>
+          </>
         ) : (
           picker
         )}
