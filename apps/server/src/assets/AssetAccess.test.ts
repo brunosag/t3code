@@ -37,6 +37,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as AssetSigner from "./AssetSigner.ts";
 import * as PlayableVideos from "./PlayableVideos.ts";
+import * as ShrunkImages from "./ShrunkImages.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -230,6 +231,10 @@ const layerTest = Layer.mergeAll(
   WorkspacePreviewRevisions.layer,
   Layer.succeed(PlayableVideos.PlayableVideos, {
     copyOf: (source) => Effect.succeed(source.endsWith("hevc.mp4") ? `${source}.h264` : null),
+  }),
+  Layer.succeed(ShrunkImages.ShrunkImages, {
+    copyOf: (source, maxEdge) =>
+      Effect.succeed(source.path?.endsWith("large.png") ? `${source.path}.${maxEdge}` : null),
   }),
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
@@ -2209,6 +2214,51 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
 
         const missing = yield* get(`${yield* urlOf("broken.mp4")}?${PLAYABLE_VIDEO_PARAM}=1`);
         expect(missing.status).toBe(404);
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("serves a picture's shrunk copy when asked, and the original when there is none", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const shared = yield* Layer.build(
+          Layer.mergeAll(layerTest, Layer.succeed(Orchestrator.OrchestratorV2, orchestrator)),
+        );
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-asset-shrunk-" });
+        const { handler, dispose } = HttpRouter.toWebHandler(
+          layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+          { disableLogger: true },
+        );
+        yield* Effect.addFinalizer(() => Effect.promise(dispose));
+        const get = Effect.fnUntraced(function* (name: string, query: string) {
+          const file = path.join(directory, name);
+          yield* fs.writeFileString(file, "original");
+          const issued = yield* issueAssetUrl({
+            resource: { _tag: "media-file", threadId: ThreadId.make("thread-image"), path: file },
+          }).pipe(Effect.provide(shared));
+          const response = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${issued.relativeUrl}${query}`)),
+          );
+          return {
+            type: response.headers.get("content-type"),
+            shrunk: response.headers.get(ShrunkImages.SHRUNK_IMAGE_HEADER),
+            body: yield* Effect.promise(() => response.text()),
+          };
+        });
+        const query = `?${ShrunkImages.MAX_IMAGE_EDGE_PARAM}=1440`;
+        yield* fs.writeFileString(path.join(directory, "large.png.1440"), "shrunk");
+
+        const original = { type: "image/png", shrunk: null, body: "original" };
+        expect(yield* get("large.png", "")).toEqual(original);
+        expect(yield* get("large.png", query)).toEqual({
+          type: "image/webp",
+          shrunk: "1",
+          body: "shrunk",
+        });
+        expect(yield* get("small.png", query)).toEqual(original);
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   );

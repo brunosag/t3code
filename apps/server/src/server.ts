@@ -4,6 +4,7 @@ import * as Random from "effect/Random";
 import * as EnvironmentKeys from "./cloud/environmentKeys.ts";
 import * as AssetSigner from "./assets/AssetSigner.ts";
 import * as PlayableVideos from "./assets/PlayableVideos.ts";
+import * as ShrunkImages from "./assets/ShrunkImages.ts";
 import * as WorkspacePreviewRevisions from "./assets/WorkspacePreviewRevisions.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
@@ -1020,6 +1021,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
       AssetSigner.layer,
       EnvironmentKeys.layer,
       PlayableVideos.layer,
+      ShrunkImages.layer,
       WorkspacePreviewRevisions.layer,
     ),
   ),

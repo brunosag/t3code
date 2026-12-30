@@ -62,6 +62,12 @@ import * as OtlpSerialization from "effect/observability/OtlpSerialization";
 import { PLAYABLE_VIDEO_PARAM } from "@t3tools/shared/video";
 import * as ServerConfig from "./config.ts";
 import { PlayableVideos } from "./assets/PlayableVideos.ts";
+import {
+  MAX_IMAGE_EDGE_PARAM,
+  parseMaxImageEdge,
+  SHRUNK_IMAGE_HEADER,
+  ShrunkImages,
+} from "./assets/ShrunkImages.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
@@ -876,6 +882,29 @@ export const layerAssetRoute = HttpRouter.add(
     );
     if (!asset) {
       return HttpServerResponse.text("Not Found", { status: 404 });
+    }
+    const maxEdge = parseMaxImageEdge(url.value.searchParams.get(MAX_IMAGE_EDGE_PARAM));
+    if (
+      maxEdge !== null &&
+      (asset.kind === "bytes" ||
+        (asset.kind === "file" && !("download" in asset && asset.download)))
+    ) {
+      const copy = yield* (yield* ShrunkImages).copyOf(
+        asset.kind === "bytes" ? { bytes: asset.bytes } : { path: asset.path },
+        maxEdge,
+      );
+      if (copy !== null) {
+        const response = yield* assetFileResponse(
+          { path: copy, mimeType: "image/webp" },
+          undefined,
+          undefined,
+          request.method === "HEAD" ? "HEAD" : "GET",
+        ).pipe(Effect.option);
+        // Pruned since it was found: the original below still serves.
+        if (Option.isSome(response)) {
+          return HttpServerResponse.setHeader(response.value, SHRUNK_IMAGE_HEADER, "1");
+        }
+      }
     }
     if (asset.kind === "bytes") {
       const digest = yield* Digest.Digest;
