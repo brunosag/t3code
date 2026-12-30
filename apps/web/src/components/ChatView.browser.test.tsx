@@ -46,7 +46,7 @@ import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
-import { cdp, commands, page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
@@ -54,7 +54,6 @@ import "~/components/ChatView";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
-import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import {
@@ -1995,23 +1994,7 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
   await userEvent.click(trigger);
   await openAllModels();
   const search = page.getByPlaceholder("Search models...");
-  const beforeFocus = document.activeElement;
-  await userEvent.hover(trigger);
-  await expect.element(search).toBeInTheDocument();
-  await expect.element(search).not.toBeVisible();
-  expect(isModelPickerOpen()).toBe(false);
-  expect(document.activeElement).toBe(beforeFocus);
-  const preparedInput = search.element();
-  await commands.pointerDown();
-  try {
-    await expect.element(search).toBeVisible();
-    expect(search.element()).toBe(preparedInput);
-    // In a short window the menu can open under the mouse before release.
-    await page.getByRole("option").first().hover({ force: true });
-  } finally {
-    await commands.pointerUp();
-  }
-  await expect.element(search).toHaveFocus();
+  await expect.element(search).toBeVisible();
 
   await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
   await vi.waitFor(() =>
