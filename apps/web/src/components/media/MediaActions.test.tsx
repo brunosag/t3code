@@ -187,6 +187,17 @@ it.each(["workspace-file"] as const)(
   },
 );
 
+it("saves audio from its menu under the file's name", async () => {
+  state.showMenu.mockResolvedValue("save");
+  openMenu({ kind: "audio", name: "take.mp3", src: "https://host.test/take.mp3" });
+  await vi.waitFor(() =>
+    expect(state.download).toHaveBeenCalledWith("https://host.test/take.mp3", "take.mp3"),
+  );
+  expect(state.showMenu.mock.calls[0]?.[0]).toEqual([
+    { id: "save", label: "Save audio", disabled: false },
+  ]);
+});
+
 it("opens again after a failed menu and while a save is still running", async () => {
   state.showMenu.mockRejectedValueOnce(new Error("menu unavailable")).mockResolvedValue("save");
   state.download.mockReturnValue(new Promise(() => {}));

@@ -44,7 +44,7 @@ import {
 import { focusedClipboard } from "../../threadPopoutStore";
 
 export interface MediaActionSource {
-  readonly kind: "image" | "video";
+  readonly kind: "image" | "video" | "audio";
   readonly name: string;
   readonly src: string | null;
   readonly copyImageSrc?: string;
@@ -194,13 +194,14 @@ export function MediaActions({
     let progressToast: ReturnType<typeof toastManager.add> | undefined;
     const result = await settlePromise(async () => {
       const isImage = source.kind === "image";
+      const isAudio = source.kind === "audio";
       const unavailable = !canReadMedia || (source.src === null && source.asset === undefined);
       const canCopyImage =
         (typeof window !== "undefined" && Boolean(window.desktopBridge)) ||
         (typeof navigator !== "undefined" &&
           Boolean(focusedClipboard()?.write) &&
           typeof ClipboardItem !== "undefined");
-      const video = isImage ? null : target.querySelector("video");
+      const video = source.kind === "video" ? target.querySelector("video") : null;
       const items: ContextMenuItem<MediaActionId>[] = [];
       if (reference?.kind === "file") {
         items.push({ id: "copy-full-path", label: m(msg("Copy full path")) });
@@ -217,14 +218,16 @@ export function MediaActions({
         });
       items.push({
         id: "save",
-        label: isImage ? m(msg("Save image")) : m(msg("Save video")),
+        label: isAudio ? "Save audio" : isImage ? m(msg("Save image")) : m(msg("Save video")),
         disabled: unavailable,
       });
-      items.push({
-        id: isImage ? "copy-image" : "copy-video-frame",
-        label: isImage ? m(msg("Copy image")) : m(msg("Copy video frame")),
-        disabled: unavailable || !canCopyImage || (!isImage && !canCopyVideoFrame(video)),
-      });
+      if (!isAudio) {
+        items.push({
+          id: isImage ? "copy-image" : "copy-video-frame",
+          label: isImage ? m(msg("Copy image")) : m(msg("Copy video frame")),
+          disabled: unavailable || !canCopyImage || (!isImage && !canCopyVideoFrame(video)),
+        });
+      }
       if (canCopyFile) {
         items.push({ id: "copy-file", label: m(msg("Copy file")), disabled: unavailable });
       }
@@ -244,9 +247,11 @@ export function MediaActions({
               : action === "open-file"
                 ? m(msg("Could not open in file viewer"))
                 : action === "save"
-                  ? isImage
-                    ? m(msg("Could not save image"))
-                    : m(msg("Could not save video"))
+                  ? isAudio
+                    ? "Could not save audio"
+                    : isImage
+                      ? m(msg("Could not save image"))
+                      : m(msg("Could not save video"))
                   : action === "copy-image"
                     ? m(msg("Could not copy image"))
                     : action === "copy-video-frame"
@@ -287,9 +292,11 @@ export function MediaActions({
           type: "loading",
           title:
             action === "save"
-              ? isImage
-                ? m(msg("Preparing image download…"))
-                : m(msg("Preparing video download…"))
+              ? isAudio
+                ? "Preparing audio download…"
+                : isImage
+                  ? m(msg("Preparing image download…"))
+                  : m(msg("Preparing video download…"))
               : m(msg("Copying image…")),
         });
         await (action === "save" ? save() : copyImage(video));
@@ -312,7 +319,8 @@ export function MediaActions({
     <Tooltip disabled={!showTooltip} open={tooltipOpen} onOpenChange={setTooltipOpen}>
       <TooltipTrigger
         render={children}
-        tabIndex={0}
+        // An audio pill's own buttons take focus, and their key events reach this menu.
+        tabIndex={source.kind === "audio" ? undefined : 0}
         onContextMenu={(event) => {
           if (event.defaultPrevented) return;
           event.preventDefault();

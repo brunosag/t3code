@@ -5,6 +5,7 @@ import { use, useEffect, useRef, useState } from "react";
 import { useAssetUrlState } from "~/assets/assetUrls";
 
 import { WorkspaceMutationIdContext } from "../chat/ChatMarkdownMedia";
+import { MediaActions } from "../media/MediaActions";
 
 import { AudioPreview } from "./AudioPreview";
 import { useVoiceSource } from "./voiceWaveform";
@@ -68,31 +69,43 @@ export function InlineAudioPreview(props: {
   }, []);
 
   return (
-    <span
-      ref={container}
-      data-markdown-copy={props.copyMarkdown}
-      className={props.voiceDuration ? "inline-flex max-w-full" : undefined}
+    <MediaActions
+      showTooltip={false}
+      source={{
+        kind: "audio",
+        name: props.name,
+        src: source.url ?? null,
+        ...(props.environmentId && resource
+          ? { asset: { environmentId: props.environmentId, resource } }
+          : {}),
+      }}
     >
-      <AudioPreview
-        compact
-        voice={
-          props.voiceDuration
-            ? { duration: props.voiceDuration, peaks: source.peaks, remove: props.onRemove }
-            : undefined
-        }
-        variant={props.variant ?? "chip"}
-        name={props.name}
-        src={source.url ?? ""}
-        revision={
-          props.resource
-            ? JSON.stringify([props.environmentId, props.resource, fileRevision ?? null])
-            : (props.src ?? null)
-        }
-        failed={failed}
-        onOpen={props.onOpen}
-        onRetry={() => setFailedSrc(null)}
-        onError={() => setFailedSrc(source.url ?? null)}
-      />
-    </span>
+      <span
+        ref={container}
+        data-markdown-copy={props.copyMarkdown}
+        className={props.voiceDuration ? "inline-flex max-w-full" : undefined}
+      >
+        <AudioPreview
+          compact
+          voice={
+            props.voiceDuration
+              ? { duration: props.voiceDuration, peaks: source.peaks, remove: props.onRemove }
+              : undefined
+          }
+          variant={props.variant ?? "chip"}
+          name={props.name}
+          src={source.url ?? ""}
+          revision={
+            props.resource
+              ? JSON.stringify([props.environmentId, props.resource, fileRevision ?? null])
+              : (props.src ?? null)
+          }
+          failed={failed}
+          onOpen={props.onOpen}
+          onRetry={() => setFailedSrc(null)}
+          onError={() => setFailedSrc(source.url ?? null)}
+        />
+      </span>
+    </MediaActions>
   );
 }

@@ -48,6 +48,12 @@ grep -qF 'data-slot="sidebar-peek-edge"' apps/web/src/components/ui/sidebar.tsx 
   exit 1
 }
 
+# Their right-click menu saves the recording; MediaActions.test.tsx covers the menu.
+grep -qF 'kind: "audio",' apps/web/src/components/files/InlineAudioPreview.tsx || {
+  echo "fork-check: inline audio pills must keep their Save audio menu (InlineAudioPreview.tsx)" >&2
+  exit 1
+}
+
 # Videos the browser can't decode play as the server's H.264 copy; MediaVideoPlayer.browser.test.tsx covers it.
 grep -qF 'src={shownSrc ?? src}' apps/web/src/components/media/MediaVideoPlayer.tsx || {
   echo "fork-check: undecodable videos must play their H.264 copy (MediaVideoPlayer.tsx)" >&2
@@ -161,6 +167,7 @@ vp test run "${test_scope[@]}" \
   apps/web/src/components/ui/tutorMotion.test.ts \
   apps/web/src/components/threadSidebarWidth.test.ts \
   apps/web/src/components/chat/MessagesTimeline.logic.test.ts \
+  apps/web/src/components/media/MediaActions.test.tsx \
   packages/client-runtime/src/readAloudController.test.ts \
   packages/client-runtime/src/readAloud.test.ts \
   apps/web/src/keybindings.test.ts \

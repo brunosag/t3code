@@ -340,7 +340,7 @@ export function uploadTooLargeMessage(
  * image reported as nothing or as a generic type takes the type its first bytes show.
  */
 export function previewFileMimeType(input: {
-  readonly kind: "image" | "video";
+  readonly kind: "image" | "video" | "audio";
   readonly reportedType: string;
   readonly head: Uint8Array;
 }): string {
