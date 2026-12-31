@@ -120,7 +120,9 @@ export function SidebarThreadSearchField({
         ref={searchInputRef}
         nativeInput
         autoFocus
-        type="search"
+        // Native search inputs clear on Escape even during IME composition.
+        type="text"
+        enterKeyHint="search"
         dir={textDirection(searchQuery) ?? "auto"}
         value={searchQuery}
         onChange={(event) => onSearchQueryChange(event.currentTarget.value)}

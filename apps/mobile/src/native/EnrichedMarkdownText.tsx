@@ -1,6 +1,13 @@
 import { decodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import { nativeMarkdown } from "../lib/nativeMarkdownStream";
 import * as Haptics from "expo-haptics";
+import {
+  markdownReferenceDefinitions,
+  markdownTaskItemCount,
+  splitMarkdownAlignment,
+  withReferenceDefinitions,
+} from "../lib/markdownDocument";
+import { MarkdownImageAlignContext } from "../features/threads/ThreadMarkdownImage";
 import { useGT } from "gt-react-native";
 import { isValidElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { Platform, Share, StyleSheet, useWindowDimensions, View } from "react-native";
@@ -43,6 +50,7 @@ function enrichedStyle(
   style: SelectableMarkdownTextProps["textStyle"],
   dark: boolean,
   fontScale: number,
+  textAlign?: SelectableMarkdownTextProps["textAlign"],
 ): MarkdownStyle {
   const monospace = style.monoFontFamily;
   // The system family bolds only by weight, and Android bolds fallback glyphs only at a bold weight (app.config.ts).
@@ -63,10 +71,12 @@ function enrichedStyle(
     marginTop: 0,
     marginBottom: 8,
   };
+  const aligned = textAlign ? { textAlign } : undefined;
   const heading = (level: number) => {
     const fontSize = style.headingFontSizes?.[level - 1] ?? style.fontSize * (1.6 - level * 0.1);
     return {
       ...body,
+      ...aligned,
       color: style.strongColor,
       fontFamily: style.headingFontFamily,
       fontWeight: boldFontWeight,
@@ -76,7 +86,7 @@ function enrichedStyle(
     };
   };
   return {
-    paragraph: body,
+    paragraph: aligned ? { ...body, ...aligned } : body,
     math: {
       fontSize: style.fontSize,
       color: style.color,
@@ -231,7 +241,71 @@ function codeBlockElement(
   return undefined;
 }
 
+type AlignmentSegment = ReturnType<typeof splitMarkdownAlignment>[number];
+function segmentTaskOffsets(segments: ReadonlyArray<AlignmentSegment>): ReadonlyArray<number> {
+  const offsets: number[] = [];
+  let total = 0;
+  for (const segment of segments) {
+    offsets.push(total);
+    total += markdownTaskItemCount(segment.markdown);
+  }
+  return offsets;
+}
+
 export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
+  const segments = useMemo(() => splitMarkdownAlignment(props.markdown), [props.markdown]);
+  if (segments.length === 1) {
+    return <EnrichedMarkdownBlock {...props} textAlign={segments[0]!.align ?? props.textAlign} />;
+  }
+  return <SegmentedEnrichedMarkdownText {...props} segments={segments} />;
+}
+
+function SegmentedEnrichedMarkdownText(
+  props: SelectableMarkdownTextProps & { readonly segments: ReadonlyArray<AlignmentSegment> },
+) {
+  const { segments, ...blockProps } = props;
+  const definitions = useMemo(() => markdownReferenceDefinitions(props.markdown), [props.markdown]);
+  const taskOffsets = useMemo(
+    () => (props.onTaskListItemPress ? segmentTaskOffsets(segments) : undefined),
+    [segments, props.onTaskListItemPress],
+  );
+
+  return (
+    <View
+      style={{
+        flexShrink: 1,
+        minWidth: 0,
+        marginTop: props.marginTop,
+        marginBottom: props.marginBottom,
+      }}
+    >
+      {segments.map((segment, index) => {
+        return (
+          <View key={segment.sourceOffset} style={{ flexShrink: 1, minWidth: 0 }}>
+            <EnrichedMarkdownBlock
+              {...blockProps}
+              marginTop={undefined}
+              marginBottom={undefined}
+              markdown={withReferenceDefinitions(segment.markdown, definitions)}
+              textAlign={segment.align ?? props.textAlign}
+              onTaskListItemPress={
+                props.onTaskListItemPress
+                  ? (event) =>
+                      props.onTaskListItemPress?.({
+                        ...event,
+                        index: event.index + (taskOffsets?.[index] ?? 0),
+                      })
+                  : undefined
+              }
+            />
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function EnrichedMarkdownBlock(props: SelectableMarkdownTextProps) {
   const { renderImage, resolveImageSource, fileEmbedLabel } = props;
   const gt = useGT();
   const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();
@@ -382,15 +456,10 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     }
   };
   const { fontScale } = useWindowDimensions();
-  const baseMarkdownStyle = useMemo(() => {
-    const style = enrichedStyle(props.textStyle, themeAppearance === "dark", fontScale);
-    return {
-      ...style,
-      paragraph: props.textAlign
-        ? { ...style.paragraph, textAlign: props.textAlign }
-        : style.paragraph,
-    };
-  }, [props.textStyle, props.textAlign, themeAppearance, fontScale]);
+  const baseMarkdownStyle = useMemo(
+    () => enrichedStyle(props.textStyle, themeAppearance === "dark", fontScale, props.textAlign),
+    [props.textStyle, props.textAlign, themeAppearance, fontScale],
+  );
   // Link variants change as a message streams. The code renderer reads only the base style, so
   // it stays the same function and the library keeps its rendered blocks.
   const markdownStyle = useMemo(
@@ -437,7 +506,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           }
         : undefined;
 
-    return (
+    const content = (
       <View
         style={{
           flexShrink: 1,
@@ -505,6 +574,11 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           accessibilityLabels={accessibilityLabels}
         />
       </View>
+    );
+    return props.textAlign ? (
+      <MarkdownImageAlignContext value={props.textAlign}>{content}</MarkdownImageAlignContext>
+    ) : (
+      content
     );
   };
 

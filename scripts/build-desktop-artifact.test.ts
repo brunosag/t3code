@@ -534,6 +534,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "!apps/desktop/prod-resources/browser-secret/**/*",
       "!apps/desktop/prod-resources/apple-speech",
       "!apps/desktop/prod-resources/apple-speech/**/*",
+      "!apps/desktop/prod-resources/mac-modifier-pair",
+      "!apps/desktop/prod-resources/mac-modifier-pair/**/*",
       "!apps/desktop/prod-resources/windows-server",
       "!apps/desktop/prod-resources/windows-server/**/*",
       "!apps/desktop/prod-resources/wsl-runtime.tar.gz",

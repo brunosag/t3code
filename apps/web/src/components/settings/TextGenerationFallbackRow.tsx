@@ -112,7 +112,7 @@ export function TextGenerationFallbackRow() {
                   : {})}
               getModelDisabledReason={modelDisabledReason}
               onInstanceModelChange={(instanceId, model) =>
-                setModel(pickModelSelection(chosen, instanceId, model))
+                setModel(pickModelSelection(chosen, instanceId, model, entries))
               }
             />
             {chosen !== null && !mixed && entry ? (

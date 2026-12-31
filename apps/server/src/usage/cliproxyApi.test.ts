@@ -376,7 +376,8 @@ describe("CLIProxyAPI built-in management API", () => {
       const result = (yield* api.readAccounts(config)).accounts;
       const resetSession = result[0]?.usageLimits.windows.find((w) => w.id === "five_hour");
       expect(resetSession?.usedPercent).toBe(0);
-      expect(resetSession?.resetsAt).toBeUndefined();
+      // The session is unstarted while the weekly limit is spent, so it opens at the weekly reset.
+      expect(resetSession?.resetsAt).toBe("2026-11-18T11:00:00.000Z");
       expect(test.requests.filter((r) => r.body?.url?.includes("/oauth/"))).toHaveLength(4);
       yield* TestClock.adjust("24 hours");
       expect((yield* api.readAccounts(config)).accounts[0]?.usageLimits.unavailable?.reason).toBe(
