@@ -48,6 +48,7 @@ import {
   withResetPlan,
 } from "./resetPlan.ts";
 import { limitRunway, type RunwayPoint } from "./usageLimitRunway.ts";
+import { waitingOtherModelIds } from "./usageLimits.ts";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -252,6 +253,8 @@ export interface BuildUsagePageInput {
   readonly hiddenDrivers?: ReadonlySet<string>;
   /** Optional hidden limit keys formatted as `${driver}:${windowId}` (used by desktop preferences). */
   readonly hiddenLimits?: ReadonlySet<string>;
+  /** Lists Antigravity's untouched Claude and GPT limits, which are otherwise left out. */
+  readonly showOtherModels?: boolean;
 }
 
 function parseIso(iso: string | undefined | null): number | null {
@@ -730,15 +733,19 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
     const allPooled = poolWindows(driver, poolInput, nowMs);
     if (allPooled.length === 0) continue;
 
-    const visiblePooled = input.hiddenLimits
-      ? allPooled.filter((w) => !input.hiddenLimits!.has(`${driver}:${w.id}`))
-      : allPooled;
+    const waiting =
+      driver === "antigravity" && !input.showOtherModels
+        ? waitingOtherModelIds(poolInput.flatMap((a) => a.limits.windows))
+        : new Set<string>();
+    const isListed = (id: string) =>
+      !waiting.has(id) && !input.hiddenLimits?.has(`${driver}:${id}`);
+    const visiblePooled = allPooled.filter((w) => isListed(w.id));
     const colors = usageProviderColors(driver);
     const displayName = usageProviderLabel(driver);
     const allOff = activeAccounts.length === 0;
     const bankedMap = bankedByWindow(driver, allAccounts, allPooled);
 
-    const detailWindows: UsageDetailWindow[] = allPooled.map((w) => ({
+    const detailWindows: UsageDetailWindow[] = visiblePooled.map((w) => ({
       id: w.id,
       label: w.label,
       remainingPercent: w.remainingPercent,
@@ -781,10 +788,12 @@ function buildProviderRows(input: BuildUsagePageInput, nowMs: number): UsagePage
         sourceId: acc.sourceId,
         accountId: acc.accountId,
         instanceId: acc.instanceId,
-        windows: acc.limits.windows.map((w) => ({
-          label: w.label,
-          remainingPercent: Math.max(0, Math.min(100, Math.round(100 - w.usedPercent))),
-        })),
+        windows: acc.limits.windows
+          .filter((w) => isListed(w.id))
+          .map((w) => ({
+            label: w.label,
+            remainingPercent: Math.max(0, Math.min(100, Math.round(100 - w.usedPercent))),
+          })),
         bankedOptions,
         resets:
           acc.sourceId === null

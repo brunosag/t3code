@@ -293,6 +293,55 @@ describe("buildUsagePage", () => {
     );
   });
 
+  it("leaves hidden and untouched Claude and GPT limits out of the pop-up too", () => {
+    const window = (id: string, usedPercent: number) => ({
+      id,
+      kind: id.endsWith("weekly") ? ("weekly" as const) : ("session" as const),
+      label: id,
+      usedPercent,
+    });
+    const environments: UsagePageExtraEnvironment[] = [
+      {
+        envKey: "vps",
+        providers: [
+          provider({
+            instanceId: "antigravity",
+            driver: "antigravity",
+            email: "me@example.com",
+            usageLimits: {
+              checkedAt: "2026-12-01T11:55:00Z",
+              windows: [
+                window("gemini-5h", 30),
+                window("gemini-weekly", 10),
+                window("3p-5h", 0),
+                window("3p-weekly", 0),
+              ],
+            },
+          }),
+        ],
+        usageLimitSources: [],
+      },
+    ];
+    const listed = (input: { showOtherModels?: boolean; hiddenLimits?: ReadonlySet<string> }) => {
+      const page = buildUsagePage({ environments, nowMs: at("2026-12-01T12:00:00Z"), ...input });
+      const detail = page.rows[0]!.detail;
+      if (detail.kind !== "provider") throw new Error("expected a provider row");
+      return [
+        detail.windows.map((w) => w.id).toSorted(),
+        detail.accounts[0]!.windows.map((w) => w.label).toSorted(),
+      ];
+    };
+
+    const gemini = ["gemini-5h", "gemini-weekly"];
+    const all = ["3p-5h", "3p-weekly", ...gemini];
+    expect(listed({})).toEqual([gemini, gemini]);
+    expect(listed({ showOtherModels: true })).toEqual([all, all]);
+    expect(listed({ hiddenLimits: new Set(["antigravity:gemini-5h"]) })).toEqual([
+      ["gemini-weekly"],
+      ["gemini-weekly"],
+    ]);
+  });
+
   it("charts the lead limit: recorded readings, the burn ahead and where it runs out", () => {
     const now = at("2026-12-10T12:00:00Z");
     const page = buildUsagePage({

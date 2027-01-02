@@ -862,7 +862,8 @@ export function UsageLimitsPooled({
               .find((d) => usageProviderForDriver(d) === p);
             return driver ? [driver] : [];
           }),
-          hiddenLimits: pageHiddenLimits,
+          hiddenLimits,
+          showOtherModels,
           environments: [...presentations].flatMap(([environmentId, presentation]) => {
             const config = presentation.serverConfig;
             if (!config) return [];

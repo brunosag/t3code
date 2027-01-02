@@ -887,25 +887,33 @@ function hasStarted(window: ServerProviderUsageWindow): boolean {
 }
 
 /**
- * The windows a Limits page lists. Antigravity's Claude and GPT quotas wait behind "Other models"
- * while none of them has started and the account pool has Gemini quotas to show instead.
+ * The Antigravity Claude and GPT windows a Limits page keeps out of the way: untouched ones, while
+ * there are Gemini quotas to show instead. Takes every account's windows.
  */
-export function limitPageWindows(pool: LimitPool, showOtherModels: boolean) {
-  const windows = displayLimitWindows(pool);
-  const groups = new Map(windows.map((window) => [window, antigravityWindowGroup(window)]));
-  if (pool.driver !== "antigravity" || ![...groups.values()].some(({ rank }) => rank === 0)) {
-    return { windows, hasOtherModels: false };
-  }
+export function waitingOtherModelIds(
+  windows: ReadonlyArray<ServerProviderUsageWindow>,
+): ReadonlySet<string> {
+  const grouped = windows.map((window) => ({ window, ...antigravityWindowGroup(window) }));
+  if (!grouped.some(({ rank }) => rank === 0)) return new Set();
   // One used window keeps its whole family: a fresh 5-hour quota still depends on the weekly one.
   const usedKeys = new Set(
-    windows
-      .filter(({ members }) => members.some(({ window }) => hasStarted(window)))
-      .map((window) => groups.get(window)?.key),
+    grouped.filter(({ window }) => hasStarted(window)).map(({ key }) => key),
   );
-  const visible = windows.filter((window) => {
-    const group = groups.get(window);
-    return group?.rank !== 1 || usedKeys.has(group.key);
-  });
+  return new Set(
+    grouped
+      .filter(({ rank, key }) => rank === 1 && !usedKeys.has(key))
+      .map(({ window }) => window.id),
+  );
+}
+
+/** The windows a Limits page lists, with Antigravity's waiting ones behind "Other models". */
+export function limitPageWindows(pool: LimitPool, showOtherModels: boolean) {
+  const windows = displayLimitWindows(pool);
+  const waiting =
+    pool.driver === "antigravity"
+      ? waitingOtherModelIds(windows.flatMap(({ members }) => members.map(({ window }) => window)))
+      : new Set<string>();
+  const visible = windows.filter((window) => !waiting.has(window.id));
   return {
     windows: showOtherModels ? windows : visible,
     hasOtherModels: visible.length < windows.length,
