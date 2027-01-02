@@ -649,7 +649,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
         ManagedProjectFolders.ManagedProjectFolders.of({
           ...base,
           scratchRoot: Effect.succeedNone,
-          resolveNamedProjectsRoot: () => input.terminalCwd,
+          namedProjectsRoot: input.terminalCwd,
         }),
       ),
     ).pipe(Layer.provide(ManagedProjectFolders.layer)),

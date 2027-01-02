@@ -89,7 +89,6 @@ const layer = (baseDir: string, options?: HarnessOptions) =>
     Layer.provideMerge(ServerSettings.layerTest()),
     Layer.provideMerge(ServerConfig.layerTest(baseDir, baseDir)),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-    Layer.provideMerge(Layer.succeed(HostProcess.HomeDirectory, `${baseDir}/home`)),
   );
 
 const layerFirstGitCheckTimesOut = Layer.effect(
@@ -121,8 +120,8 @@ const withScratch = <A, E>(
     E,
     | ManagedProjectFolders.ManagedProjectFolders
     | ProjectService.ProjectService
-    | ServerSettings.ServerSettingsService
     | GitWorkflow.GitWorkflowService
+    | ServerSettings.ServerSettingsService
     | NodeServices.NodeServices
     | Scope.Scope
   >,
@@ -520,34 +519,6 @@ const TEST_IDENTITY = {
 const gitOutput = (cwd: string, args: ReadonlyArray<string>) =>
   git(cwd, args).pipe(Effect.map((result) => result.stdout.trim()));
 
-it.effect("creates named projects in the current configured directory, expanding home paths", () =>
-  withScratch(({ baseDir }) =>
-    withGitEnv(
-      TEST_IDENTITY,
-      Effect.gen(function* () {
-        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
-        const settings = yield* ServerSettings.ServerSettingsService;
-        const path = yield* Path.Path;
-        yield* settings.updateSettings({ addProjectBaseDirectory: "~/src/" });
-        assert.equal(folders.resolveNamedProjectsRoot("~/src/"), path.join(baseDir, "home", "src"));
-        const first = yield* folders.createNamedProject({ name: "First" });
-        assert.equal(first.workspaceRoot, path.join(baseDir, "home", "src", "first"));
-
-        const absoluteRoot = path.join(baseDir, "other-projects");
-        yield* settings.updateSettings({ addProjectBaseDirectory: absoluteRoot });
-        assert.equal(folders.resolveNamedProjectsRoot(absoluteRoot), absoluteRoot);
-        const second = yield* folders.createNamedProject({ name: "Second" });
-        assert.equal(second.workspaceRoot, path.join(absoluteRoot, "second"));
-
-        yield* settings.updateSettings({ addProjectBaseDirectory: "" });
-        assert.equal(folders.resolveNamedProjectsRoot(""), path.join(baseDir, "projects"));
-        const third = yield* folders.createNamedProject({ name: "Third" });
-        assert.equal(third.workspaceRoot, path.join(baseDir, "projects", "third"));
-      }),
-    ),
-  ),
-);
-
 it.effect("starts a named project as a committed repository, and suffixes a taken name", () =>
   withScratch(({ baseDir }) =>
     withGitEnv(
@@ -558,7 +529,7 @@ it.effect("starts a named project as a committed repository, and suffixes a take
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const root = path.resolve(baseDir, "projects");
-        assert.equal(folders.resolveNamedProjectsRoot(""), root);
+        assert.equal(folders.namedProjectsRoot, root);
         const attributes = path.join(baseDir, "crlf.gitattributes");
         const crlfConfig = path.join(baseDir, "crlf.gitconfig");
         yield* fileSystem.writeFileString(attributes, "* text=auto eol=crlf\n");
@@ -600,6 +571,36 @@ it.effect("starts a named project as a committed repository, and suffixes a take
         const third = yield* folders.createNamedProject({ name: "Pinball Stats" });
         assert.equal(third.workspaceRoot, path.join(root, "pinball-stats-3"));
         assert.isFalse(yield* fileSystem.exists(first.workspaceRoot));
+      }),
+    ),
+  ),
+);
+
+it.effect("starts named projects in the chosen projects folder only while it exists", () =>
+  withScratch(({ baseDir }) =>
+    withGitEnv(
+      TEST_IDENTITY,
+      Effect.gen(function* () {
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const create = folders
+          .createNamedProject({ name: "Pinball Stats", useProjectsFolder: true })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, baseDir));
+
+        yield* settings.updateSettings({ addProjectBaseDirectory: "~/code/" });
+        const missing = yield* Effect.flip(create);
+        assert.include(missing.message, path.join(baseDir, "code"));
+        assert.isFalse(yield* fileSystem.exists(path.join(baseDir, "code")));
+
+        yield* fileSystem.makeDirectory(path.join(baseDir, "code"));
+        const created = yield* create;
+        assert.equal(created.workspaceRoot, path.join(baseDir, "code", "pinball-stats"));
+
+        // Older clients preview T3's own folder, so theirs still goes there.
+        const legacy = yield* folders.createNamedProject({ name: "Pinball Stats" });
+        assert.equal(legacy.workspaceRoot, path.join(folders.namedProjectsRoot, "pinball-stats"));
       }),
     ),
   ),
