@@ -457,6 +457,8 @@ export function UsageLimitsSection({
   readonly onHideProvider: (provider: UsageProviderKind) => void;
   readonly hiddenLimits: ReadonlySet<string>;
   readonly onHiddenLimitsChange: (hiddenLimits: readonly string[]) => void;
+  readonly showOtherModels: boolean;
+  readonly onShowOtherModelsChange: (show: boolean) => void;
   readonly hiddenAccountRows: ReadonlySet<UsageProviderKind>;
   readonly onHiddenAccountRowsChange: (providers: readonly UsageProviderKind[]) => void;
 }) {

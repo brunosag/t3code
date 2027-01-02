@@ -673,6 +673,8 @@ export function UsagePage() {
                 }
                 hiddenLimits={hiddenLimits}
                 onHiddenLimitsChange={(next) => updatePreferences({ hiddenLimits: next })}
+                showOtherModels={preferences.showOtherModels === true}
+                onShowOtherModelsChange={(show) => updatePreferences({ showOtherModels: show })}
                 hiddenAccountRows={hiddenAccountRows}
                 onHiddenAccountRowsChange={(next) => updatePreferences({ hiddenAccountRows: next })}
               />

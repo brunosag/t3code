@@ -36,6 +36,7 @@ import {
   collectHttpQuotaSources,
   collectLimitAccounts,
   displayLimitWindows,
+  limitPageWindows,
   type HubLogin,
   type LimitAccount,
   type LimitPool,
@@ -394,6 +395,7 @@ function PoolActions({
   accounts,
   routeByReset,
   hubs,
+  otherModels,
   onMoveUp,
   onMoveDown,
   onHide,
@@ -414,6 +416,8 @@ function PoolActions({
     readonly label: string;
     readonly logins: ReadonlyArray<{ readonly login: HubLogin; readonly onToggle: () => void }>;
   }>;
+  /** Null unless the pool has untouched Claude and GPT limits to keep out of the way. */
+  readonly otherModels: { readonly shown: boolean; readonly onToggle: () => void } | null;
   readonly onMoveUp: (() => void) | null;
   readonly onMoveDown: (() => void) | null;
   readonly onHide: () => void;
@@ -454,6 +458,15 @@ function PoolActions({
               ))}
             </MenuSubPopup>
           </MenuSub>
+        ) : null}
+        {otherModels ? (
+          <MenuCheckboxItem
+            checked={otherModels.shown}
+            closeOnClick={false}
+            onCheckedChange={otherModels.onToggle}
+          >
+            Other models
+          </MenuCheckboxItem>
         ) : null}
         <MenuCheckboxItem
           checked={accounts.shown}
@@ -597,6 +610,8 @@ export function UsageLimitsPooled({
   onHideProvider,
   hiddenLimits = new Set(),
   onHiddenLimitsChange,
+  showOtherModels = false,
+  onShowOtherModelsChange,
   hiddenAccountRows = new Set(),
   onHiddenAccountRowsChange,
 }: {
@@ -608,6 +623,8 @@ export function UsageLimitsPooled({
   readonly onHideProvider?: (provider: UsageProviderKind) => void;
   readonly hiddenLimits?: ReadonlySet<string>;
   readonly onHiddenLimitsChange?: (hiddenLimits: readonly string[]) => void;
+  readonly showOtherModels?: boolean;
+  readonly onShowOtherModelsChange?: (show: boolean) => void;
   readonly hiddenAccountRows?: ReadonlySet<UsageProviderKind>;
   readonly onHiddenAccountRowsChange?: (providers: readonly UsageProviderKind[]) => void;
 }) {
@@ -732,6 +749,14 @@ export function UsageLimitsPooled({
         }
       : null;
   const shownProviders = pools.flatMap((pool) => usageProviderForDriver(pool.driver) ?? []);
+  // What the page leaves out: the viewer's own picks, plus limits waiting behind "Other models".
+  const pageHiddenLimits = new Set(hiddenLimits);
+  for (const pool of pools) {
+    const listed = new Set(limitPageWindows(pool, showOtherModels).windows);
+    for (const window of displayLimitWindows(pool)) {
+      if (!listed.has(window)) pageHiddenLimits.add(limitKey(pool, window));
+    }
+  }
   const poolActions = (pool: LimitPool) => {
     const provider = usageProviderForDriver(pool.driver);
     if (
@@ -749,7 +774,7 @@ export function UsageLimitsPooled({
     return (
       <PoolActions
         label={providerClients.get(pool.driver)?.label ?? String(pool.driver)}
-        limits={displayLimitWindows(pool).map((window) => {
+        limits={limitPageWindows(pool, showOtherModels).windows.map((window) => {
           const key = limitKey(pool, window);
           const shown = !hiddenLimits.has(key);
           return {
@@ -771,6 +796,14 @@ export function UsageLimitsPooled({
                 : [...hiddenAccountRows].filter((entry) => entry !== provider),
             ),
         }}
+        otherModels={
+          onShowOtherModelsChange && limitPageWindows(pool, showOtherModels).hasOtherModels
+            ? {
+                shown: showOtherModels,
+                onToggle: () => onShowOtherModelsChange(!showOtherModels),
+              }
+            : null
+        }
         routeByReset={routeByResetFor(pool)}
         hubs={hubsFor(pool)}
         onMoveUp={index > 0 ? move(-1) : null}
@@ -829,7 +862,7 @@ export function UsageLimitsPooled({
               .find((d) => usageProviderForDriver(d) === p);
             return driver ? [driver] : [];
           }),
-          hiddenLimits,
+          hiddenLimits: pageHiddenLimits,
           environments: [...presentations].flatMap(([environmentId, presentation]) => {
             const config = presentation.serverConfig;
             if (!config) return [];
@@ -902,7 +935,7 @@ export function UsageLimitsPooled({
               pool={pool}
               now={now}
               actions={poolActions(pool)}
-              hiddenLimits={hiddenLimits}
+              hiddenLimits={pageHiddenLimits}
               showAccounts={accountRowsShown(
                 usageProviderForDriver(pool.driver),
                 hiddenAccountRows,

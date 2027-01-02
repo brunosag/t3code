@@ -14,6 +14,7 @@ const UsagePagePreferencesSchema = Schema.Struct({
   hiddenProviders: Schema.optional(Schema.Array(UsageProviderKind)),
   providerOrder: Schema.optional(Schema.Array(UsageProviderKind)),
   hiddenLimits: Schema.optional(Schema.Array(Schema.String)),
+  showOtherModels: Schema.optional(Schema.Boolean),
   hiddenAccountRows: Schema.optional(Schema.Array(UsageProviderKind)),
   // Renamed from `limitsView` ("fork" | "upstream"), which older saves still carry and decoding ignores.
   limitsTab: Schema.optional(LimitsView),
