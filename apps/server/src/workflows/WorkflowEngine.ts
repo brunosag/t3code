@@ -498,21 +498,34 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
           const slot = isMissedFixedTimeRun(trigger.schedule, dueAt, now)
             ? currentFixedTimeSlot(trigger.schedule, now)
             : null;
-          const scheduledAt = slot === null ? due : DateTime.formatIso(slot);
-          // The key is the time it was due, so a crash before the next line starts no second run.
-          const started = yield* start(
-            definition.name,
-            { scheduledAt },
-            { idempotencyKey: `trigger:${id}:${scheduledAt}` },
-          ).pipe(
-            Effect.as(true),
-            Effect.catch((error) =>
-              Effect.as(
-                Effect.logWarning("A scheduled workflow run did not start", {
-                  trigger: id,
-                  error,
-                }),
-                false,
+          let alreadyRan = false;
+          if (slot !== null) {
+            // A time saved in another zone can be this same slot, and a crash can leave it saved
+            // after its run started. `rezoned` is null once the slot has passed, so look from dueAt.
+            const localDue = DateTime.setZone(dueAt, now.zone);
+            const moved = rezonedFixedTimeSlot(trigger.schedule, dueAt, localDue);
+            alreadyRan =
+              moved !== null &&
+              DateTime.Equivalence(moved, slot) &&
+              (yield* store.runSeen(definition.name, `trigger:${id}:${due}`));
+          }
+          if (!alreadyRan) {
+            const scheduledAt = slot === null ? due : DateTime.formatIso(slot);
+            // The key is the time it was due, so a crash before the next line starts no second run.
+            const started = yield* start(
+              definition.name,
+              { scheduledAt },
+              { idempotencyKey: `trigger:${id}:${scheduledAt}` },
+            ).pipe(
+              Effect.as(true),
+              Effect.catch((error) =>
+                Effect.as(
+                  Effect.logWarning("A scheduled workflow run did not start", {
+                    trigger: id,
+                    error,
+                  }),
+                  false,
+                ),
               ),
             ),
           );

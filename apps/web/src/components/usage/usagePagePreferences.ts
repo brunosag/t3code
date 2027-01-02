@@ -1,7 +1,7 @@
 import { UsageProviderKind } from "@t3tools/contracts/usage";
 import * as Schema from "effect/Schema";
 
-import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalStorage";
+import { getLocalStorageItem, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 
 /** Whether Limits shows the overview bars or each provider's runway chart. */
 export const LimitsView = Schema.Literals(["overview", "runway"]);
@@ -33,10 +33,12 @@ export function readUsagePagePreferences(): UsagePagePreferences {
   }
 }
 
-export function saveUsagePagePreferences(preferences: UsagePagePreferences): void {
-  try {
-    setLocalStorageItem(STORAGE_KEY, preferences, UsagePagePreferencesSchema);
-  } catch (error) {
-    console.error("Could not save Usage page preferences.", error);
-  }
+export function saveUsagePagePreferences(patch: Partial<UsagePagePreferences>): void {
+  writeLocalStorageValue(
+    STORAGE_KEY,
+    (current) => ({ ...current, ...patch }),
+    DEFAULT_PREFERENCES,
+    UsagePagePreferencesSchema,
+    { keepRejected: true },
+  );
 }

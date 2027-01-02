@@ -39,6 +39,8 @@ const ORCHESTRATION_HEADING = `## T3 Code orchestration
 
 Ordinary coding tasks need no T3 tools.`;
 
+const APP_STATE_GUIDANCE = ` Asked about the running T3 Code app: T3 tools first (\`t3_environment_read\`), then files/web.`;
+
 const delegationBullets = (nativeSubagents: boolean) => `- ${
   nativeSubagents
     ? `Subagents: use your native tool for a child on your provider, a model it offers and no settings beyond yours (Claude \`Agent\`, \`run_in_background:false\`; Codex \`spawn_agent\`, then wait). Use \`delegate_task\` for another provider's model (native types too), user-asked settings, children past native slots, a separate checkout (\`isolation:"worktree"\`), or when named. Background agent: \`delegate_task\`, never a background \`Agent\`. Send async \`delegate_task\`s before any blocking \`Agent\`.`
@@ -46,11 +48,11 @@ const delegationBullets = (nativeSubagents: boolean) => `- ${
 } Workflow only when asked.
 - Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in \`task\`.
 - Reviews and re-checks: a new \`delegate_task\` by default, with original brief, prior findings and objections.
-- User wants to keep working with a reviewer: \`t3_thread_send\` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.
-- Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local \`git diff --binary\` against their base into the task or follow-up, plus new files and uncommitted edits.
-- Fix small findings yourself. Asked for fewer delegates or none: \`task_cancel\` the extras, no replacements.
-- Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop a delegate you replace or no longer need with \`task_cancel\`, never \`t3_thread_interrupt\` on a \`childThreadId\`.
-- Subagent or child: do the work yourself. No subagents unless your task says to.`;
+- To keep working with a reviewer: \`t3_thread_send\` to the delegate's thread even after it ends. Native: the provider's follow-up tool.
+- Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local \`git diff --binary\` against their base, plus new files and uncommitted edits.
+- Fix small findings yourself. Asked for fewer or no delegates: \`task_cancel\` the extras, no replacements.
+- Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop a delegate you no longer need with \`task_cancel\`, never \`t3_thread_interrupt\` on a \`childThreadId\`.
+- Subagent or child: no subagents unless your task says to.`;
 
 const SECRET_GUIDANCE = `A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. If \`sudo -n\` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else \`delivery: "file"\`. \`sudo -S -p '' <cmd> < "$file"\` (other input: file arg).`;
 const SCHEDULE_GUIDANCE = `Asked only to schedule: \`schedule_task\` without running its prompt.`;
@@ -111,7 +113,7 @@ const visualBullets = (disabled: DisabledAgentFeatures): ReadonlyArray<string> =
     : []),
   ...(on(disabled, "browser")
     ? [
-        `- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
+        `- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
       ]
     : []),
 ];
@@ -132,10 +134,11 @@ export const t3CodeOrchestrationSections = (
     "- T3 tools may load late. Try the name once before calling it absent.",
   ].join("\n");
   const visuals = visualBullets(disabled);
+  const heading = `${ORCHESTRATION_HEADING}${on(disabled, "appSettings") ? APP_STATE_GUIDANCE : ""}`;
   return [
     ...(on(disabled, "delegation")
-      ? [`${ORCHESTRATION_HEADING}\n\n${delegationBullets(nativeSubagents)}`, tools]
-      : [`${ORCHESTRATION_HEADING}\n\n${tools}`]),
+      ? [`${heading}\n\n${delegationBullets(nativeSubagents)}`, tools]
+      : [`${heading}\n\n${tools}`]),
     ...(visuals.length === 0 ? [] : [`### Visuals and preview\n\n${visuals.join("\n")}`]),
   ];
 };
@@ -374,8 +377,11 @@ const orchestrationInstructions = (
   hasDeviceTools: boolean,
   hasBrowserTools: boolean,
   disabled: DisabledAgentFeatures,
+  nativeSubagents = true,
 ) =>
-  t3CodeOrchestrationInstructions(disabled) +
+  (nativeSubagents
+    ? t3CodeOrchestrationInstructions(disabled)
+    : t3CodeOrchestrationSections(false, disabled).join("\n\n")) +
   (hasBrowserGuidance(hasBrowserTools, disabled)
     ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n`
     : "") +
@@ -385,23 +391,26 @@ function prependT3OrchestrationInstructions(prompt: string, instructions: string
   return `<t3_code_orchestration_instructions>${instructions.trim()}</t3_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
 }
 
-/** For providers whose instructions ride on the prompt, so a compacted conversation loses them. */
-export function t3OrchestrationPrompt(input: {
-  readonly prompt: string;
+interface T3OrchestrationDelivery {
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
   readonly browserInstructionsDelivered: boolean;
+  /** False sends every subagent through `delegate_task`, for providers whose own block the turn. */
+  readonly nativeSubagents?: boolean;
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
   readonly disabledAgentFeatures?: DisabledAgentFeatures | undefined;
-}): string {
+}
+
+/** The instructions a conversation still lacks; empty when it has them all or has no T3 tools. */
+export function t3PendingOrchestrationInstructions(input: T3OrchestrationDelivery): string {
   const disabled = input.disabledAgentFeatures ?? NO_DISABLED_FEATURES;
-  if (!hasT3Tools(input.hasT3Mcp, disabled)) return input.prompt;
-  const instructions = [
+  if (!hasT3Tools(input.hasT3Mcp, disabled)) return "";
+  return [
     ...(input.orchestrationDelivered
       ? [
           hasBrowserGuidance(input.hasBrowserTools, disabled) && !input.browserInstructionsDelivered
@@ -411,12 +420,28 @@ export function t3OrchestrationPrompt(input: {
             ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
             : undefined,
         ]
-      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools, disabled)]),
+      : [
+          orchestrationInstructions(
+            input.hasDeviceTools,
+            input.hasBrowserTools,
+            disabled,
+            input.nativeSubagents,
+          ),
+        ]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
-  ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
+  ]
+    .flatMap((part) => (part === undefined ? [] : [part.trim()]))
+    .join("\n\n");
+}
+
+/** For providers whose instructions ride on the prompt, so a compacted conversation loses them. */
+export function t3OrchestrationPrompt(
+  input: T3OrchestrationDelivery & { readonly prompt: string },
+): string {
+  const instructions = t3PendingOrchestrationInstructions(input);
   return instructions.length === 0
     ? input.prompt
-    : prependT3OrchestrationInstructions(input.prompt, instructions.join("\n\n"));
+    : prependT3OrchestrationInstructions(input.prompt, instructions);
 }
 
 export function t3OrchestrationSystemPrompt(
