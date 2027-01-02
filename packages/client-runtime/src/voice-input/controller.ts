@@ -734,6 +734,7 @@ export class VoiceInputController {
         }
         const signal = this.transcriptionAbortController.signal;
         const capturedDraft = this.capturedDraft;
+        const recorded = recordingUri;
         const transcriptTask =
           transcription && capturedDraft
             ? (async (): Promise<
@@ -747,7 +748,7 @@ export class VoiceInputController {
                     (await runTranscriptionOperation(() =>
                       transcription.streaming
                         ? transcription.streaming.finish({ signal })
-                        : transcription.transcribe(recordingUri, { signal }),
+                        : transcription.transcribe(recorded, { signal }),
                     ));
                   if (!this.isCurrent(operationToken)) return null;
                   const postProcessingAbortController = new AbortController();

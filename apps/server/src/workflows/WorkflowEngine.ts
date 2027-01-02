@@ -527,10 +527,10 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
                   false,
                 ),
               ),
-            ),
-          );
-          // Not moved past a time it has not started: the next sweep tries that one again.
-          if (!started) continue;
+            );
+            // Not moved past a time it has not started: the next sweep tries that one again.
+            if (!started) continue;
+          }
           // fork: late runs keep the grid too, like scheduled tasks.
           intervalDueAt = dueAt;
         }

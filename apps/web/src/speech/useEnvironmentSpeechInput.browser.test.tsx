@@ -13,7 +13,6 @@ import { DEFAULT_CLIENT_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@t3tools/contr
 import type {
   EnvironmentSpeechModel,
   EnvironmentSpeechStatus,
-  SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechTranscriptionOptions,
 } from "@t3tools/contracts/speech";

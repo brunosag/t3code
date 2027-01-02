@@ -772,8 +772,12 @@ export const makeCliproxyApi = Effect.gen(function* () {
       );
   });
 
-  const management = (hub: CliproxyHub, path: string, body?: unknown) =>
-    send(hub, path, body).pipe(Effect.mapError(toSourceError));
+  const management = (
+    hub: CliproxyHub,
+    path: string,
+    body?: unknown,
+    method: "POST" | "PATCH" = "POST",
+  ) => send(hub, path, body, method).pipe(Effect.mapError(toSourceError));
 
   // v0 goes first: CLIProxyAPI 8.2.0+ answers its retired v0 routes with 404, while gateways that
   // copy only the v0 API refuse v8 in many ways (Magpie's read-only keys get 403).

@@ -73,8 +73,17 @@ const TOOLKITS: Record<string, Toolkit.Any> = {
   worktree: WorktreeToolkit,
 };
 
-// Switched elsewhere: Labs → Agent feedback, and by every tool feature being off.
-const UNSWITCHED = new Set(["t3_feedback", "tool_search"]);
+// Switched elsewhere: Labs → Agent feedback and captains (their own tools, and the claims a
+// captain on a linked machine makes), and by every tool feature being off.
+const UNSWITCHED = new Set([
+  "t3_feedback",
+  "tool_search",
+  "message_user",
+  "user_status_update",
+  "t3_captain_thread",
+  "t3_thread_delegation_claims",
+  "t3_thread_captain_claim",
+]);
 
 it.effect("puts every T3 MCP tool an agent can see under a feature", () =>
   Effect.gen(function* () {

@@ -64,7 +64,6 @@ import {
   __setClientSettingsForTests,
   updateClientSettings,
 } from "~/hooks/useSettings";
-import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import {
