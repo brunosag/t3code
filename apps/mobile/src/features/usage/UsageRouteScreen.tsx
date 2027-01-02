@@ -318,7 +318,7 @@ function UsageScreen(props: {
       className={className}
     />
   );
-  const menus = [...(showEnvironmentFilter ? [filterMenu] : [])];
+  const menus = showEnvironmentFilter ? [filterMenu] : [];
 
   return (
     <SettingsScreen
