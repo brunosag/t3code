@@ -278,7 +278,7 @@ function UsageRowCard({
       </PopoverTrigger>
       <PopoverPopup
         side="bottom"
-        width="md"
+        width={row.detail.kind === "facts" && row.detail.chargeDays ? "lg" : "md"}
         className="max-h-[80vh] max-w-[calc(100vw-2rem)] overflow-y-auto"
       >
         {row.detail.kind === "provider" ? (
