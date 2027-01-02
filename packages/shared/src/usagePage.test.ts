@@ -756,18 +756,22 @@ describe("buildUsagePage", () => {
       {
         day: "2027-01-02",
         label: "Sat, Jan 2",
-        totalText: "≈ R$1.00",
+        totalText: "~ R$\u00a01,00",
         charges: [
           {
             key: "2027-01-02/T3 Code/gemini-4-neon",
             app: "T3 Code",
             model: "Gemini 4 Neon",
-            costText: "≈ R$1.00",
+            costText: "~ R$\u00a01,00",
             pending: true,
             chargedText: null,
             callsText: "1 call",
             calls: [
-              { atMs: at("2027-01-02T10:00:00Z"), purpose: "Dictation", costText: "≈ R$1.00" },
+              {
+                atMs: at("2027-01-02T10:00:00Z"),
+                purpose: "Dictation",
+                costText: "~ R$\u00a01,00",
+              },
             ],
             unrecordedText: null,
           },
@@ -776,21 +780,29 @@ describe("buildUsagePage", () => {
       {
         day: "2026-12-30",
         label: "Wed, Dec 30",
-        totalText: "R$2.00 charged of R$3.00",
+        totalText: "R$\u00a02,00 charged of R$\u00a03,00",
         charges: [
           {
             key: "2026-12-30/Shin/gemini-4-neon",
             app: "Shin",
             model: "Gemini 4 Neon",
-            costText: "R$3.00",
+            costText: "R$\u00a03,00",
             pending: false,
-            chargedText: "R$2.00",
+            chargedText: "R$\u00a02,00",
             callsText: "2 calls",
             calls: [
-              { atMs: at("2026-12-31T00:51:31Z"), purpose: "Dictation", costText: "≈ R$1.50" },
-              { atMs: at("2026-12-30T20:00:00Z"), purpose: "Dictation", costText: "≈ R$0.60" },
+              {
+                atMs: at("2026-12-31T00:51:31Z"),
+                purpose: "Dictation",
+                costText: "~ R$\u00a01,50",
+              },
+              {
+                atMs: at("2026-12-30T20:00:00Z"),
+                purpose: "Dictation",
+                costText: "~ R$\u00a00,60",
+              },
             ],
-            unrecordedText: "R$0.90",
+            unrecordedText: "R$\u00a00,90",
           },
         ],
       },

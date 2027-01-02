@@ -1664,7 +1664,7 @@ function buildChargeDays(
   const money = (value: number) =>
     value > 0 && value < 0.005 ? `< ${moneyFmt.format(0.01)}` : moneyFmt.format(value);
   const about = (value: number) =>
-    value > 0 && value < 0.005 ? money(value) : `≈ ${money(value)}`;
+    value > 0 && value < 0.005 ? money(value) : `~ ${money(value)}`;
   const keyOf = (day: string, app: string, model: string) => `${day}/${app}/${model}`;
 
   const chargeOf = new Map(charges.map((c) => [keyOf(c.day, c.app, c.model), c]));
@@ -1770,7 +1770,8 @@ export function buildGoogleCloudRow(
     const [year, month, date] = day.split("-").map(Number);
     return z.startOfLocalDay(year!, month! - 1, date!);
   };
-  const moneyFmt = new Intl.NumberFormat(locale || undefined, {
+  // Reais read as in Brazil (R$ 1,50) whatever the page's language: the user's call.
+  const moneyFmt = new Intl.NumberFormat("pt-BR", {
     style: "currency",
     currency: snapshot.currency ?? "BRL",
   });
