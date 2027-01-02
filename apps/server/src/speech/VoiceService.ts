@@ -31,7 +31,8 @@ import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 /**
  * The user's voice service (`~/src/voice`): one implementation of transcription, read aloud
  * scripts and speech for all their apps, and one voice and dictionary for all of them. It runs
- * beside this server and holds no Gemini key: each call brings this host's, so the bill stays T3's.
+ * beside this server and holds no Gemini key: each call brings this host's, so the bill stays T3's,
+ * and names T3, so the service records what it cost for the Google Cloud card.
  */
 /**
  * Beside this server on the VPS; from anywhere else on the tailnet (the laptop's desktop app)
@@ -146,7 +147,7 @@ export const layer = Layer.effect(
 
     const execute = (request: HttpClientRequest.HttpClientRequest) =>
       http
-        .execute(request)
+        .execute(HttpClientRequest.setHeader(request, "x-app", "T3 Code"))
         .pipe(
           Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
           Effect.provideService(HttpClient.TracerPropagationEnabled, false),

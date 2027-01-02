@@ -268,12 +268,48 @@ export const UsageFactGroup = Schema.Struct({
 });
 export type UsageFactGroup = typeof UsageFactGroup.Type;
 
+export const UsageChargeCall = Schema.Struct({
+  atMs: Schema.Finite,
+  purpose: Schema.String,
+  /** Reckoned from its tokens, since only days are billed; null without a price to go by. */
+  costText: Schema.NullOr(Schema.String),
+});
+export type UsageChargeCall = typeof UsageChargeCall.Type;
+
+/** What one app was billed on a day for one model, and the calls behind it, newest first. */
+export const UsageCharge = Schema.Struct({
+  key: Schema.String,
+  app: Schema.String,
+  model: Schema.String,
+  costText: Schema.String,
+  /** Not on the bill yet, so its cost is its calls'. */
+  pending: Schema.Boolean,
+  /** What was charged of it after credits and discounts, or null when all of it was. */
+  chargedText: Schema.NullOr(Schema.String),
+  /** How many calls it has, or that none was recorded. */
+  callsText: Schema.String,
+  calls: Schema.Array(UsageChargeCall),
+  /** The part of the charge no recorded call explains, or null. */
+  unrecordedText: Schema.NullOr(Schema.String),
+});
+export type UsageCharge = typeof UsageCharge.Type;
+
+export const UsageChargeDay = Schema.Struct({
+  day: Schema.String,
+  label: Schema.String,
+  totalText: Schema.String,
+  charges: Schema.Array(UsageCharge),
+});
+export type UsageChargeDay = typeof UsageChargeDay.Type;
+
 export const UsageFactsDetail = Schema.Struct({
   kind: Schema.Literal("facts"),
   headline: Schema.NullOr(Schema.String),
   headlineTone: Schema.optional(UsageFactTone),
   bar: Schema.NullOr(UsagePaceBar),
   groups: Schema.Array(UsageFactGroup),
+  /** Newest day first. */
+  chargeDays: Schema.optional(Schema.Array(UsageChargeDay)),
   footnote: Schema.NullOr(
     Schema.Struct({
       text: Schema.String,

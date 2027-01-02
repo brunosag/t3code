@@ -1,6 +1,8 @@
 import type { ColabUsageSnapshot } from "@t3tools/contracts/colabUsage";
 import type { ElevenLabsCreditsSnapshot } from "@t3tools/contracts/elevenLabsCredits";
 import type {
+  GoogleCloudCall,
+  GoogleCloudCharge,
   GoogleCloudCredit,
   GoogleCloudCreditsSnapshot,
 } from "@t3tools/contracts/googleCloudCredits";
@@ -22,6 +24,8 @@ import type {
   UsageDetailAccount,
   UsageDetailBankedOption,
   UsageDetailWindow,
+  UsageCharge,
+  UsageChargeDay,
   UsageFactGroup,
   UsageFactItem,
   UsageFactsDetail,
@@ -1529,6 +1533,15 @@ export function latestReading<
   return best;
 }
 
+/** The newest reading of the billing account, with the calls of the host that gathers them. */
+export function latestGoogleCloudReading(
+  snapshots: ReadonlyArray<GoogleCloudCreditsSnapshot | null | undefined>,
+): GoogleCloudCreditsSnapshot | null {
+  const reading = latestReading(snapshots);
+  const calls = reading?.calls ?? snapshots.find((snapshot) => snapshot?.calls)?.calls;
+  return reading && calls ? { ...reading, calls } : reading;
+}
+
 /** The bar of an amount to spend over a stretch of time, paced evenly to its end. */
 function stretchBar(stretch: {
   /** What the bar says to a screen reader, before its pace. */
@@ -1573,7 +1586,179 @@ function stretchBar(stretch: {
   };
 }
 
-function buildGoogleCloudRow(
+const CALL_PURPOSES: Record<string, string> = {
+  transcribe: "Dictation",
+  dictation: "Dictation",
+  speech: "Reading aloud",
+  read_aloud: "Reading aloud",
+  speech_resume: "Reading aloud, resumed",
+  speech_reader: "Script to read aloud",
+  speech_script: "Script to read aloud",
+  turn: "Chat",
+  t3_watch: "Watching T3",
+  nightly: "Nightly run",
+};
+
+/** `gemini-3.8-flash-tts` as "Gemini 3.8 Flash TTS"; `some_purpose` as "Some purpose". */
+function googleModelName(model: string): string {
+  if (!model.startsWith("gemini-")) return model;
+  return model
+    .split("-")
+    .map((word) => (word === "tts" ? "TTS" : word.charAt(0).toUpperCase() + word.slice(1)))
+    .join(" ");
+}
+function callPurpose(purpose: string): string {
+  const words = purpose.replaceAll("_", " ").trim();
+  return (
+    CALL_PURPOSES[purpose] ?? (words ? words.charAt(0).toUpperCase() + words.slice(1) : "Call")
+  );
+}
+
+const TOKEN_KINDS = ["input", "output", "cached"] as const;
+type TokenPrices = Partial<Record<(typeof TOKEN_KINDS)[number], number>>;
+
+/** What a token of each kind was billed across `charges`. */
+function billedPrices(charges: ReadonlyArray<GoogleCloudCharge>): TokenPrices {
+  const prices: TokenPrices = {};
+  for (const kind of TOKEN_KINDS) {
+    let count = 0;
+    let cost = 0;
+    for (const { tokens } of charges) {
+      count += tokens[kind]?.count ?? 0;
+      cost += tokens[kind]?.cost ?? 0;
+    }
+    if (count > 0) prices[kind] = cost / count;
+  }
+  return prices;
+}
+
+/** A day's bill can come this long after the day began. */
+const BILL_LAG_MS = 3 * DAY_MS;
+
+/**
+ * Each day's charges with the calls behind them. Google bills a day, app and model, never a call,
+ * so a call's cost is its tokens at the prices that charge itself shows, and the part of a charge
+ * past its calls is said to be unrecorded. Recent calls with no charge yet stand on their own.
+ */
+function buildChargeDays(
+  snapshot: GoogleCloudCreditsSnapshot,
+  nowMs: number,
+  moneyFmt: Intl.NumberFormat,
+  locale: string | undefined,
+): UsageChargeDay[] {
+  const charges = snapshot.charges ?? [];
+  if (charges.length === 0) return [];
+  // Google's days are Pacific ones.
+  const billingDay = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const dayFmt = new Intl.DateTimeFormat(locale || undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  const money = (value: number) =>
+    value > 0 && value < 0.005 ? `< ${moneyFmt.format(0.01)}` : moneyFmt.format(value);
+  const about = (value: number) =>
+    value > 0 && value < 0.005 ? money(value) : `≈ ${money(value)}`;
+  const keyOf = (day: string, app: string, model: string) => `${day}/${app}/${model}`;
+
+  const chargeOf = new Map(charges.map((c) => [keyOf(c.day, c.app, c.model), c]));
+  const callsOf = new Map<string, { day: string; calls: GoogleCloudCall[] }>();
+  for (const call of snapshot.calls ?? []) {
+    const day = billingDay.format(Date.parse(call.at));
+    const key = keyOf(day, call.app, call.model);
+    if (!chargeOf.has(key) && nowMs - Date.parse(day) > BILL_LAG_MS) continue;
+    const group = callsOf.get(key) ?? { day, calls: [] };
+    group.calls.push(call);
+    callsOf.set(key, group);
+  }
+
+  const monthPrices = new Map<string, TokenPrices>();
+  const pricesOf = (model: string) => {
+    const known = monthPrices.get(model);
+    if (known) return known;
+    const prices = billedPrices(charges.filter((c) => c.model === model));
+    monthPrices.set(model, prices);
+    return prices;
+  };
+
+  const days = new Map<string, Array<{ cost: number; net: number; charge: UsageCharge }>>();
+  for (const key of new Set([...chargeOf.keys(), ...callsOf.keys()])) {
+    const billed = chargeOf.get(key);
+    const calls = callsOf.get(key)?.calls ?? [];
+    const { app, model } = billed ?? calls[0]!;
+    const day = billed?.day ?? callsOf.get(key)!.day;
+    const prices = { ...pricesOf(model), ...(billed ? billedPrices([billed]) : {}) };
+    const costs = calls.map(({ tokens }) => {
+      let cost = 0;
+      for (const kind of TOKEN_KINDS) {
+        if (tokens[kind] === 0) continue;
+        const price = prices[kind];
+        if (price === undefined) return null;
+        cost += tokens[kind] * price;
+      }
+      return cost;
+    });
+    const reckoned = costs.reduce<number>((sum, cost) => sum + (cost ?? 0), 0);
+    const cost = billed?.cost ?? reckoned;
+    const net = cost - (billed?.covered ?? 0);
+    // Cents nobody paid (a service's free tier) say nothing.
+    if (calls.length === 0 && net < 0.005 && cost < 0.05) continue;
+    const unrecorded = billed && !costs.includes(null) ? cost - reckoned : 0;
+    const entries = days.get(day) ?? [];
+    entries.push({
+      cost,
+      net,
+      charge: {
+        key,
+        app,
+        model: googleModelName(model),
+        costText: billed ? money(cost) : costs.includes(null) ? "" : about(cost),
+        pending: !billed,
+        chargedText: cost - net >= 0.005 ? money(Math.max(0, net)) : null,
+        callsText:
+          calls.length === 0
+            ? "calls not recorded"
+            : calls.length === 1
+              ? "1 call"
+              : `${calls.length} calls`,
+        calls: calls
+          .map((call, i) => ({
+            atMs: Date.parse(call.at),
+            purpose: callPurpose(call.purpose),
+            costText: costs[i] == null ? null : about(costs[i]),
+          }))
+          .sort((a, b) => b.atMs - a.atMs),
+        unrecordedText: unrecorded >= 0.01 ? money(unrecorded) : null,
+      },
+    });
+    days.set(day, entries);
+  }
+  return [...days]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([day, entries]) => {
+      const cost = entries.reduce((sum, e) => sum + e.cost, 0);
+      const net = Math.max(
+        0,
+        entries.reduce((sum, e) => sum + e.net, 0),
+      );
+      const total = entries.some((e) => e.charge.pending) ? about(cost) : money(cost);
+      return {
+        day,
+        label: dayFmt.format(Date.parse(day)),
+        totalText: cost - net >= 0.005 ? `${money(net)} charged of ${total}` : total,
+        charges: entries.sort((a, b) => b.cost - a.cost).map((e) => e.charge),
+      };
+    });
+}
+
+/** Google Cloud's card: the credit in force or what was charged past it, and each day's charges. */
+export function buildGoogleCloudRow(
   snapshot: GoogleCloudCreditsSnapshot | null,
   nowMs: number,
   timeZone: string | undefined,
@@ -1748,12 +1933,14 @@ function buildGoogleCloudRow(
     groups.push({ title: "This month", items: monthItems });
   }
 
+  const chargeDays = buildChargeDays(snapshot, nowMs, moneyFmt, locale);
   const detail: UsageFactsDetail = {
     kind: "facts",
     headline,
     headlineTone,
     bar,
     groups,
+    ...(chargeDays.length > 0 ? { chargeDays } : {}),
     footnote:
       checkedAtMs !== null
         ? {
@@ -1887,7 +2074,9 @@ export function buildUsagePage(input: BuildUsagePageInput): UsagePageSnapshot {
   const colabRow = buildColabRow(mergedColab?.snapshot, nowMs, input.timeZone);
   if (colabRow) rows.push(colabRow);
 
-  const gcpSnapshot = latestReading(input.environments.map((env) => env.googleCloudCredits));
+  const gcpSnapshot = latestGoogleCloudReading(
+    input.environments.map((env) => env.googleCloudCredits),
+  );
   const gcpRow = buildGoogleCloudRow(gcpSnapshot, nowMs, input.timeZone, input.locale);
   if (gcpRow) rows.push(gcpRow);
 

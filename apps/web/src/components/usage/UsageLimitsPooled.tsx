@@ -890,12 +890,7 @@ export function UsageLimitsPooled({
     connectedIds.length > 0 && view !== "overview" ? (
       <>
         <ColabUsageSection environmentIds={connectedIds} view={view} now={now} />
-        <GoogleCloudCreditsSection
-          environmentIds={connectedIds}
-          view={view}
-          now={now}
-          separate={!hasColab}
-        />
+        <GoogleCloudCreditsSection snapshot={gcpSnapshot} now={now} />
         <ElevenLabsCreditsSection snapshot={elevenLabsSnapshot} now={now} />
       </>
     ) : null;

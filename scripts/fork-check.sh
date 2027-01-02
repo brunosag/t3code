@@ -155,7 +155,7 @@ vp test run "${test_scope[@]}" \
   packages/shared/src/colabUsage.test.ts \
   packages/shared/src/usagePage.test.ts \
   apps/server/src/usage/ElevenLabsCredits.test.ts \
-  apps/web/src/components/usage/googleCloudCredits.test.ts \
+  apps/server/src/usage/GoogleCloudCredits.test.ts \
   apps/web/src/components/GitActionsControl.logic.test.ts \
   apps/web/src/pendingUserInput.test.ts \
   apps/server/src/sharedDrafts.test.ts \

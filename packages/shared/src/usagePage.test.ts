@@ -697,6 +697,106 @@ describe("buildUsagePage", () => {
     }
   });
 
+  it("sets Google Cloud's daily charges beside the calls behind them, by the Pacific day", () => {
+    const tokens = (input: number, output: number, cached = 0) => ({ input, output, cached });
+    const call = (at: string, used: ReturnType<typeof tokens>, app = "Shin") => ({
+      at,
+      app,
+      purpose: "transcribe",
+      model: "gemini-4-neon",
+      tokens: used,
+    });
+    const laptop: GoogleCloudCreditsSnapshot = {
+      available: true,
+      checkedAt: "2027-01-02T12:00:00Z",
+      currency: "BRL",
+      credits: [],
+      charges: [
+        {
+          day: "2026-12-30",
+          app: "Shin",
+          model: "gemini-4-neon",
+          cost: 3,
+          covered: 1,
+          tokens: { input: { count: 1000, cost: 1 }, output: { count: 200, cost: 2 } },
+        },
+        {
+          day: "2026-12-30",
+          app: "Agents and scripts",
+          model: "Cloud Run Functions",
+          cost: 0.001,
+          covered: 0,
+          tokens: {},
+        },
+      ],
+    };
+    const vps: GoogleCloudCreditsSnapshot = {
+      ...laptop,
+      checkedAt: "2027-01-02T11:59:00Z",
+      calls: [
+        // Dec 30 in California, though already the 31st in UTC.
+        call("2026-12-31T00:51:31Z", tokens(500, 100)),
+        call("2026-12-30T20:00:00Z", tokens(100, 50)),
+        // Not billed yet, and long past billing: never was.
+        call("2027-01-02T10:00:00Z", tokens(1000, 0), "T3 Code"),
+        call("2026-12-20T20:00:00Z", tokens(1000, 0)),
+      ],
+    };
+    const page = buildUsagePage({
+      nowMs: at("2027-01-02T12:00:00Z"),
+      timeZone: "America/Sao_Paulo",
+      locale: "en-US",
+      environments: [
+        { envKey: "laptop", providers: [], usageLimitSources: [], googleCloudCredits: laptop },
+        { envKey: "vps", providers: [], usageLimitSources: [], googleCloudCredits: vps },
+      ],
+    });
+    const detail = page.rows.find((row) => row.id === "googleCloud")!.detail;
+    expect(detail.kind === "facts" ? detail.chargeDays : null).toEqual([
+      {
+        day: "2027-01-02",
+        label: "Sat, Jan 2",
+        totalText: "≈ R$1.00",
+        charges: [
+          {
+            key: "2027-01-02/T3 Code/gemini-4-neon",
+            app: "T3 Code",
+            model: "Gemini 4 Neon",
+            costText: "≈ R$1.00",
+            pending: true,
+            chargedText: null,
+            callsText: "1 call",
+            calls: [
+              { atMs: at("2027-01-02T10:00:00Z"), purpose: "Dictation", costText: "≈ R$1.00" },
+            ],
+            unrecordedText: null,
+          },
+        ],
+      },
+      {
+        day: "2026-12-30",
+        label: "Wed, Dec 30",
+        totalText: "R$2.00 charged of R$3.00",
+        charges: [
+          {
+            key: "2026-12-30/Shin/gemini-4-neon",
+            app: "Shin",
+            model: "Gemini 4 Neon",
+            costText: "R$3.00",
+            pending: false,
+            chargedText: "R$2.00",
+            callsText: "2 calls",
+            calls: [
+              { atMs: at("2026-12-31T00:51:31Z"), purpose: "Dictation", costText: "≈ R$1.50" },
+              { atMs: at("2026-12-30T20:00:00Z"), purpose: "Dictation", costText: "≈ R$0.60" },
+            ],
+            unrecordedText: "R$0.90",
+          },
+        ],
+      },
+    ]);
+  });
+
   it("shows ElevenLabs once, from the newest reading, paced over its month", () => {
     const older = {
       available: true,

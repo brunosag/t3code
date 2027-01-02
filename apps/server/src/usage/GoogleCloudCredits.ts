@@ -1,6 +1,6 @@
 import * as NodeOS from "node:os";
 
-import { GoogleCloudCreditsSnapshot } from "@t3tools/contracts/googleCloudCredits";
+import { GoogleCloudCall, GoogleCloudCreditsSnapshot } from "@t3tools/contracts/googleCloudCredits";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -11,8 +11,12 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 // Google has no API for a credit's balance, so the host's `gcp-credits` timer reads the billing
-// console and saves it here (`~/config/agent-skills/bin/gcp-credits`).
+// console and saves it here (`~/config/agent-skills/bin/gcp-credits`). The calls behind its
+// charges come from the apps' own logs, gathered on the VPS (`~/config/vps/app-usage`).
 const decodeSnapshot = Schema.decodeUnknownOption(GoogleCloudCreditsSnapshot);
+const decodeCalls = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(GoogleCloudCall)),
+);
 
 function parseReading(text: string): Option.Option<GoogleCloudCreditsSnapshot> {
   try {
@@ -36,18 +40,16 @@ export const make = Effect.fn("GoogleCloudCredits.make")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const env = yield* HostProcess.Environment;
-  const filePath =
-    env.T3CODE_GCP_CREDITS_FILE?.trim() ||
-    path.join(
-      env.XDG_CACHE_HOME || path.join(env.HOME ?? NodeOS.homedir(), ".cache"),
-      "gcp-credits.json",
-    );
+  const cache = env.XDG_CACHE_HOME || path.join(env.HOME ?? NodeOS.homedir(), ".cache");
+  const creditsPath = env.T3CODE_GCP_CREDITS_FILE?.trim() || path.join(cache, "gcp-credits.json");
+  const read = (file: string) => fileSystem.readFileString(file).pipe(Effect.option);
 
-  const get = fileSystem.readFileString(filePath).pipe(
-    Effect.option,
-    Effect.map((text) => Option.getOrElse(Option.flatMap(text, parseReading), () => UNAVAILABLE)),
-    Effect.withSpan("GoogleCloudCredits.get"),
-  );
+  const get = Effect.gen(function* () {
+    const reading = Option.flatMap(yield* read(creditsPath), parseReading);
+    if (Option.isNone(reading)) return UNAVAILABLE;
+    const calls = Option.flatMap(yield* read(path.join(cache, "gcp-calls.json")), decodeCalls);
+    return Option.isSome(calls) ? { ...reading.value, calls: calls.value } : reading.value;
+  }).pipe(Effect.withSpan("GoogleCloudCredits.get"));
 
   return { get } satisfies GoogleCloudCredits["Service"];
 });

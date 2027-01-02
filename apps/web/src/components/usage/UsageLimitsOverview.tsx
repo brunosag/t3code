@@ -7,6 +7,8 @@ import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import type {
   UsageBankDaySpend,
   UsageBankDetail,
+  UsageCharge,
+  UsageChargeDay,
   UsageDetailAccount,
   UsageDetailBankedOption,
   UsageFactsDetail,
@@ -19,7 +21,13 @@ import type {
 import { formatExpiresIn } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { useMessages } from "gt-react";
-import { RotateCwIcon, SlidersHorizontalIcon, TicketIcon, XIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  RotateCwIcon,
+  SlidersHorizontalIcon,
+  TicketIcon,
+  XIcon,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -38,6 +46,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
@@ -1127,6 +1136,100 @@ export function FactsRowDetail({ row, now }: { readonly row: UsagePageRow; reado
   ) : null;
 }
 
+/** Each day's charges by app and model; one opens into the calls behind it. */
+function ChargeDays({ days }: { readonly days: ReadonlyArray<UsageChargeDay> }) {
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  return (
+    <div className="flex flex-col gap-4 border-t border-border/45 pt-3">
+      {days.map((day) => (
+        <section key={day.day} className="flex flex-col gap-0.5">
+          <h3 className="flex justify-between pb-0.5 text-2xs font-medium text-muted-foreground tabular-nums">
+            <span>{day.label}</span>
+            <span>{day.totalText}</span>
+          </h3>
+          {day.charges.map((charge) => (
+            <ChargeRow
+              key={charge.key}
+              charge={charge}
+              open={openKey === charge.key}
+              onOpenChange={(open) => setOpenKey(open ? charge.key : null)}
+            />
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function ChargeRow({
+  charge,
+  open,
+  onOpenChange,
+}: {
+  readonly charge: UsageCharge;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  const line = (
+    <>
+      <span className="shrink-0 text-foreground">{charge.app}</span>
+      <span className="min-w-0 truncate text-muted-foreground">
+        {charge.model}, {charge.callsText}
+      </span>
+      <span
+        className={cn(
+          "ms-auto shrink-0 tabular-nums",
+          charge.pending ? "text-muted-foreground" : "text-foreground",
+        )}
+      >
+        {charge.costText}
+      </span>
+    </>
+  );
+  if (charge.calls.length === 0) {
+    return <div className="flex items-center gap-2 py-1 pe-5 text-xs">{line}</div>;
+  }
+  return (
+    <Collapsible open={open} onOpenChange={onOpenChange}>
+      <CollapsibleTrigger className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 py-1 text-start text-xs outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+        {line}
+        <ChevronDownIcon
+          aria-hidden
+          className={cn(
+            "size-3 shrink-0 text-muted-foreground transition-transform",
+            open && "rotate-180",
+          )}
+        />
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-1 pe-5 text-xs text-muted-foreground tabular-nums">
+          {charge.calls.map((call, index) => (
+            // oxlint-disable-next-line react/no-array-index-key -- two calls can share a moment
+            <div key={`${call.atMs}-${index}`} className="contents">
+              <dt>{timeFormatter.format(call.atMs)}</dt>
+              <dd className="truncate text-foreground">{call.purpose}</dd>
+              <dd className="text-end">{call.costText}</dd>
+            </div>
+          ))}
+          {charge.unrecordedText ? (
+            <div className="contents">
+              <dt className="col-span-2">Calls not recorded</dt>
+              <dd className="text-end">{charge.unrecordedText}</dd>
+            </div>
+          ) : null}
+          {charge.chargedText ? (
+            <div className="contents">
+              <dt className="col-span-2">Charged after credits and discounts</dt>
+              <dd className="text-end text-foreground">{charge.chargedText}</dd>
+            </div>
+          ) : null}
+          {charge.pending ? <p className="col-span-3">Not billed yet</p> : null}
+        </dl>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
 function FactsDetailView({
   row,
   detail,
@@ -1176,6 +1279,7 @@ function FactsDetailView({
           </div>
         ))}
       </div>
+      {detail.chargeDays ? <ChargeDays days={detail.chargeDays} /> : null}
       {detail.footnote ? (
         <p className={cn("text-2xs", FACT_TONE_CLASS[detail.footnote.tone ?? "muted"])}>
           {detail.footnote.checkedAtMs !== undefined
