@@ -69,7 +69,7 @@ import { UsageAccessCard } from "./UsageAccessCard";
 import { UsageDailyChart } from "./UsageDailyChart";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
-import { UsageLimitsSection, useUsageLimitsProviderMenu } from "./UsageLimitsPooled";
+import { UsageLimitsSection } from "./UsageLimitsPooled";
 import { useUsageLimitsLayout } from "./usageLimitsLayout";
 import type { UsageChartMetric } from "./usageChartData";
 import {
@@ -308,7 +308,6 @@ function UsageScreen(props: {
     ],
   };
 
-  const providerMenu = useUsageLimitsProviderMenu();
   const limitsLayout = useUsageLimitsLayout();
   const limitsViewControl = (className?: string) => (
     <SegmentedControl
@@ -319,10 +318,7 @@ function UsageScreen(props: {
       className={className}
     />
   );
-  const menus = [
-    ...(showingLimits ? [providerMenu] : []),
-    ...(showEnvironmentFilter ? [filterMenu] : []),
-  ];
+  const menus = [...(showEnvironmentFilter ? [filterMenu] : [])];
 
   return (
     <SettingsScreen

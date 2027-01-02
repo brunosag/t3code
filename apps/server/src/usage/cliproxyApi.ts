@@ -862,7 +862,7 @@ export const makeCliproxyApi = Effect.gen(function* () {
 
   const hubCall =
     (
-      hub: CliproxyHub,
+      hub: ConnectedHub,
       account: AuthFile,
       provider: HubProvider,
       rateLimitDetail = USAGE_RATE_LIMIT_DETAIL,
@@ -991,7 +991,7 @@ export const makeCliproxyApi = Effect.gen(function* () {
   });
 
   const consumeCodex = Effect.fn("CliproxyApi.consumeCodex")(function* (
-    hub: CliproxyHub,
+    hub: ConnectedHub,
     account: AuthFile,
     creditId: string,
   ) {
@@ -1019,7 +1019,7 @@ export const makeCliproxyApi = Effect.gen(function* () {
   });
 
   const consumeClaude = Effect.fn("CliproxyApi.consumeClaude")(function* (
-    hub: CliproxyHub,
+    hub: ConnectedHub,
     account: AuthFile,
     grantId: string,
   ) {

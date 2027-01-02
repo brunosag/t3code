@@ -206,6 +206,7 @@ describe("DesktopClerk", () => {
       userData: "/tmp/app-data/t3code-v2",
       linux: {
         isDevelopment: false,
+        linuxWmClass: "t3code",
         linuxDesktopEntryName: "com.t3tools.T3Code.desktop",
         passwordStore: null,
       },
@@ -231,7 +232,6 @@ describe("DesktopClerk", () => {
               events,
               platform,
               DesktopPreReadyFileSystem.layer,
-              undefined,
               undefined,
               undefined,
               undefined,
@@ -417,6 +417,7 @@ describe("DesktopClerk", () => {
       platform: "linux" as const,
       linux: {
         isDevelopment: false,
+        linuxWmClass: "t3code",
         linuxDesktopEntryName: "com.t3tools.T3Code.desktop",
         passwordStore: null,
       },
@@ -432,7 +433,6 @@ describe("DesktopClerk", () => {
           false,
           events,
           platform,
-          undefined,
           undefined,
           undefined,
           undefined,

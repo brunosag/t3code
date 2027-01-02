@@ -4,7 +4,7 @@ import { useGT } from "gt-react";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import type { KeyboardEvent } from "react";
 
-import { useEnvironmentModelPreferences } from "~/hooks/useSettings";
+import { useEnvironmentModelFavorites } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { providerModelKey, sortProviderModelItems } from "@t3tools/client-runtime/model-ordering";
 import {
@@ -69,7 +69,7 @@ export function ComposerFavoriteModels(props: {
   onFocusEffort: () => void;
 }) {
   const gt = useGT();
-  const { favorites } = useEnvironmentModelPreferences(props.environmentId);
+  const { favorites } = useEnvironmentModelFavorites(props.environmentId);
   const rowFor = (instanceId: ProviderInstanceId, slug: string): FavoriteRow | null => {
     const entry = props.instanceEntries.find((candidate) => candidate.instanceId === instanceId);
     const options = props.modelOptionsByInstance.get(instanceId) ?? [];
